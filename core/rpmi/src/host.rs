@@ -254,6 +254,10 @@ pub struct Sighting {
     pub position: Option<crate::position::Position>,
     /// When it was heard, Unix seconds.
     pub at: Option<u64>,
+    /// For a beacon: its mode on the air, in the modem's words (`rung 0, tone-24`).
+    pub form: Option<String>,
+    /// For a beacon: the width it took on the air, Hz, which is not the station's `bandwidth`.
+    pub width_hz: Option<u64>,
 }
 
 impl Sighting {
@@ -270,6 +274,8 @@ impl Sighting {
             dial_hz: None,
             position: None,
             at: None,
+            form: None,
+            width_hz: None,
         }
     }
 
@@ -295,6 +301,11 @@ impl Sighting {
                 .get("position")
                 .and_then(crate::position::Position::from_json),
             at: m.get("at").and_then(Value::as_u64),
+            form: optional_text(m, "form"),
+            width_hz: m
+                .get("width_hz")
+                .and_then(Value::as_u64)
+                .filter(|&hz| hz > 0),
         })
     }
 
@@ -326,6 +337,12 @@ impl Sighting {
         }
         if let Some(v) = self.at {
             m.insert("at".into(), v.into());
+        }
+        if let Some(v) = &self.form {
+            m.insert("form".into(), v.clone().into());
+        }
+        if let Some(v) = self.width_hz {
+            m.insert("width_hz".into(), v.into());
         }
         m
     }
@@ -472,6 +489,10 @@ pub enum Event {
         dial_hz: Option<u64>,
         /// For people: why it did not go.
         text: Option<String>,
+        /// How it went: its mode on the air, in the modem's words (`rung 0, tone-24`).
+        form: Option<String>,
+        /// The width it took on the air, Hz: not the station's bandwidth, which it states.
+        width_hz: Option<u64>,
     },
     /// A broadcast heard (§6).
     Broadcast {
@@ -607,6 +628,11 @@ fn beacon_sent(m: &Message) -> Result<Event, String> {
             .and_then(Value::as_u64)
             .filter(|&hz| hz > 0),
         text: optional_text(m, "text"),
+        form: optional_text(m, "form"),
+        width_hz: m
+            .get("width_hz")
+            .and_then(Value::as_u64)
+            .filter(|&hz| hz > 0),
     })
 }
 
@@ -971,5 +997,52 @@ mod silence {
             data: vec![1],
         });
         assert!(!s.over(quiet), "bytes restart it");
+    }
+}
+
+#[cfg(test)]
+mod beacon_form {
+    use super::*;
+
+    fn read(line: &str) -> Event {
+        let m: Message = serde_json::from_str(line).expect("a line");
+        Event::read(&m).expect("an event")
+    }
+
+    #[test]
+    fn a_beacon_says_how_it_went_apart_from_the_stations_bandwidth() {
+        // RP-4 1.9.0: Aether's beacon is 400 Hz wide on its tone floor while the station runs
+        // 2300 Hz, which an operator took for the beacon's width
+        let Event::BeaconSent {
+            sent,
+            form,
+            width_hz,
+            ..
+        } = read(
+            r#"{"op": "beacon-sent", "ref": "k1", "sent": true, "form": "rung 0, tone-24", "width_hz": 400}"#,
+        )
+        else {
+            panic!("not a beacon-sent");
+        };
+        assert!(sent);
+        assert_eq!(form.as_deref(), Some("rung 0, tone-24"));
+        assert_eq!(width_hz, Some(400));
+        let Event::Heard(seen) = read(
+            r#"{"op": "heard", "callsign": "N2CALL", "kind": "beacon", "bandwidth": 2300, "form": "rung 0, tone-24", "width_hz": 400}"#,
+        ) else {
+            panic!("not a heard");
+        };
+        assert_eq!((seen.bandwidth, seen.width_hz), (Some(2300), Some(400)));
+        assert_eq!(seen.form.as_deref(), Some("rung 0, tone-24"));
+        // and back out, as a stations entry carries it
+        let again = Sighting::read(&seen.to_message()).expect("read back");
+        assert_eq!(again, seen);
+        // an adapter that says neither: nothing is made up
+        let Event::BeaconSent { form, width_hz, .. } =
+            read(r#"{"op": "beacon-sent", "sent": true}"#)
+        else {
+            panic!("not a beacon-sent");
+        };
+        assert_eq!((form, width_hz), (None, None));
     }
 }

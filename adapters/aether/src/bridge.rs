@@ -168,6 +168,9 @@ pub struct Bridge {
     bandwidth_hz: Option<i64>,
     /// The bandwidths Aether runs (`capabilities.bandwidths_hz`): what a call may ask for.
     bandwidths: Vec<i64>,
+    /// Aether's rungs (`capabilities.modes`): each one's name, and from 0.2.0-beta.184 the width
+    /// a frame of it takes on the air, for what a heard beacon went as (RP-4 1.9.0).
+    rungs: Vec<(String, Option<u64>)>,
     /// The bandwidth a host program had asked of the station (`status.bandwidth.host_hz`, null
     /// for none) before this host's call moved it: set back once the call or its link ends.
     restore_bandwidth: Option<Value>,
@@ -258,6 +261,37 @@ pub fn sighting(entry: &Value, own_link: bool) -> Option<Message> {
         }
     }
     Some(m)
+}
+
+/// Aether's rungs from `capabilities.modes`, in order: each one's name and width on the air.
+fn rungs_of(modes: &Value) -> Vec<(String, Option<u64>)> {
+    modes
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .map(|m| {
+                    let name = m["name"].as_str().unwrap_or_default().to_owned();
+                    (name, width_of(&m["width_hz"]))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// A width in hertz as Aether writes it (`400.0`), whole: none for nothing or nonsense.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "a width checked to lie between 1 Hz and 1 MHz"
+)]
+fn width_of(v: &Value) -> Option<u64> {
+    v.as_u64()
+        .or_else(|| {
+            v.as_f64()
+                .filter(|hz| hz.is_finite() && (1.0..1e6).contains(hz))
+                .map(|hz| hz.round() as u64)
+        })
+        .filter(|&hz| hz > 0)
 }
 
 /// RP-4 §9.1: why Aether ended a scan, in RPMI's words.
@@ -825,6 +859,7 @@ impl Bridge {
             && !theirs
             && let Some(mut m) = sighting(data, own)
         {
+            self.beacon_form(&mut m, data);
             m.insert("op".into(), "heard".into());
             out.push(Out::Host(m));
         }
@@ -1053,6 +1088,7 @@ impl Bridge {
                 }
                 self.bandwidths.sort_unstable();
                 self.bandwidths.dedup();
+                self.rungs = rungs_of(&result["modes"]);
                 self.shared = status["claims"].is_array();
                 self.listen_wide = status["bandwidth"]
                     .as_object()
@@ -1269,7 +1305,9 @@ impl Bridge {
                                 let own = e["callsign"]
                                     .as_str()
                                     .is_some_and(|c| self.own_link_with(c));
-                                sighting(e, own)
+                                let mut m = sighting(e, own)?;
+                                self.beacon_form(&mut m, e);
+                                Some(m)
                             })
                             .map(Value::Object)
                             .collect()
@@ -1359,7 +1397,33 @@ impl Bridge {
         if let Some(why) = data["reason"].as_str() {
             m.insert("text".into(), why.into());
         }
+        // how it went, from the Aether that says (0.2.0-beta.184): a rung of its tone floor,
+        // 400 Hz wide whatever bandwidth the station runs (RP-4 1.9.0)
+        if let (Some(rung), Some(kind)) = (data["rung"].as_u64(), data["kind"].as_str()) {
+            m.insert("form".into(), format!("rung {rung}, {kind}").into());
+        }
+        if let Some(hz) = width_of(&data["width_hz"]) {
+            m.insert("width_hz".into(), hz.into());
+        }
         out.push(Out::Host(m));
+    }
+
+    /// A heard beacon's own mode and width (RP-4 1.9.0), from the entry's `mode` and Aether's
+    /// rungs: the beacon's, not the station's bandwidth, which the entry gives as `bandwidth`.
+    fn beacon_form(&self, m: &mut Message, entry: &Value) {
+        if m.get("kind").and_then(Value::as_str) != Some("beacon") {
+            return;
+        }
+        let Some(rung) = entry["mode"].as_u64() else {
+            return;
+        };
+        let Some((name, width)) = usize::try_from(rung).ok().and_then(|r| self.rungs.get(r)) else {
+            return;
+        };
+        m.insert("form".into(), format!("rung {rung}, {name}").into());
+        if let Some(hz) = width {
+            m.insert("width_hz".into(), (*hz).into());
+        }
     }
 
     fn on_event(&mut self, event: &str, data: &Value) -> Vec<Out> {

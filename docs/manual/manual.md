@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.70.1 |
+| **Version** | 1.71.0 |
 | **Updated** | 2026-11-28 |
 | **Describes** | RadioPost 0.1.0-beta.41 |
 | **Licence** | CC BY 4.0 |
@@ -1107,9 +1107,9 @@ Agree on a frequency and a bandwidth first.
    callsigns it answers as. While it listens, Aether runs 2300 Hz, which answers calls at 500 Hz
    too, whatever Aether's own **Bandwidth** says; it goes back when you stop listening.
    The line under the switch says where and how the station answers, as Aether reports it:
-   *Listening as KK4ODA on 7.103 MHz, 2300 Hz (answers 500 Hz calls too)*, or *on the channels
+   *Listening as KK4ODA on 7.103 MHz, for calls at 2300 and 500 Hz*, or *on the channels
    the station scans: 7.101, 3.590 and 14.107 MHz*. Tell this to the station that will call you.
-   In amber, *500 Hz calls only* means a 2300 Hz call is not answered: an external program on
+   In amber, *for 500 Hz calls only* means a 2300 Hz call is not answered: an external program on
    Aether, such as VarAC, chose 500 Hz for the station.
 3. Leave it on. After each session, however it ended, RadioPost listens again by itself. If
    Aether goes away (it restarts, say), the lamp turns amber and the state reads *Waiting for the
@@ -1170,7 +1170,9 @@ radio is*, then the other dials of the same band, then the other bands. Each lin
 callsign, the strength your station heard it at and how long ago, and under it what was heard: a
 beacon, a station calling another, a session with you. A beacon from an Aether that says so tells
 whether the station answers calls now, and where it is: the line gives its distance and bearing
-from you. *P2P worked Nov 12* means a session with that station came up before. Lines more than
+from you. *beacon (rung 0, 400 Hz)* is what the beacon went as: Aether's are 400 Hz wide on its tone
+floor whatever the station runs. *runs 2300 Hz* is the bandwidth the station runs, which its frames
+state and a call to it goes in. *P2P worked Nov 12* means a session with that station came up before. Lines more than
 half an hour old are faded, and those more than six hours old wait behind **Show older**. After
 the stations heard come the stations you called before and have not heard lately, with the dial
 and bandwidth of that call.
@@ -1193,7 +1195,7 @@ Choosing **A gateway** again brings back the gateway that was in **Call**, on it
 ([8.2](#82-tune-and-call)), and choosing P2P again brings back this station. Switching tunes
 nothing.
 
-![The Station box on P2P with the list under Call open: on 7.101 MHz, N6CALL starred, a favourite, worked before; N2CALL at +8 dB 2 minutes ago, a beacon that answers calls, 2300 Hz, 95 km at 40 degrees; N5CALL-7 calling N3CALL; on 40 m at another dial N4CALL; on 80 m N7CALL, faded; then the heading of the stations called before](screens/client-called.png)
+![The Station box on P2P with the list under Call open: on 7.101 MHz, N6CALL starred, a favourite, worked before; N2CALL at +8 dB 2 minutes ago, a beacon on rung 0, 400 Hz wide, that answers calls, running 2300 Hz, 95 km at 40 degrees; N5CALL-7 calling N3CALL; on 40 m at another dial N4CALL; on 80 m N7CALL, faded; then the heading of the stations called before](screens/client-called.png)
 
 *Figure 28. The stations your modem heard, and those you called before.*
 
@@ -1210,7 +1212,10 @@ Click **▾** beside it, or right-click either part, for its menu:
   two minutes for a clear channel. While you listen it goes on the listening connection, and
   listening goes on; otherwise the Station box reads *Sending a beacon* until it has gone. The line
   under **Listen for P2P** then says what it did: *Beacon sent at 3:17 PM on 7.101 MHz*, or why it
-  did not go. Another may go a minute after.
+  did not go. Another may go a minute after. For 15 seconds after a beacon goes, *Beacon sent ·
+  rung 0 · 400 Hz* shows beside **Beacon**: what the modem says it went as. Aether's beacon is
+  400 Hz wide on its tone floor whatever bandwidth the station runs; the 2300 Hz in *Listening as …*
+  is the bandwidth of the calls it answers, which the beacon states.
 - **Repeat**: **Off**, **10 min**, **15 min**, **30 min** or **60 min**. An interval starts
   repeating at it; **Off** stops it.
 - **Only while listening for P2P**, ticked at first: beacons go only while **Listen for P2P** is
@@ -3223,3 +3228,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.69.0 | 2026-11-28 | The manual and the licences installed with the programs. §1, *Which version this is*: releases after 0.1.0-beta.41 install this manual as a PDF with the client, RadioPost Gateway and the tools archive. §12: **Setup**'s **Manual and licences** (**Open the manual**, **Licences**), and §18 the same in the gateway's Setup. |
 | 1.70.0 | 2026-11-28 | Section 19, RadioPost Gateway's window: the border above the log moves, as in the client (1.67.0). Drag it, or use the arrow keys; a double click puts it back, and the gateway keeps the height. The window's screenshots do not change. |
 | 1.70.1 | 2026-11-28 | Section 10, *The stations your modem heard*: a station shows in **▾**'s list and its number within about a second of the modem hearing it. They had waited up to 15 seconds, while Aether's own list showed the station at once. A new station in the open list joins the end of its group, as this section said; it had gone to the list's end, below **Show on the map**, whose count now moves too. |
+| 1.71.0 | 2026-11-28 | Section 10: *Beacon sent · rung 0 · 400 Hz* beside **Beacon** for 15 seconds after a beacon goes; a heard beacon reads *beacon (rung 0, 400 Hz)* and the bandwidth its station runs *runs 2300 Hz*; the line under **Listen for P2P** says *for calls at 2300 and 500 Hz* (Figures 26, 28, 29 and 30 retaken). On the air the day 0.1.0-beta.41 came out, the listening station's 2300 Hz was read as the width of its beacon, which is 400 Hz at either bandwidth (RP-4 1.9.0). |

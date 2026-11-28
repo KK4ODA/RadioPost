@@ -599,10 +599,18 @@ impl Modem {
                 sent,
                 dial_hz,
                 text,
+                form,
+                width_hz,
             }) = self.poll()?
                 && r.as_str() == Some(due.reference.as_str())
             {
-                return Ok((sent, dial_hz, text));
+                return Ok(BeaconEnd {
+                    sent,
+                    dial_hz,
+                    text,
+                    form,
+                    width_hz,
+                });
             }
         }
         Err("the modem never said it went out".into())
@@ -850,8 +858,8 @@ pub fn tune(
     Ok(picked)
 }
 
-/// What became of a beacon: whether it went, on which dial, and why not.
-pub type BeaconEnd = (bool, Option<u64>, Option<String>);
+/// What became of a beacon: whether it went, on which dial, why not, and how.
+pub type BeaconEnd = crate::beacons::Ended;
 
 /// One beacon (RP-4 §4.4, wishlist W59), on a connection of its own: the station's callsign
 /// claimed, the beacon asked for, and its `beacon-sent` awaited, at most its window and
@@ -2139,10 +2147,19 @@ impl Carried {
                 sent,
                 dial_hz,
                 text,
+                form,
+                width_hz,
             } => {
                 if let Some(r) = r.as_str() {
-                    c.beacons.went(r, *sent, *dial_hz, text.as_deref(), now);
-                    (c.say)(&crate::beacons::said(*sent, *dial_hz, text.as_deref()));
+                    let end = BeaconEnd {
+                        sent: *sent,
+                        dial_hz: *dial_hz,
+                        text: text.clone(),
+                        form: form.clone(),
+                        width_hz: *width_hz,
+                    };
+                    c.beacons.went(r, &end, now);
+                    (c.say)(&crate::beacons::said(&end));
                 }
             }
             Event::Error {
@@ -2152,8 +2169,9 @@ impl Carried {
             } => {
                 let why = text.clone().unwrap_or_else(|| code.clone());
                 if let Some(r) = self.beaconing.remove(&i.to_string()) {
-                    c.beacons.went(&r, false, None, Some(&why), now);
-                    (c.say)(&crate::beacons::said(false, None, Some(&why)));
+                    let end = BeaconEnd::not_sent(&why);
+                    c.beacons.went(&r, &end, now);
+                    (c.say)(&crate::beacons::said(&end));
                     // the rules or the modem refused it: waiting will not change that
                     if code == "refused"
                         && let Some(line) = c.beacons.refused(&why)

@@ -590,14 +590,12 @@ impl Panel {
                 return;
             };
             let ended = Store::open(&home).and_then(|store| session::beacon(&store, &opts, &due));
-            let (sent, dial_hz, text) = match ended {
-                Ok(end) => end,
-                Err(why) => (false, None, Some(why)),
-            };
-            beacons.went(&due.reference, sent, dial_hz, text.as_deref(), now());
-            let mut lines = vec![crate::beacons::said(sent, dial_hz, text.as_deref())];
+            let end = ended.unwrap_or_else(|why| crate::beacons::Ended::not_sent(&why));
+            beacons.went(&due.reference, &end, now());
+            let mut lines = vec![crate::beacons::said(&end)];
             // the rules or the modem refused it: repeating stops, since waiting will not help
-            if let Some(why) = text
+            if let Some(why) = end
+                .text
                 .as_deref()
                 .filter(|t| t.contains("refused beacon: refused"))
                 && let Some(line) = beacons.refused(why)

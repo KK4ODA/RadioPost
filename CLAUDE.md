@@ -138,6 +138,7 @@ HF (`KK4ODA/aether-hf`), but RadioPost is modem-independent.
   once, RadioPost's up to 15 s later); a new station in the open list joins its group. `rpmi::position` is a
   beacon's position and the Maidenhead squares, worked as the reference works them.
   **Beacons** (W59 Phase 3, RP-4 1.8.0): `beacon` takes `modem_position` false (the operator's
+  What a beacon went as (RP-4 1.9.0): `beacon-sent` and `heard` carry `form` (the modem's words, Aether's `rung 0, tone-24`) and `width_hz` (400 on Aether's tone floor at either bandwidth), which the Aether adapter takes from Aether 0.2.0-beta.184's `beacon-sent` and, for a heard beacon, from `capabilities.modes` by the entry's `mode`; the client keeps them (`beacons::Ended`, `Outcome.form`, `Seen.beacon_form`), the page shows *Beacon sent · rung 0 · 400 Hz* beside **Beacon** for 15 s and a heard beacon as *beacon (rung 0, 400 Hz) · runs 2300 Hz*: the listening station's 2300 Hz had been read as its beacon's width.
   **None**: Aether is then given `position: null`; with no position in use and not that, Aether
   adds its Setup grid square, its ADR-0142). The Aether adapter maps `beacon` and `beacon-sent`
   onto Aether's ADR-0139 with references of its own (`beacon_refs`), from `capabilities.beacon`;

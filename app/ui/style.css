@@ -229,6 +229,9 @@ main { padding: 20px 24px; overflow: auto; min-width: 0; }
                  display: grid; place-items: center; color: var(--muted); }
 .split > .more .icon { width: 14px; height: 14px; }
 .split > .more[aria-expanded="true"] { color: var(--text); }
+/* the beacon just sent, beside its button for a few seconds: its mode and width on the air */
+.beacon-sent { white-space: nowrap; color: var(--text); font-size: 0.92em; }
+.beacon-sent[hidden] { display: none; }
 /* the beacon's lamp: amber while one waits for the channel, orange on the air */
 #beacon[data-state="waiting"] { border-color: var(--busy); }
 #beacon[data-state="waiting"] .lamp { background: var(--busy); box-shadow: 0 0 7px 1px var(--busy); }

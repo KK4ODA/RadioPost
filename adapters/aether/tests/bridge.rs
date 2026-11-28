@@ -116,8 +116,12 @@ impl Aether {
                 status["beacon"] = json!({"every_s": self.beacon_every_s, "waiting": false});
                 ok(status)
             }
+            // from 0.2.0-beta.184 each rung says its width on the air (its ADR-0139 amended)
             "capabilities" if self.beacons => ok(json!({
                 "bandwidth_hz": 2300, "bandwidths_hz": [2300, 500],
+                "modes": [{"index": 0, "name": "tone-24", "width_hz": 400.0},
+                          {"index": 1, "name": "tone-36", "width_hz": 400.0},
+                          {"index": 2, "name": "tone50-51", "width_hz": 800.0}],
                 "beacon": {"program": true, "answers": true, "position": true}})),
             "capabilities" => ok(json!({"bandwidth_hz": 2300, "bandwidths_hz": [2300, 500]})),
             "beacon" => match self.beacon_refused {
@@ -1656,6 +1660,59 @@ fn opened_beaconing() -> (Bridge, Aether) {
         r#"{"op":"callsigns","id":2,"callsigns":["KK4ODA"]}"#,
     );
     (b, a)
+}
+
+#[test]
+fn a_beacon_says_how_it_went_on_the_air_sent_or_heard() {
+    // RP-4 1.9.0 over Aether 0.2.0-beta.184: a beacon is rung 0 of the tone floor, 400 Hz wide,
+    // while the station runs 2300 Hz; an operator took the 2300 for the beacon's width
+    let (mut b, mut a) = opened_beaconing();
+    line(&mut b, &mut a, r#"{"op":"beacon","id":5,"ref":"k1"}"#);
+    let theirs = a.asked.last().expect("asked")["params"]["ref"]
+        .as_str()
+        .expect("a reference")
+        .to_owned();
+    let said = event(
+        &mut b,
+        &mut a,
+        "beacon-sent",
+        &json!({"ref": theirs, "callsign": "KK4ODA", "sent": true, "dial_hz": 7_101_000,
+                "reason": null, "rung": 0, "kind": "tone-24", "width_hz": 400.0}),
+    );
+    assert_eq!(
+        lines(&said),
+        [
+            json!({"op": "beacon-sent", "ref": "k1", "sent": true, "dial_hz": 7_101_000,
+                "form": "rung 0, tone-24", "width_hz": 400})
+        ]
+    );
+    // a beacon heard: its rung named and measured from Aether's modes, the station's bandwidth
+    // apart
+    let said = event(
+        &mut b,
+        &mut a,
+        "heard",
+        &json!({"callsign": "N2CALL", "activity": "beacon", "mode": 0, "bandwidth_hz": 2300,
+                "snr_db": 4.5, "last_heard_ms": 1_795_213_320_000_u64}),
+    );
+    let heard = lines(&said);
+    assert_eq!(heard.len(), 1, "{heard:?}");
+    assert_eq!(heard[0]["bandwidth"], 2300);
+    assert_eq!(heard[0]["form"], "rung 0, tone-24");
+    assert_eq!(heard[0]["width_hz"], 400);
+    // a call is no beacon: its frame says nothing of a beacon's width
+    let said = event(
+        &mut b,
+        &mut a,
+        "heard",
+        &json!({"callsign": "N3CALL", "activity": "calling", "detail": "N4CALL", "mode": 2,
+                "bandwidth_hz": 2300}),
+    );
+    let heard = lines(&said);
+    assert!(
+        heard[0].get("form").is_none() && heard[0].get("width_hz").is_none(),
+        "{heard:?}"
+    );
 }
 
 #[test]

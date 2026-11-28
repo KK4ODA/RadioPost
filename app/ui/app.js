@@ -747,10 +747,13 @@ function heardWords(s) {
       .filter(Boolean).join(" · "));
   }
   const said = HEARD_KINDS[s.kind];
-  if (said) parts.push(said(s.to));
+  // a beacon with what it went as: "beacon (rung 0, 400 Hz)"
+  const how = s.kind === "beacon" ? beaconForm(s.beacon_form, s.beacon_width_hz, ", ") : "";
+  if (said) parts.push(how ? `${said(s.to)} (${how})` : said(s.to));
   if (s.kind === "beacon" && s.answers === true) parts.push(["answers", "answers calls"]);
   if (s.kind === "beacon" && s.answers === false) parts.push("not answering calls");
-  if (s.bandwidth) parts.push(`${s.bandwidth} Hz`);
+  // the bandwidth the station runs, said apart from its beacon's width above
+  if (s.bandwidth) parts.push(`runs ${s.bandwidth} Hz`);
   if (s.km != null) parts.push(`${s.km} km, ${String(s.bearing).padStart(3, "0")}°`);
   if (s.worked_at) parts.push(`P2P worked ${dateShort(s.worked_at)}`);
   if (s.other_modem) parts.push(["caution", `heard by ${modemLabel(s.modem)}, not this modem`]);
@@ -835,7 +838,10 @@ function showDetails(s, at, take) {
   const said = HEARD_KINDS[s.kind];
   const lines = [
     `Heard ${s.count || 1} time${s.count === 1 ? "" : "s"}, last ${agoShort(s.age_s)} ago`
-      + `${said ? `: ${said(s.to)}` : ""}${s.bandwidth ? `, ${s.bandwidth} Hz` : ""}.`,
+      + `${said ? `: ${said(s.to)}` : ""}${s.bandwidth ? `; it runs ${s.bandwidth} Hz` : ""}.`,
+    s.beacon_form || s.beacon_width_hz
+      ? `Its last beacon went as ${[s.beacon_form, s.beacon_width_hz && `${s.beacon_width_hz} Hz wide`].filter(Boolean).join(", ")}.`
+      : "",
     s.answers === true ? "Its last beacon said it answers calls."
       : s.answers === false ? "Its last beacon said it does not answer calls now." : "",
     placeWords(s),
@@ -1423,6 +1429,14 @@ function clockOf(t) {
   return new Date(t * 1000).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"});
 }
 
+// How a beacon went on the air, short: "rung 0 · 400 Hz" from the modem's "rung 0, tone-24" and
+// its width. The width is the beacon's own; the bandwidth the station runs is another number,
+// which an operator took for it on the air (2026-11-28).
+function beaconForm(form, widthHz, between = " · ") {
+  return [form && form.split(",")[0].trim(), widthHz && `${widthHz} Hz`]
+    .filter(Boolean).join(between);
+}
+
 // What the last beacon did, in a line: an hour after, it is no longer news
 function beaconDid(b) {
   const l = b && b.last;
@@ -1479,10 +1493,37 @@ function beaconLine(b, a) {
   return did;
 }
 
+// A beacon just sent, beside the Beacon button for a few seconds: what the modem says it went as.
+// The first state after the page opens says what went before, which is not news.
+const BEACON_SENT_SHOWN_MS = 15000;
+let beaconSentSeen;
+let beaconSentTimer = null;
+
+function showBeaconSent(b) {
+  const l = b.last;
+  const at = l && l.sent ? l.at : null;
+  const first = beaconSentSeen === undefined;
+  const fresh = !first && at !== null && at !== beaconSentSeen;
+  if (first || at !== null) beaconSentSeen = at;
+  if (!fresh) return;
+  const note = $("beacon-sent");
+  const how = beaconForm(l.form, l.width_hz);
+  note.textContent = how ? `Beacon sent · ${how}` : "Beacon sent";
+  note.title = (l.form || l.width_hz
+    ? `The beacon went as ${[l.form, l.width_hz && `${l.width_hz} Hz wide`].filter(Boolean).join(", ")}`
+      + ". Aether's beacon is 400 Hz wide on its tone floor whatever bandwidth the station runs; "
+      + "that bandwidth is what the beacon states"
+    : "The beacon went on the air");
+  note.hidden = false;
+  clearTimeout(beaconSentTimer);
+  beaconSentTimer = setTimeout(() => { note.hidden = true; }, BEACON_SENT_SHOWN_MS);
+}
+
 function showBeacon(s, a) {
   const b = s.beacon;
   if (!b) return;
   beaconView = b;
+  showBeaconSent(b);
   const latch = $("beacon");
   const waiting = b.waiting || a.state === "beaconing";
   latch.setAttribute("aria-pressed", String(Boolean(b.repeating)));
@@ -1635,11 +1676,13 @@ function listenAt(s, a) {
   const answers = at.answers || [];
   const widest = answers.length ? Math.max(...answers) : 0;
   let how = "";
+  // the bandwidths of the calls it answers, worded as calls: "2300 Hz" alone was read as the
+  // width of the station's beacon (2026-11-28)
   if (answers.length > 1) {
     const others = answers.filter((hz) => hz !== widest);
-    how = `, ${widest} Hz (answers ${listOf(others.map(String))} Hz calls too)`;
+    how = `, for calls at ${listOf([widest, ...others].map(String))} Hz`;
   } else if (widest) {
-    how = `, ${widest} Hz calls only`;
+    how = `, for ${widest} Hz calls only`;
   }
   const warn = answers.length === 1 && widest < 2300;
   return [`Listening as ${myNames(s)}${where}${how}`, warn];

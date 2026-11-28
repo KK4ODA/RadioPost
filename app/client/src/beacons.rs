@@ -148,6 +148,47 @@ pub struct Outcome {
     pub dial_hz: Option<u64>,
     /// Why not, when it did not.
     pub text: Option<String>,
+    /// How it went, in the modem's words (`rung 0, tone-24`), when the modem says (RP-4 1.9.0).
+    pub form: Option<String>,
+    /// The width it took on the air, Hz: not the station's bandwidth, which the beacon states.
+    pub width_hz: Option<u64>,
+}
+
+/// What became of a beacon, as its `beacon-sent` says (RP-4 §4.4): whether it went, on which
+/// dial, why not, and how it went on the air.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Ended {
+    /// Whether it went on the air.
+    pub sent: bool,
+    /// The dial it went on, when the modem says.
+    pub dial_hz: Option<u64>,
+    /// Why not, when it did not.
+    pub text: Option<String>,
+    /// Its mode on the air, in the modem's words.
+    pub form: Option<String>,
+    /// The width it took on the air, Hz.
+    pub width_hz: Option<u64>,
+}
+
+impl Ended {
+    /// One that went, on `dial_hz` when known, saying nothing of how.
+    #[must_use]
+    pub fn sent_on(dial_hz: Option<u64>) -> Ended {
+        Ended {
+            sent: true,
+            dial_hz,
+            ..Ended::default()
+        }
+    }
+
+    /// One that did not go, and why.
+    #[must_use]
+    pub fn not_sent(why: &str) -> Ended {
+        Ended {
+            text: Some(why.to_owned()),
+            ..Ended::default()
+        }
+    }
 }
 
 /// A beacon to send now.
@@ -459,14 +500,7 @@ impl Beacons {
     }
 
     /// What became of the beacon with `reference`.
-    pub fn went(
-        &self,
-        reference: &str,
-        sent: bool,
-        dial_hz: Option<u64>,
-        text: Option<&str>,
-        now: u64,
-    ) {
+    pub fn went(&self, reference: &str, end: &Ended, now: u64) {
         let mut s = self.lock();
         let ours = s.out.as_ref().is_some_and(|(r, _)| r == reference)
             || s.asked.as_ref().is_some_and(|(r, _)| r == reference);
@@ -475,14 +509,16 @@ impl Beacons {
         }
         s.out = None;
         s.asked = None;
-        if sent {
+        if end.sent {
             s.put_on_air(now);
         }
         s.last = Some(Outcome {
             at: now,
-            sent,
-            dial_hz,
-            text: text.map(str::to_owned),
+            sent: end.sent,
+            dial_hz: end.dial_hz,
+            text: end.text.clone(),
+            form: end.form.clone(),
+            width_hz: end.width_hz,
         });
     }
 
@@ -495,6 +531,8 @@ impl Beacons {
                 sent: false,
                 dial_hz: None,
                 text: Some(why.to_owned()),
+                form: None,
+                width_hz: None,
             });
         }
     }
@@ -583,6 +621,8 @@ impl State {
                 sent: false,
                 dial_hz: None,
                 text: Some("no connection to the modem could send it".into()),
+                form: None,
+                width_hz: None,
             });
         }
         if self.out.as_ref().is_some_and(|(_, until)| now > *until) {
@@ -592,6 +632,8 @@ impl State {
                 sent: false,
                 dial_hz: None,
                 text: Some("the modem never said it went out".into()),
+                form: None,
+                width_hz: None,
             });
         }
     }
@@ -611,14 +653,25 @@ impl Settings {
     }
 }
 
-/// The log's line for a beacon's end.
+/// The log's line for a beacon's end: where it went and, when the modem says, how. The width
+/// is the beacon's own, not the bandwidth the station runs.
 #[must_use]
-pub fn said(sent: bool, dial_hz: Option<u64>, text: Option<&str>) -> String {
-    match (sent, dial_hz) {
-        (true, Some(hz)) => format!("beacon: sent on {} MHz", crate::session::mhz(hz)),
-        (true, None) => "beacon: sent".to_owned(),
-        (false, _) => format!("beacon: not sent: {}", text.unwrap_or("no reason given")),
+pub fn said(end: &Ended) -> String {
+    if !end.sent {
+        let why = end.text.as_deref().unwrap_or("no reason given");
+        return format!("beacon: not sent: {why}");
     }
+    let place = end
+        .dial_hz
+        .map(|hz| format!(" on {} MHz", crate::session::mhz(hz)))
+        .unwrap_or_default();
+    let how = match (&end.form, end.width_hz) {
+        (Some(form), Some(hz)) => format!(", {form}, {hz} Hz wide"),
+        (Some(form), None) => format!(", {form}"),
+        (None, Some(hz)) => format!(", {hz} Hz wide"),
+        (None, None) => String::new(),
+    };
+    format!("beacon: sent{place}{how}")
 }
 
 /// `10, 15, 30 or 60`.
@@ -632,7 +685,33 @@ fn words_of(minutes: &[u32]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Beacons, Precision, Settings, Spot, position_sent};
+    use super::{Beacons, Ended, Precision, Settings, Spot, position_sent};
+
+    #[test]
+    fn the_log_says_how_a_beacon_went_apart_from_where() {
+        let went = Ended {
+            form: Some("rung 0, tone-24".into()),
+            width_hz: Some(400),
+            ..Ended::sent_on(Some(7_101_000))
+        };
+        assert_eq!(
+            super::said(&went),
+            "beacon: sent on 7.101 MHz, rung 0, tone-24, 400 Hz wide"
+        );
+        assert_eq!(super::said(&Ended::sent_on(None)), "beacon: sent");
+        assert_eq!(
+            super::said(&Ended::not_sent("the channel stayed busy")),
+            "beacon: not sent: the channel stayed busy"
+        );
+        // the page's record carries it
+        let b = Beacons::in_memory();
+        b.ask_now(1000).expect("asked");
+        let due = b.due(1000, &[]).expect("taken");
+        b.went(&due.reference, &went, 1010);
+        let view = b.json(1011);
+        assert_eq!(view["last"]["form"], "rung 0, tone-24");
+        assert_eq!(view["last"]["width_hz"], 400);
+    }
     use rpmi::position::Precision as Sent;
     use std::sync::Arc;
 
@@ -686,7 +765,7 @@ mod tests {
             b.ask_now(1003),
             Err("a beacon is already waiting to go out")
         );
-        b.went(&due.reference, true, Some(7_101_000), None, 1010);
+        b.went(&due.reference, &Ended::sent_on(Some(7_101_000)), 1010);
         assert_eq!(b.ask_now(1030), Err("a beacon went less than a minute ago"));
         assert_eq!(b.json(1030)["again_in_s"], 40);
         b.ask_now(1071).expect("a minute on");
@@ -718,7 +797,7 @@ mod tests {
         assert!(!b.wants(1000));
         b.tick(1001, listening);
         let first = b.due(1001, &[]).expect("the first at once");
-        b.went(&first.reference, true, None, None, 1010);
+        b.went(&first.reference, &Ended::sent_on(None), 1010);
         // the next an interval (15 min) after it went, and no more than a minute later
         let mut next = 1010;
         while !b.wants(next) {
@@ -729,7 +808,7 @@ mod tests {
         assert!(next >= 1010 + 15 * 60, "{next}");
         // a session puts the callsign on the air: the beacon after waits an interval from it
         let due = b.due(next, &[]).expect("taken");
-        b.went(&due.reference, true, None, None, next);
+        b.went(&due.reference, &Ended::sent_on(None), next);
         b.tick(
             next + 300,
             Context {
@@ -748,9 +827,7 @@ mod tests {
         let due = b.due(later, &[]).expect("taken");
         b.went(
             &due.reference,
-            false,
-            None,
-            Some("the channel stayed busy"),
+            &Ended::not_sent("the channel stayed busy"),
             later + 120,
         );
         assert!(!b.wants(later + 121));
@@ -784,7 +861,7 @@ mod tests {
             if let Some(due) = b.due(t, &dials) {
                 assert_eq!(due.modem_position, Some(false), "None says nothing");
                 seen.push(due.dial_hz);
-                b.went(&due.reference, true, due.dial_hz, None, t);
+                b.went(&due.reference, &Ended::sent_on(due.dial_hz), t);
             }
             t += 1;
         }

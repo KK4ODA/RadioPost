@@ -83,6 +83,13 @@ pub struct Seen {
     /// The bandwidth it runs, Hz.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bandwidth: Option<i64>,
+    /// How its last beacon went on the air, in the modem's words (`rung 0, tone-24`; RP-4 1.9.0).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub beacon_form: Option<String>,
+    /// The width its last beacon took on the air, Hz: the beacon's own, which the bandwidth the
+    /// station runs is not.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub beacon_width_hz: Option<u64>,
     /// Where its last beacon with one said it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub position: Option<Value>,
@@ -273,6 +280,8 @@ impl Stations {
                 answers: None,
                 answers_at: None,
                 bandwidth: None,
+                beacon_form: None,
+                beacon_width_hz: None,
                 position: None,
                 modem: None,
                 count: 0,
@@ -305,6 +314,10 @@ impl Stations {
         }
         if let Some(p) = &s.position {
             line.position = Some(p.to_json());
+        }
+        if s.kind.as_deref() == Some("beacon") && (s.form.is_some() || s.width_hz.is_some()) {
+            line.beacon_form.clone_from(&s.form);
+            line.beacon_width_hz = s.width_hz;
         }
         if let Some(m) = modem {
             line.modem = Some(m.to_owned());
@@ -577,6 +590,37 @@ mod tests {
         assert_eq!(band_of(14_107_000), Some("20m"));
         assert_eq!(band_of(146_520_000), Some("2m"));
         assert_eq!(band_of(9_000_000), None);
+    }
+
+    #[test]
+    fn a_beacons_width_is_kept_apart_from_the_bandwidth_its_station_runs() {
+        // RP-4 1.9.0: a beacon 400 Hz wide on the tone floor from a station that runs 2300 Hz
+        let s = Stations::in_memory();
+        s.heard(
+            &Sighting {
+                bandwidth: Some(2300),
+                form: Some("rung 0, tone-24".into()),
+                width_hz: Some(400),
+                ..heard("N2CALL", 7_101_000, NOW - 120, 6.0)
+            },
+            Some("aether"),
+            NOW,
+        );
+        // a call after it says nothing of a beacon: the beacon's width stays
+        s.heard(
+            &Sighting {
+                kind: Some("call".into()),
+                to: Some("N3CALL".into()),
+                bandwidth: Some(2300),
+                ..heard("N2CALL", 7_101_000, NOW - 60, 7.0)
+            },
+            Some("aether"),
+            NOW,
+        );
+        let all = s.all();
+        assert_eq!(all[0].bandwidth, Some(2300));
+        assert_eq!(all[0].beacon_form.as_deref(), Some("rung 0, tone-24"));
+        assert_eq!(all[0].beacon_width_hz, Some(400));
     }
 
     #[test]

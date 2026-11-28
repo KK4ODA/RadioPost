@@ -289,7 +289,7 @@ const RECENT = {recent: [
 // up, each with what the panel works out (where, age, distance and bearing, P2P worked)
 const heardLine = (callsign, where, ago, snr, more) => ({callsign, where, at: T - ago, age_s: ago,
   snr_db: snr, band: "40m", dial_hz: 7101000, kind: "beacon", count: 3, elsewhere: [],
-  modem: "aether", ...more});
+  modem: "aether", beacon_form: "rung 0, tone-24", beacon_width_hz: 400, ...more});
 // where their beacons said they are: a square's centre and its locator, or the position itself
 const square = (grid, lat, lon, precision) => ({position: {lat, lon, precision, grid}});
 const exact = (lat, lon) => ({position: {lat, lon, precision: "exact"}});
@@ -401,7 +401,8 @@ function clientState(over = {}) {
     // Beacon's settings and the last one, sent seven minutes ago (W59)
     beacon: {settings: {every_min: 15, only_while_listening: true, position: "exact"},
              intervals_min: [10, 15, 30, 60], waiting: false, again_in_s: null,
-             last: {at: T - 420, sent: true, dial_hz: 7101000, text: null},
+             last: {at: T - 420, sent: true, dial_hz: 7101000, text: null,
+                    form: "rung 0, tone-24", width_hz: 400},
              position: {goes: {lat: 33.78123, lon: -84.38765, precision: "exact"}, grid: null,
                         from: "the GPS, 4 s ago", modems_own: false}},
     ...over,
