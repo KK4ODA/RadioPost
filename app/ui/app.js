@@ -702,9 +702,14 @@ function switchKind(k, fill = true) {
 // hour. A line under half an hour old is plain, one up to six hours faded, and older ones wait
 // behind Show older. Picking a line puts its callsign, the dial it was heard on and the
 // bandwidth it stated in the call box, and tunes the radio there. The list opens over the page:
-// the side column scrolls, and would cut it at its edge.
+// the side column scrolls, and would cut it at its edge. It is read again within a second of a
+// station heard (/api/state's stations_changed moves), and every 15 s for the ages.
 
 let heardView = {stations: [], recent: 0};
+// the stations_changed last seen, and what reads the list again when it moves: the open list's
+// update once wireCalled has made it
+let heardChanges = null;
+let heardChanged = loadHeard;
 const HEARD_FADED_S = 30 * 60;
 const HEARD_HIDDEN_S = 6 * 3600;
 const HEARD_REFRESH_MS = 15000;
@@ -752,15 +757,23 @@ function heardWords(s) {
   return parts;
 }
 
+// the groups of the stations heard, in the list's order (stations::view's)
+const HEARD_GROUPS = ["here", "band", "other", "unknown"];
+
+// a group's heading
+function groupHeading(where) {
+  const heading = {here: `On ${heardView.radio_hz ? mhzOf(heardView.radio_hz) : "?"} MHz, where the radio is`,
+    band: `${bandWords(heardView.band || "")}, other dials`, other: "Other bands",
+    unknown: "Heard (the modem cannot read the dial)"};
+  return heading[where] || heading.unknown;
+}
+
 // the stations heard, and those called before not among them, as the list's items: a heading
-// is {head}, a line {heard} or {called}
+// is {head} (a group's carries its `where`), a line {heard} or {called}
 function stationItems(filter, older) {
   const typed = filter.trim().toUpperCase();
   const fits = (c) => !typed || c.startsWith(typed);
   const items = [];
-  const heading = {here: `On ${heardView.radio_hz ? mhzOf(heardView.radio_hz) : "?"} MHz, where the radio is`,
-    band: `${bandWords(heardView.band || "")}, other dials`, other: "Other bands",
-    unknown: "Heard (the modem cannot read the dial)"};
   let group = null;
   let hidden = 0;
   for (const s of heardView.stations || []) {
@@ -771,7 +784,7 @@ function stationItems(filter, older) {
     }
     if (s.where !== group) {
       group = s.where;
-      items.push({head: heading[group] || heading.unknown});
+      items.push({head: groupHeading(group), where: group});
     }
     items.push({heard: s});
   }
@@ -1031,7 +1044,27 @@ function wireCalled() {
     }
     return -1;
   };
-  // while open, the lines change in place: the order holds, a new station joins the end
+  // a station heard while the list is open joins the end of its group, a group not shown yet
+  // coming in the groups' order with its heading; the line chosen stays the one chosen
+  const join = (s) => {
+    const rank = (where) => {
+      const r = HEARD_GROUPS.indexOf(where);
+      return r < 0 ? HEARD_GROUPS.length : r;
+    };
+    let at = -1;
+    shown.forEach((item, i) => {
+      if (item.heard && item.heard.where === s.where) at = i + 1;
+    });
+    const added = [{heard: s}];
+    if (at < 0) {
+      at = shown.findIndex((item) => !item.heard && !(item.where && rank(item.where) < rank(s.where)));
+      if (at < 0) at = shown.length;
+      added.unshift({head: groupHeading(s.where), where: s.where});
+    }
+    shown.splice(at, 0, ...added);
+    if (active >= at) active += added.length;
+  };
+  // while open, the lines change in place: the order holds, a new station joins its group
   const update = async () => {
     await loadHeard();
     if (list.hidden || kind() !== "station") return;
@@ -1046,11 +1079,17 @@ function wireCalled() {
     for (const s of heardView.stations || []) {
       if (!there.has(s.callsign) && (!typed || s.callsign.startsWith(typed))
           && s.age_s <= HEARD_HIDDEN_S) {
-        shown.push({heard: s});
+        join(s);
       }
     }
+    // Show on the map counts the stations whose beacons gave a position, new ones too
+    const placed = (heardView.stations || []).filter((s) => s.position).length;
+    const map = shown.findIndex((item) => item.map);
+    if (map >= 0 && placed) shown[map] = {map: placed};
+    else if (placed) shown.push({map: placed});
     render();
   };
+  heardChanged = update;
   const open = async (filter = "") => {
     const k = kind();
     if (k === "station") {
@@ -1311,6 +1350,10 @@ async function refresh() {
   showListen(s, a, busy);
   showBeacon(s, a);
   heardAgain(s.heard_again);
+  if (s.stations_changed !== heardChanges) {
+    heardChanges = s.stations_changed;
+    heardChanged().catch(() => {});
+  }
   $("write").disabled = held || !s.me;
   $("device").textContent = s.device || "No key yet.";
   myDevice = s.device ? hexToB64u(s.device) : "";

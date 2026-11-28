@@ -16,8 +16,10 @@
 //!
 //! [`view`] is what the panel shows: one line a callsign, the sighting that says most about
 //! calling it now, grouped by where it was heard against the radio's dial, the operator's
-//! favourites (pinned) first in each group. A favourite heard again after [`QUIET_S`] unheard is
-//! marked ([`Stations::heard_again`]), for the page's sound (W51), which is off by default.
+//! favourites (pinned) first in each group. [`Stations::changes`] counts what changed them, so
+//! the page reads the list again as a station is heard. A favourite heard again after
+//! [`QUIET_S`] unheard is marked ([`Stations::heard_again`]), for the page's sound (W51), which
+//! is off by default.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -107,6 +109,8 @@ struct Inner {
     pinned: HashSet<String>,
     /// The last favourite heard again after [`QUIET_S`] unheard, and when.
     heard_again: Option<(String, u64)>,
+    /// How many times the lines or the favourites changed since they were opened.
+    changes: u64,
     dirty: bool,
     saved: Option<Instant>,
 }
@@ -216,6 +220,7 @@ impl Stations {
                 seen,
                 pinned: HashSet::new(),
                 heard_again: None,
+                changes: 0,
                 dirty: false,
                 saved: None,
             })),
@@ -305,6 +310,7 @@ impl Stations {
             line.modem = Some(m.to_owned());
         }
         inner.dirty = true;
+        inner.changes += 1;
         prune(&mut inner.seen, now);
         drop(inner);
         self.save_if_due();
@@ -328,6 +334,7 @@ impl Stations {
             inner.pinned.remove(&callsign)
         };
         inner.dirty |= changed;
+        inner.changes += u64::from(changed);
         drop(inner);
         self.save();
     }
@@ -344,11 +351,20 @@ impl Stations {
         self.lock().heard_again.clone()
     }
 
+    /// How many times a station heard, a favourite or a clearing changed them since they were
+    /// opened: the page reads **Call**'s list again when the number moves. A sighting that
+    /// changes nothing (the same one from a second connection, an older one) leaves it.
+    #[must_use]
+    pub fn changes(&self) -> u64 {
+        self.lock().changes
+    }
+
     /// Forget them all.
     pub fn clear(&self) {
         let mut inner = self.lock();
         inner.seen.clear();
         inner.dirty = true;
+        inner.changes += 1;
         drop(inner);
         self.save();
     }
@@ -585,6 +601,7 @@ mod tests {
         assert_eq!(all.len(), 2, "two bands");
         assert_eq!(all[0].band.as_deref(), Some("40m"));
         assert_eq!(all[0].count, 1, "handed twice, counted once");
+        assert_eq!(s.changes(), 2, "the second hand changed nothing");
         // an older sighting changes nothing
         s.heard(
             &heard("N2CALL", 7_101_000, NOW - 600, 1.0),
@@ -592,6 +609,7 @@ mod tests {
             NOW,
         );
         assert_eq!(s.all()[0].snr_db, Some(8.0));
+        assert_eq!(s.changes(), 2);
         // readings keep the last eight
         for i in 0..10 {
             s.heard(
@@ -748,6 +766,8 @@ mod tests {
             NOW,
         );
         s.pin("n2call", true);
+        s.pin("N2CALL", true);
+        assert_eq!(s.changes(), 3, "pinned once, then already pinned");
         assert_eq!(
             Stations::open(&dir).pinned(),
             ["N2CALL".to_owned()].into(),

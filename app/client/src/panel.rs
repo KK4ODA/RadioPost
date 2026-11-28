@@ -2118,6 +2118,8 @@ impl Panel {
             // the last favourite heard again after hours unheard: the page sounds once for each
             "heard_again": self.stations.heard_again()
                 .map(|(callsign, at)| json!({"callsign": callsign, "at": at})),
+            // moves as a station is heard: the page reads **Call**'s list again (W59)
+            "stations_changed": self.stations.changes(),
             "progress": self.live.lock().unwrap_or_else(PoisonError::into_inner).summary(),
             "update": self.updates.status(),
             "log": a.log.len(),

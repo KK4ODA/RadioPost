@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.70.0 |
+| **Version** | 1.70.1 |
 | **Updated** | 2026-11-28 |
 | **Describes** | RadioPost 0.1.0-beta.41 |
 | **Licence** | CC BY 4.0 |
@@ -1179,7 +1179,8 @@ Click a line, or move to it with the arrows and press Enter: its callsign, the d
 on and the bandwidth it runs go in, and the radio is tuned there at once. Type in **Call** to
 narrow the list to the callsigns that start with what you typed. Escape closes the list. While the
 list is open it does not reorder: readings change in place, and a new station joins the end of its
-group.
+group. A station shows in the list, and in the number beside **▾**, within about a second of your
+modem hearing it.
 
 The strength is what your station heard: one direction only. A beacon reads low on a strong or
 fading path, so a station heard at +5 dB may be stronger. A modem hears only stations of its own
@@ -3221,3 +3222,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.68.0 | 2026-11-28 | Section 10.2: each circle's keyword is kept, hidden; **Show** and **Hide** in the circle's new **Keyword** column, *Not kept* for a circle added before, and its keyword typed again to keep it. **Delete** in a circle's row (it was a trash can that showed only under the pointer) and what it stops. Figure 32 retaken with Family's keyword shown. |
 | 1.69.0 | 2026-11-28 | The manual and the licences installed with the programs. §1, *Which version this is*: releases after 0.1.0-beta.41 install this manual as a PDF with the client, RadioPost Gateway and the tools archive. §12: **Setup**'s **Manual and licences** (**Open the manual**, **Licences**), and §18 the same in the gateway's Setup. |
 | 1.70.0 | 2026-11-28 | Section 19, RadioPost Gateway's window: the border above the log moves, as in the client (1.67.0). Drag it, or use the arrow keys; a double click puts it back, and the gateway keeps the height. The window's screenshots do not change. |
+| 1.70.1 | 2026-11-28 | Section 10, *The stations your modem heard*: a station shows in **▾**'s list and its number within about a second of the modem hearing it. They had waited up to 15 seconds, while Aether's own list showed the station at once. A new station in the open list joins the end of its group, as this section said; it had gone to the list's end, below **Show on the map**, whose count now moves too. |

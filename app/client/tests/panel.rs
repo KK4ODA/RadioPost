@@ -2107,6 +2107,70 @@ fn a_repeating_beacon_goes_while_listening_and_from_an_idle_station() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A beacon heard while the station listens moves `/api/state`'s `stations_changed` at once, so
+/// the page reads **Call**'s list again then, and the list has the station (W59, design 07 §5.2).
+/// The page had read it every 15 s only, while Aether's own list showed the station at once.
+#[test]
+fn a_beacon_heard_while_listening_moves_the_state_at_once() {
+    let dir = scratch("panel-beacon-heard");
+    store_for(&dir.join("ana"), "device:ana", "ana");
+    let c = Client {
+        at: Panel::new(&dir.join("ana"), None)
+            .start("127.0.0.1:0")
+            .expect("a port"),
+    };
+    let (_server, at_f, at_a) = common::loopback_beaconing();
+    c.post("/api/listen", &json!({"adapter": at_a.to_string()}))
+        .expect("listening");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !c
+        .get("/api/log?since=0")
+        .to_string()
+        .contains("listening as N0CALL")
+    {
+        assert!(Instant::now() < deadline, "never listened");
+        thread::sleep(Duration::from_millis(20));
+    }
+    let before = c.get("/api/state")["stations_changed"].clone();
+    assert!(before.is_u64(), "{before}");
+    let heard = |v: &Value| {
+        v["stations"]
+            .as_array()
+            .is_some_and(|l| l.iter().any(|s| s["callsign"] == "KK4ODA"))
+    };
+    assert!(!heard(&c.get("/api/stations?dial_hz=7101000")));
+
+    // the other station's program beacons
+    let mut other = rpmi::tcp::Connection::open(at_f.to_string()).expect("the adapter");
+    other
+        .set_timeout(Some(Duration::from_millis(200)))
+        .expect("a timeout");
+    let mut host = rpmi::host::Host::new();
+    for request in [
+        host.hello("another program 1.0"),
+        host.callsigns(&["KK4ODA"]),
+        host.beacon(None, Some("b1"), None, None, None),
+    ] {
+        other.send(&request).expect("sent");
+    }
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while c.get("/api/state")["stations_changed"] == before {
+        assert!(Instant::now() < deadline, "the state never moved");
+        thread::sleep(Duration::from_millis(20));
+    }
+    let list = c.get("/api/stations?dial_hz=7101000");
+    assert!(heard(&list), "{list}");
+    let line = list["stations"]
+        .as_array()
+        .and_then(|l| l.iter().find(|s| s["callsign"] == "KK4ODA"))
+        .cloned()
+        .unwrap_or_default();
+    assert_eq!(line["kind"], "beacon", "{line}");
+    assert_eq!(line["where"], "here", "{line}");
+    c.post("/api/stop", &json!({})).expect("stopped");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A station heard is pinned to the top of its group through the API, and kept (W59, the P2P
 /// design §8).
 #[test]

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Accepted; built |
-| **Version** | 0.6.0 |
+| **Version** | 0.6.1 |
 | **Updated** | 2026-11-28 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
@@ -327,7 +327,9 @@ fixed from the field's position.
   Tab work as they do now.
 * **While it is open** the order holds still: ages and readings change in place, a new station
   joins the end of its group, and the line under the pointer or the arrows stays the one chosen.
-  Nothing ever changes what is in **Call** but the operator. Ages count on the page every 15 s.
+  Nothing ever changes what is in **Call** but the operator. A station heard shows within a
+  second: `/api/state` carries `stations_changed`, which moves at each sighting that changes a
+  line, and the page reads the list again when it moves. Ages count on the page every 15 s.
 
 At the window's narrowest (380 px wide), the list is as wide as the column, and a long second line
 wraps:
@@ -512,3 +514,4 @@ Aether release; Phase 2 is one Aether beta with four ADRs.
 | 0.4.0 | 2026-11-28 | Phases 2 and 3 built. Aether 0.2.0-beta.183: ADR-0139 (a program's beacon, `beacon-sent`), ADR-0140 (the answers bit), ADR-0141 (the radio's own transmitting, over CAT, rigctld or FLRig) and ADR-0142 (the position), with a harness scenario that passes both ways against beta.182. RP-4 1.8.0: `beacon`'s `modem_position` false, so that **None** keeps Aether's own grid square out, while a station with no position in use lets it in (§7). The Aether adapter's `beacon` and `beacon-sent`; Mercury's `CQFRAME`, with its busy detector on; the client's `beacons.rs`, `/api/beacon`, **Beacon**'s menu with **Send a beacon now** and **Position in the beacon** (manual 1.64.0). Repeating, its latch and its line are Phase 4. |
 | 0.5.0 | 2026-11-28 | Phase 4 built: `beacons.rs`'s schedule (`start_repeating`, `tick` with the station's `Context`, `on_air`, the jitter, four hours, `refused`), the panel's `keep_beaconing` every 2 s (the listening connection sends a beacon due; an idle station, with *Only while listening* unticked, a connection of its own), a scanning station's dials in turn, `status.beaconing` read into `Where` so the client sends none beside Aether's own; **Beacon**'s latch, **Repeat**, **Only while listening for P2P**, **Next**, **Last** and **Repeats until**, and the line under **Listen** (manual 1.65.0). The lamp's orange *on the air* is not built: RPMI tells no keying to a host. |
 | 0.6.0 | 2026-11-28 | Phase 5 built: a station call predicted where the station's beacon said it is when no gateway is listed (`Stations::position_of`, `/api/p2p-chance`'s `station`); a station's details from a right click or Shift+F10 (readings, other bands, position and distance, P2P sessions, **Call on**, **Pin to the top**); favourites first in their group, kept in `stations.json`, and *A favourite station heard again after three hours* among the sounds, none by default (`heard_again` in `/api/state`); **Show on the map**, the stations heard on the client's world map; a gateway heard says when in the gateway list (manual 1.66.0). Not built: feeding the gateways heard to W57's learning, which learns from call records; a sighting says nothing of how the gateway hears this station. |
+| 0.6.1 | 2026-11-28 | §5.2: a station heard shows in the list within a second (`stations_changed` in `/api/state`, `Stations::changes`); the page had read the list every 15 s only. A new station in the open list joins its group, a group not shown yet coming in the groups' order, and **Show on the map** counts it (manual 1.70.1). |

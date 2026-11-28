@@ -132,7 +132,10 @@ HF (`KK4ODA/aether-hf`), but RadioPost is modem-independent.
   them by callsign and band for seven days (`stations.rs`, `stations.json` in the first home),
   fed by every connection (`presence::Carrier::sighted`, `Modem::sighted`), and `/api/stations`
   is **Call**'s list in P2P: grouped by where each was heard against the radio's dial, gateways'
-  and its own callsigns left out, with *P2P worked* from the call records. `rpmi::position` is a
+  and its own callsigns left out, with *P2P worked* from the call records. `/api/state`'s
+  `stations_changed` (`Stations::changes`) moves at each sighting that changes a line, and the
+  page reads the list again then (it had read it every 15 s: Aether's list showed a beacon at
+  once, RadioPost's up to 15 s later); a new station in the open list joins its group. `rpmi::position` is a
   beacon's position and the Maidenhead squares, worked as the reference works them.
   **Beacons** (W59 Phase 3, RP-4 1.8.0): `beacon` takes `modem_position` false (the operator's
   **None**: Aether is then given `position: null`; with no position in use and not that, Aether
