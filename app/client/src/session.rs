@@ -1338,6 +1338,7 @@ fn apply(
                 ),
                 &format!("the other station is {}, {checked}", body.operator),
             );
+            say_left_behind(store, &body.operator, &body.address, say);
         }
         SessionEvent::Notice(text) => {
             report.notices += 1;
@@ -1552,6 +1553,105 @@ fn tell(say: &mut dyn FnMut(&str), line: &str) {
 fn tell_apart(say: &mut dyn FnMut(&str), line: &str, filed: &str) {
     radiopost::logfile::line(filed);
     say(line);
+}
+
+/// RP-3 §10: a station-to-station session carries only the mail addressed to the other
+/// station's account. Once the other station has proved itself, what else waits in the outbox is
+/// said: in the window with each message's subject and address, in the file without them. On
+/// 2026-11-28 a message to a Gmail address sat in the mobile's outbox through a P2P session to
+/// the home station, and nothing said why it did not go.
+fn say_left_behind(store: &Store, operator: &str, account: &str, say: &mut dyn FnMut(&str)) {
+    let left: Vec<(String, Vec<String>)> = store
+        .outbox
+        .iter()
+        .filter_map(|w| store.message(&w.id).ok())
+        .filter(|m| !radiopost::address::among(account, &m.recipients()))
+        .map(|m| {
+            let subject = m
+                .map()
+                .get(radiopost::message::key::SUBJECT)
+                .and_then(radiopost::cbor::Value::as_text)
+                .unwrap_or("")
+                .to_owned();
+            let to = m.recipients().into_iter().map(str::to_owned).collect();
+            (subject, to)
+        })
+        .collect();
+    if let Some((line, filed)) = left_behind(operator, account, &left) {
+        tell_apart(say, &line, &filed);
+    }
+}
+
+/// How many messages [`left_behind`] names in the window before it counts the rest.
+const LEFT_NAMED: usize = 3;
+
+/// [`say_left_behind`]'s line for the window and for the file, from each message left behind
+/// (its subject and recipients); none when nothing is.
+fn left_behind(
+    operator: &str,
+    account: &str,
+    left: &[(String, Vec<String>)],
+) -> Option<(String, String)> {
+    let to = |r: &[String]| match r {
+        [] => "no one".to_owned(),
+        [one] => one.clone(),
+        [one, two] => format!("{one} and {two}"),
+        [one, rest @ ..] => format!("{one} and {} others", rest.len()),
+    };
+    let rule = format!("{operator} takes only mail to its own RadioPost address, {account}.");
+    let rule_filed = format!("{operator} takes only mail to its own RadioPost address.");
+    match left {
+        [] => None,
+        [(subject, recipients)] => {
+            let what = if subject.is_empty() {
+                "A message with no subject".to_owned()
+            } else {
+                format!("\"{subject}\"")
+            };
+            Some((
+                format!(
+                    "{what} does not go to {operator}: it is addressed to {}. {rule} The message \
+                     stays in the Outbox until you call a gateway.",
+                    to(recipients)
+                ),
+                format!(
+                    "A message does not go to {operator}: it is addressed to someone else. \
+                     {rule_filed} It stays in the Outbox until you call a gateway."
+                ),
+            ))
+        }
+        _ => {
+            let n = left.len();
+            let mut named: Vec<String> = left
+                .iter()
+                .take(LEFT_NAMED)
+                .map(|(subject, recipients)| {
+                    let what = if subject.is_empty() {
+                        "a message with no subject".to_owned()
+                    } else {
+                        format!("\"{subject}\"")
+                    };
+                    format!("{what} to {}", to(recipients))
+                })
+                .collect();
+            let listed = if n > LEFT_NAMED {
+                format!("{} and {} more", named.join(", "), n - LEFT_NAMED)
+            } else {
+                let last = named.pop().unwrap_or_default();
+                format!("{} and {last}", named.join(", "))
+            };
+            Some((
+                format!(
+                    "{n} messages do not go to {operator}: {listed}. {rule} They stay in the \
+                     Outbox until you call a gateway."
+                ),
+                format!(
+                    "{n} messages do not go to {operator}: they are addressed to others. \
+                     {rule_filed} They stay in the Outbox until you call a gateway."
+                ),
+            ))
+        }
+    }
 }
 
 /// Whether this call asks for a renewed credential in `HELLO` (RP-3 §5.8): a gateway's, in the
@@ -2691,7 +2791,54 @@ mod tests {
     use rpmi::host::Event;
     use serde_json::json;
 
-    use super::{Live, Store, modem_kind, station_call_s};
+    use super::{Live, Store, left_behind, modem_kind, station_call_s};
+
+    /// What a station-to-station session leaves in the outbox is said in plain words: in the
+    /// window each message's subject and address and the station's own address, in the file
+    /// neither, and past three messages a count (2026-11-29, a message to a Gmail address).
+    #[test]
+    fn mail_a_station_does_not_take_is_said_in_plain_words() {
+        let at = "kk4oda@radiopost.org";
+        assert_eq!(left_behind("KK4ODA", at, &[]), None);
+        let gmail = vec!["kk4oda@gmail.com".to_owned()];
+        let (line, filed) =
+            left_behind("KK4ODA", at, &[("Test".into(), gmail.clone())]).expect("a line");
+        assert_eq!(
+            line,
+            "\"Test\" does not go to KK4ODA: it is addressed to kk4oda@gmail.com. KK4ODA takes \
+             only mail to its own RadioPost address, kk4oda@radiopost.org. The message stays in \
+             the Outbox until you call a gateway."
+        );
+        assert_eq!(
+            filed,
+            "A message does not go to KK4ODA: it is addressed to someone else. KK4ODA takes only \
+             mail to its own RadioPost address. It stays in the Outbox until you call a gateway."
+        );
+        let two = vec!["a@example.com".to_owned(), "b@example.com".to_owned()];
+        let (line, filed) = left_behind(
+            "N0CALL",
+            "ana@hampost.org",
+            &[("Test".into(), gmail.clone()), (String::new(), two)],
+        )
+        .expect("a line");
+        assert_eq!(
+            line,
+            "2 messages do not go to N0CALL: \"Test\" to kk4oda@gmail.com and a message with no \
+             subject to a@example.com and b@example.com. N0CALL takes only mail to its own \
+             RadioPost address, ana@hampost.org. They stay in the Outbox until you call a gateway."
+        );
+        assert!(!filed.contains('@') && !filed.contains("Test"), "{filed}");
+        let five: Vec<(String, Vec<String>)> =
+            (1..=5).map(|i| (format!("M{i}"), gmail.clone())).collect();
+        let (line, _) = left_behind("KK4ODA", at, &five).expect("a line");
+        assert!(
+            line.starts_with(
+                "5 messages do not go to KK4ODA: \"M1\" to kk4oda@gmail.com, \"M2\" to \
+                 kk4oda@gmail.com, \"M3\" to kk4oda@gmail.com and 2 more."
+            ),
+            "{line}"
+        );
+    }
 
     /// Each adapter's words in `hello` (RP-4 §9) give the RP-0 §9.4 name its channels carry, with
     /// a version after them or not, in any case; words no name has, or a name's start that runs

@@ -366,6 +366,7 @@ fn two_clients_exchange_mail_with_the_program() {
         ],
         "Glad to hear it.\n",
     );
+    let to_gmail = compose_for_a_gateway(&facundo);
     let (_server, at_f, at_a) = loopback();
     let mut listener = Command::new(env!("CARGO_BIN_EXE_radiopost"))
         .arg("--home")
@@ -393,6 +394,7 @@ fn two_clients_exchange_mail_with_the_program() {
         call.contains("the other station is N0CALL (ana@hampost.org)"),
         "{call}"
     );
+    says_it_stays_for_a_gateway(&facundo, &call, &to_gmail);
     assert!(listener.wait().expect("it ends").success());
     let heard: Vec<String> = lines.map_while(Result::ok).collect();
     assert!(
@@ -412,7 +414,6 @@ fn two_clients_exchange_mail_with_the_program() {
     assert!(inbox.starts_with(&short(&to_facundo)), "{inbox}");
     assert!(radiopost(&facundo, &["sent"], "").starts_with(&short(&to_ana)));
     assert!(radiopost(&ana, &["sent"], "").starts_with(&short(&to_facundo)));
-    assert_eq!(radiopost(&facundo, &["outbox"], ""), "");
     let shown = radiopost(&ana, &["show", &short(&to_ana)], "");
     assert!(
         shown.contains("Subject: Hola Ana") && shown.ends_with("We are fine here.\nFacundo\n\n"),
@@ -421,6 +422,47 @@ fn two_clients_exchange_mail_with_the_program() {
 
     answers_with_the_program(&ana, &to_ana, &to_facundo);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A message for an Internet address, which a station-to-station session does not carry: its ID.
+fn compose_for_a_gateway(facundo: &Path) -> String {
+    radiopost(
+        facundo,
+        &[
+            "compose",
+            "--to",
+            "kk4oda@gmail.com",
+            "--subject",
+            "To my mailbox",
+        ],
+        "Kept for a gateway.\n",
+    )
+}
+
+/// The call (`call`, what it printed) said that [`compose_for_a_gateway`]'s message does not go
+/// and why, the log file said it without the address or the subject, and the message is the one
+/// left in the outbox.
+fn says_it_stays_for_a_gateway(facundo: &Path, call: &str, to_gmail: &str) {
+    assert!(
+        call.contains(
+            "\"To my mailbox\" does not go to N0CALL: it is addressed to kk4oda@gmail.com. \
+             N0CALL takes only mail to its own RadioPost address, ana@hampost.org. The message \
+             stays in the Outbox until you call a gateway."
+        ),
+        "{call}"
+    );
+    let filed = std::fs::read_to_string(facundo.join(radiopost_client::LOG_FILE)).expect("a log");
+    assert!(
+        filed.contains("A message does not go to N0CALL: it is addressed to someone else.")
+            && !filed.contains("kk4oda@gmail.com")
+            && !filed.contains("To my mailbox"),
+        "{filed}"
+    );
+    let outbox = radiopost(facundo, &["outbox"], "");
+    assert!(
+        outbox.starts_with(&to_gmail.trim()[..6]) && outbox.lines().count() == 1,
+        "{outbox}"
+    );
 }
 
 /// W1 with the program: Ana answers the message Facundo sent her (`to_ana`), passes it on, and

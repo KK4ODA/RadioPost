@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.73.0 |
+| **Version** | 1.74.0 |
 | **Updated** | 2026-11-29 |
 | **Describes** | RadioPost 0.1.0-beta.42 |
 | **Licence** | CC BY 4.0 |
@@ -1147,6 +1147,14 @@ During a session, **Write** and the buttons that change messages are greyed unti
 4. Choose the **Bandwidth** you agreed: **2300 Hz** or **500 Hz**. For the call, Aether moves the
    whole station to it, and back after. A station listening with RadioPost answers either.
 5. Click **Call**.
+
+A station takes only mail addressed to its own RadioPost address, the one its credential names.
+A message in your **Outbox** for anyone else, such as the other operator's Gmail address, stays
+there until you call a gateway. Once the other station has proved who it is, the log says so:
+*"Test" does not go to KK4ODA: it is addressed to kk4oda@gmail.com. KK4ODA takes only mail to its
+own RadioPost address, kk4oda@radiopost.org. The message stays in the Outbox until you call a
+gateway.* The station that answers says the same of its own **Outbox**. The log file keeps the
+line without the address or the subject.
 
 When the station you call has a gateway listed under its callsign (KK4ODA's KK4ODA-1), the line
 under the dial predicts the band as if the station were where that gateway is: *40 m: unlikely to
@@ -3243,3 +3251,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.72.0 | 2026-11-29 | The client's lines read as sentences, each saying what to do when something is missing. Section 10, the P2P call's line: *40 m: unlikely to work. A call connects on about 12 % of days at 00Z. This assumes KK4ODA is where KK4ODA-1 is, 95 km away. 80 m (3.590 MHz) does better: 86 % of days.* When nothing can be predicted it says only why; it had begun *This dial to KK4ODA, predicted at KK4ODA-1's site* and then said nothing was predicted. Section 8: each HF channel *connects on about 98 % of days at 20Z*, *nearly every day* at 100 %, a line worked out from your calls ends *adjusted by your past calls*, *No HF prediction* in place of *HF not predicted*, and what your receiver heard begins *Your receiver decoded FT8* or *Your receiver heard no FT8*; a VHF path's line *No terrain check* or *Terrain not downloaded yet*; the line under **Channel** *N2CALL-5 lists only Aether HF channels. It will not answer a call from Mercury.* Section 8.2: *Set the radio to … MHz USB by hand: your modem cannot change the frequency*, and *Could not tune the radio to … MHz: …*. Section 10: *Listening for calls to KK4ODA on 7.103 MHz, at 2300 or 500 Hz.*, *Only 500 Hz calls are answered*. Figures 14, 26, 27 and 29 retaken. |
 | 1.72.1 | 2026-11-29 | Section 10, *The stations your modem heard*: a station using one of your own callsigns is listed. It had been left out, so the home station beaconing as KK4ODA never showed at a mobile that also has KK4ODA, though Aether heard every beacon. Gateways are still left out. |
 | 1.73.0 | 2026-11-29 | RadioPost Gateway's window reads as sentences too (section 19). **Modem**: *Listening for calls to KK4ODA-1 since …*, *Scanning 3 channels, now on 7.101 MHz. A caller must keep trying for 40 s to reach the gateway.*, and the reason the gateway does not answer outside the segments, with a capital. **Post offices**: *the gateway can log in*; *Checked once the gateway is started.* **Registration**: *Registered with radiopost.org's post office as …. Credential 1187 is valid until …*, and *Last status sent to radiopost.org: Listening, …* in place of *Status: reported to …*. **Held**: *This gateway does not hold copies placed ahead (Setup).* The first window says what it needs: *This gateway needs a callsign and a modem before it can start.* A window's channel names its modem as *Aether HF*, not *aether*. Section 8, the client's **Gateways** page: *Nearest first. Each channel shows what your past calls there taught; a later version will sort by it.* Figures 18, 44, 47, 48 and 49 retaken. |
+| 1.74.0 | 2026-11-29 | Section 10, *The station that calls*: a station takes only mail addressed to its own RadioPost address, and the log now says which messages stay in the **Outbox** and why: *"Test" does not go to KK4ODA: it is addressed to kk4oda@gmail.com.* A message to a Gmail address had sat through a P2P session with nothing said. |
