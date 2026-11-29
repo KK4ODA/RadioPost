@@ -2598,15 +2598,12 @@ impl Panel {
 
     /// `GET /api/stations`: **Call**'s list in P2P, the stations the modem heard (RP-4 §4.4,
     /// [`crate::stations::view`]), against the radio's dial as the modem last said it, else the
-    /// P2P dial typed (`dial_hz`). The station's own callsigns and the listed gateways' are left
-    /// out (D47), and each says when a P2P session last came up with it and how it heard this
-    /// station then, from the call records.
+    /// P2P dial typed (`dial_hz`). The listed gateways' callsigns are left out (D47), and each
+    /// line says when a P2P session last came up with it and how it heard this station then, from
+    /// the call records. The station's own callsigns stay in: a modem never reports what its own
+    /// station sent, so one heard is another station of the same operator's (D53).
     fn stations_view(&self, dial_hz: Option<u64>) -> Value {
-        let mut leave_out: std::collections::HashSet<String> =
-            crate::alerts::callsigns_of(&self.base)
-                .into_iter()
-                .map(|c| c.to_ascii_uppercase())
-                .collect();
+        let mut leave_out = std::collections::HashSet::new();
         if let Ok(store) = Store::open(&self.home()) {
             leave_out.extend(
                 store

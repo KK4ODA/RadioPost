@@ -438,7 +438,7 @@ pub struct Context {
     pub radio_hz: Option<u64>,
     /// Where this station is, for distance and bearing.
     pub here: Option<(f64, f64)>,
-    /// Callsigns left out: the station's own, and the listed gateways' (D47).
+    /// Callsigns left out: the listed gateways' (D47). The station's own are kept (D53).
     pub leave_out: HashSet<String>,
     /// The last P2P session that came up with each callsign, Unix seconds.
     pub worked: HashMap<String, u64>,
@@ -678,7 +678,7 @@ mod tests {
     }
 
     #[test]
-    fn the_view_groups_by_where_and_leaves_out_gateways_and_its_own() {
+    fn the_view_groups_by_where_and_leaves_out_gateways() {
         let s = Stations::in_memory();
         s.heard(
             &heard("N2CALL", 7_101_000, NOW - 120, 8.0),
@@ -700,11 +700,6 @@ mod tests {
             Some("aether"),
             NOW,
         );
-        s.heard(
-            &heard("N0CALL", 7_101_000, NOW - 30, 3.0),
-            Some("aether"),
-            NOW,
-        );
         // N2CALL heard on 80 m later: the 40 m line still says most about calling on 40 m
         s.heard(
             &heard("N2CALL", 3_591_500, NOW - 60, 1.0),
@@ -720,7 +715,7 @@ mod tests {
         let ctx = Context {
             radio_hz: Some(7_101_000),
             here: Some((33.78123, -84.38765)),
-            leave_out: ["N1CALL-10".to_owned(), "N0CALL".to_owned()].into(),
+            leave_out: ["N1CALL-10".to_owned()].into(),
             worked: [("N6CALL".to_owned(), NOW - 86_400)].into(),
             modem: Some("aether".into()),
             pinned: HashSet::new(),

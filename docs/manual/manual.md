@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.72.0 |
+| **Version** | 1.72.1 |
 | **Updated** | 2026-11-29 |
 | **Describes** | RadioPost 0.1.0-beta.42 |
 | **Licence** | CC BY 4.0 |
@@ -1193,8 +1193,9 @@ modem hearing it.
 The strength is what your station heard: one direction only. A beacon reads low on a strong or
 fading path, so a station heard at +5 dB may be stronger. A modem hears only stations of its own
 kind: Aether hears Aether stations, and Mercury hears Mercury's CQ frames. With Mercury the list
-fills while you listen or call; VARA lists nothing yet. Gateways and your own callsigns are left
-out. RadioPost keeps what it heard for seven days, each station once a band, in `stations.json` in
+fills while you listen or call; VARA lists nothing yet. Gateways are left out. A station using
+one of your own callsigns is listed: it is your other station, such as the home station
+beaconing as the callsign you also have at the mobile. RadioPost keeps what it heard for seven days, each station once a band, in `stations.json` in
 your home folder.
 
 Choosing **A gateway** again brings back the gateway that was in **Call**, on its channel
@@ -3240,3 +3241,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.71.0 | 2026-11-28 | Section 10: *Beacon sent · rung 0 · 400 Hz* beside **Beacon** for 15 seconds after a beacon goes; a heard beacon reads *beacon (rung 0, 400 Hz)* and the bandwidth its station runs *runs 2300 Hz*; the line under **Listen for P2P** says *for calls at 2300 and 500 Hz* (Figures 26, 28, 29 and 30 retaken). On the air the day 0.1.0-beta.41 came out, the listening station's 2300 Hz was read as the width of its beacon, which is 400 Hz at either bandwidth (RP-4 1.9.0). |
 | 1.71.1 | 2026-11-29 | Section 37, *Troubleshooting*: the radio that stays in transmit after a call, a beacon, the tuner tone or a session. RF in the CAT cable can garble the release; Aether 0.2.0-beta.185 checks every release and sends it again, and warns when the radio is set above Setup's power (on the air from the mobile, 2026-11-28, at 200 W). |
 | 1.72.0 | 2026-11-29 | The client's lines read as sentences, each saying what to do when something is missing. Section 10, the P2P call's line: *40 m: unlikely to work. A call connects on about 12 % of days at 00Z. This assumes KK4ODA is where KK4ODA-1 is, 95 km away. 80 m (3.590 MHz) does better: 86 % of days.* When nothing can be predicted it says only why; it had begun *This dial to KK4ODA, predicted at KK4ODA-1's site* and then said nothing was predicted. Section 8: each HF channel *connects on about 98 % of days at 20Z*, *nearly every day* at 100 %, a line worked out from your calls ends *adjusted by your past calls*, *No HF prediction* in place of *HF not predicted*, and what your receiver heard begins *Your receiver decoded FT8* or *Your receiver heard no FT8*; a VHF path's line *No terrain check* or *Terrain not downloaded yet*; the line under **Channel** *N2CALL-5 lists only Aether HF channels. It will not answer a call from Mercury.* Section 8.2: *Set the radio to … MHz USB by hand: your modem cannot change the frequency*, and *Could not tune the radio to … MHz: …*. Section 10: *Listening for calls to KK4ODA on 7.103 MHz, at 2300 or 500 Hz.*, *Only 500 Hz calls are answered*. Figures 14, 26, 27 and 29 retaken. |
+| 1.72.1 | 2026-11-29 | Section 10, *The stations your modem heard*: a station using one of your own callsigns is listed. It had been left out, so the home station beaconing as KK4ODA never showed at a mobile that also has KK4ODA, though Aether heard every beacon. Gateways are still left out. |

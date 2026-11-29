@@ -2171,6 +2171,50 @@ fn a_beacon_heard_while_listening_moves_the_state_at_once() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A station heard under one of this client's own callsigns is in **Call**'s list, and a listed
+/// gateway is not (D47, D53): the operator's other station beaconing as the same callsign is the
+/// one the operator wants to call, and a modem never reports what its own station sent.
+#[test]
+fn a_station_heard_as_this_clients_callsign_is_listed_and_a_gateway_is_not() {
+    let dir = scratch("panel-own-callsign");
+    let home = dir.join("ana");
+    let mut store = store_for(&home, "device:ana", "ana");
+    let mine = store.me().expect("a callsign").operator;
+    store.gateway_list = Some(
+        json!({"domain": "radiopost.org", "fetched": 1, "gateways": [
+            {"callsign": "N1CALL-10", "grid": "EM73", "post_office": "radiopost.org",
+             "channels": [{"dial_hz": 3_583_000, "bandwidth_hz": 2300}]},
+        ]}),
+    );
+    store.save().expect("saved");
+    let now = radiopost_client::presence::unix_now();
+    let line = |call: &str, ago: u64| {
+        json!({"callsign": call, "band": "80m", "dial_hz": 3_583_000, "at": now - ago,
+               "snr_db": 3.0, "readings": [], "kind": "beacon", "count": 1})
+    };
+    let stations = json!({"schema": 1, "seen": [line(&mine, 60), line("N1CALL-10", 30)]});
+    std::fs::write(
+        home.join(radiopost_client::stations::FILE),
+        serde_json::to_vec(&stations).expect("JSON"),
+    )
+    .expect("written");
+    let c = Client {
+        at: Panel::new(&home, None)
+            .start("127.0.0.1:0")
+            .expect("a port"),
+    };
+    let list = c.get("/api/stations?dial_hz=3583000");
+    let calls: Vec<&str> = list["stations"]
+        .as_array()
+        .expect("lines")
+        .iter()
+        .filter_map(|l| l["callsign"].as_str())
+        .collect();
+    assert_eq!(calls, [mine.as_str()], "{list}");
+    assert_eq!(list["stations"][0]["where"], "here", "{list}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A station heard is pinned to the top of its group through the API, and kept (W59, the P2P
 /// design §8).
 #[test]

@@ -131,8 +131,10 @@ HF (`KK4ODA/aether-hf`), but RadioPost is modem-independent.
   `rpmi-lines.json` marks a case refused only for want of a cap with `unless`. The client keeps
   them by callsign and band for seven days (`stations.rs`, `stations.json` in the first home),
   fed by every connection (`presence::Carrier::sighted`, `Modem::sighted`), and `/api/stations`
-  is **Call**'s list in P2P: grouped by where each was heard against the radio's dial, gateways'
-  and its own callsigns left out, with *P2P worked* from the call records. `/api/state`'s
+  is **Call**'s list in P2P: grouped by where each was heard against the radio's dial, listed
+  gateways' callsigns left out, with *P2P worked* from the call records. Its own callsigns stay
+  in (D53, 2026-11-29): a modem never reports its own frames, so one heard is the operator's
+  other station (the home client beaconing as KK4ODA, the mobile's first callsign too). `/api/state`'s
   `stations_changed` (`Stations::changes`) moves at each sighting that changes a line, and the
   page reads the list again then (it had read it every 15 s: Aether's list showed a beacon at
   once, RadioPost's up to 15 s later); a new station in the open list joins its group. `rpmi::position` is a

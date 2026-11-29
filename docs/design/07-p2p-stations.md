@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | **Status** | Accepted; built |
-| **Version** | 0.6.1 |
-| **Updated** | 2026-11-28 |
+| **Version** | 0.6.2 |
+| **Updated** | 2026-11-29 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | **Follows** | [The wishlist](02-wishlist.md), W59; [RP-4](../../spec/rp-0004-modem-interface.md) §5, §8; D51 |
@@ -317,8 +317,10 @@ fixed from the field's position.
 * **SNR**: what this station heard, one direction only. No reading: "—". A reading from a
   tone-floor frame (a beacon, a call, a probe) is a lower bound: a true +20 dB reads +15.6 dB on
   AWGN, +11.2 on ITU Moderate and +4.8 on ITU Poor (Aether's ADR-0016 §4). The tooltip says so.
-* **Left out**: the station's own callsigns, and a callsign listed as a gateway (D47). Heard
-  gateways show in the gateway list instead (§8).
+* **Left out**: a callsign listed as a gateway (D47). Heard gateways show in the gateway list
+  instead (§8). A station heard under one of this client's own callsigns stays in: a modem
+  never reports its own station's frames, so it is another station of the same operator
+  (D53).
 * **Picking a line** puts the callsign in **Call**, the dial it was heard on in **Dial, MHz**, and
   the bandwidth its beacon or call stated in **Bandwidth** (a station heard at 500 Hz may not
   answer 2300 Hz calls), and tunes the radio as a pick from ▾ does today. A station heard by
@@ -452,7 +454,7 @@ same commit (CLAUDE.md, the manual's rule).
 | Position on the air (A4) | Aether's vectors: each precision round trips; the exact body is one tone-24 frame; a beta.182 daemon in a mixed pair still lists the callsign and bandwidth |
 | Position in the client | Distance and bearing against worked cases; none without a position; W55's GPS falling back to the saved place |
 | The list, live | The panel in headless Chromium against a stand-in: events arrive while the list is open; the chosen line and **Call** do not move |
-| Callsigns and SSIDs | `N2CALL` and `N2CALL-7` are two lines; the station's own callsigns and listed gateways are left out |
+| Callsigns and SSIDs | `N2CALL` and `N2CALL-7` are two lines; a station heard as one of the client's own callsigns is listed, a listed gateway left out |
 | Dial, band and bandwidth | Regrouped on a `dial` event; a pick sets **Bandwidth** from the station's statement |
 | No SNR | A `heard` without `snr_db` shows "—" |
 | The modem goes and comes back | The store survives; `stations` fills it again on reconnect |
@@ -515,3 +517,4 @@ Aether release; Phase 2 is one Aether beta with four ADRs.
 | 0.5.0 | 2026-11-28 | Phase 4 built: `beacons.rs`'s schedule (`start_repeating`, `tick` with the station's `Context`, `on_air`, the jitter, four hours, `refused`), the panel's `keep_beaconing` every 2 s (the listening connection sends a beacon due; an idle station, with *Only while listening* unticked, a connection of its own), a scanning station's dials in turn, `status.beaconing` read into `Where` so the client sends none beside Aether's own; **Beacon**'s latch, **Repeat**, **Only while listening for P2P**, **Next**, **Last** and **Repeats until**, and the line under **Listen** (manual 1.65.0). The lamp's orange *on the air* is not built: RPMI tells no keying to a host. |
 | 0.6.0 | 2026-11-28 | Phase 5 built: a station call predicted where the station's beacon said it is when no gateway is listed (`Stations::position_of`, `/api/p2p-chance`'s `station`); a station's details from a right click or Shift+F10 (readings, other bands, position and distance, P2P sessions, **Call on**, **Pin to the top**); favourites first in their group, kept in `stations.json`, and *A favourite station heard again after three hours* among the sounds, none by default (`heard_again` in `/api/state`); **Show on the map**, the stations heard on the client's world map; a gateway heard says when in the gateway list (manual 1.66.0). Not built: feeding the gateways heard to W57's learning, which learns from call records; a sighting says nothing of how the gateway hears this station. |
 | 0.6.1 | 2026-11-28 | §5.2: a station heard shows in the list within a second (`stations_changed` in `/api/state`, `Stations::changes`); the page had read the list every 15 s only. A new station in the open list joins its group, a group not shown yet coming in the groups' order, and **Show on the map** counts it (manual 1.70.1). |
+| 0.6.2 | 2026-11-29 | §5.2: a station heard under one of the client's own callsigns is listed (D53); only listed gateways are left out. The home station's client beaconed as KK4ODA, the mobile's first callsign too, and the mobile's list never showed it (manual 1.72.1). |
