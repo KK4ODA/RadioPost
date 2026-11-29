@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | **Status** | Draft |
-| **Version** | 0.3.63 |
-| **Updated** | 2026-11-28 |
+| **Version** | 0.3.64 |
+| **Updated** | 2026-11-29 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | **Follows** | [The detailed design](00-detailed-design.md), §9 and §10 |
@@ -120,7 +120,7 @@ rules:
 | W14 | Choosing a gateway tunes the radio | Radio | Medium | Optional addition (RP-4) | Implemented |
 | W15 | Keep listening for stations | Radio | Medium | Fits today | Implemented |
 | W16 | Scheduled connections | Radio | Low | Fits today | Planned |
-| W17 | Gateways ranked by propagation | Radio | Medium | Fits today; optional additions (RP-4, RP-5) sharpen it | Accepted |
+| W17 | Gateways ranked by propagation | Radio | Medium | Fits today; optional additions (RP-4, RP-5) sharpen it | Partly implemented: predictions shown, the order is W58's |
 | W18 | Mail coming down compressed | Radio | High | Fits today | Implemented |
 | W19 | Shorter short messages: a dictionary | Radio | Low | Optional addition; breaking if made required | Planned |
 | W20 | An adapter for VARA-style modems: VARA and Mercury | Adapters | Medium | Fits today; G11 to name Mercury | Implemented |
@@ -136,7 +136,7 @@ rules:
 | W30 | Forwarding by radio | Offline | Medium | Fits today | Implemented; trial on the air deferred |
 | W31 | Local delivery at a cut-off gateway | Offline | Medium | Fits today | Implemented |
 | W32 | Forms | Applications | Medium | Optional addition: RP-2 1.1.0 §8, key 13; RP-2 1.4.0's types | Implemented; 18 forms |
-| W33 | Position reports | Applications | Low | Application layer (a template, RP-2 1.4.0); optional addition as broadcasts | Template published; broadcasts planned |
+| W33 | Position reports | Applications | Low | Application layer (a template, RP-2 1.4.0); optional addition as broadcasts | Implemented |
 | W34 | Bulletins | Applications | Low | Application layer; optional addition as broadcasts | Planned |
 | W35 | Services that answer by mail | Applications | Low | Application layer | Planned |
 | W36 | One mailbox, by radio and by mail program | Operation | High | Fits today | Implemented |
@@ -158,11 +158,11 @@ rules:
 | W52 | Time-sensitive alerts between stations that share a keyword | Applications | Medium | Optional addition: RP-8 (Draft), RP-0 1.1.0, RP-4 1.3.0; G22 | Implemented |
 | W53 | Print a message, a form as its paper form, and save its files | Mail | High | Fits today | Implemented |
 | W54 | Unregister a gateway, and choose the account that registers it | Operation | High | Optional addition (RP-5 1.2.0 §6.4, §7.7); G23 | Implemented |
-| W55 | Saved places, and the position from a GPS | Setup | Medium | Fits today | In progress |
-| W56 | VHF and UHF gateways judged by the terrain | Radio | Medium | Fits today; optional addition (RP-5 `site`, `station`) | Accepted |
-| W57 | Learning from every call | Radio | High | Fits today; optional additions (RP-4 `peer_snr_db`, `failed.heard`; RP-5 `seen`) | In progress |
+| W55 | Saved places, and the position from a GPS | Setup | Medium | Fits today | Implemented |
+| W56 | VHF and UHF gateways judged by the terrain | Radio | Medium | Fits today; optional addition (RP-5 `site`, `station`) | Implemented |
+| W57 | Learning from every call | Radio | High | Fits today; optional additions (RP-4 `peer_snr_db`, `failed.heard`; RP-5 `seen`) | Implemented; the check on recorded calls waits for them |
 | W58 | Gateways ranked by how soon the mail is done | Radio | Medium | Fits today | Accepted |
-| W59 | P2P stations heard, beacons with a position, and calling them from Call | Radio | High | Optional addition (RP-4 1.7.0: `heard` members, `stations`, `beacon`) | Built |
+| W59 | P2P stations heard, beacons with a position, and calling them from Call | Radio | High | Optional addition (RP-4 1.7.0: `heard` members, `stations`, `beacon`) | Implemented |
 
 Groups: *Mail* (§4), *Setup* (§5), *Radio* (§6), *Operation* (§7), *Offline* (§8),
 *Applications* (§9), *Adapters* (§10), *Rules* (§11). Consolidated and deferred wishes are in §14.
@@ -480,7 +480,7 @@ and says when a GPS has gone quiet rather than trusting an old fix.
 | Effort | Medium: places, station profiles, four GPS readers (serial, TCP, UDP, gpsd) on one NMEA parser, freshness. |
 | Priority | **Medium.** Distance from a 4-character square is off by up to 100 km; VHF needs metres. |
 | Recommendation | **Accept**, as [choosing a gateway](04-gateway-selection.md) §6 designs it. |
-| Status | In progress (its Phase 1): places and the GPS built (hf-predict's `radioprop-place`, the client's Setup, *Places and GPS*); station profiles to come. |
+| Status | Implemented: places and the GPS (hf-predict's `radioprop-place`, the client's Setup, *Places and GPS*), and station profiles (Setup's *Station profiles*: power, antennas, feed line and noise, 2026-11-21). |
 | Author decision | Accepted with the proposal, 2026-11-20. |
 | Notes | GPS2IP on an iPhone over TCP or UDP; Android apps over Bluetooth serial, TCP or UDP. The operating systems' location services are left out: Windows' does not see a receiver on a COM port. |
 
@@ -557,7 +557,7 @@ on HF, by a propagation prediction made both ways and read in the modem's own te
 | Effort | Medium: VOACAP both ways for each channel, batched and cached, turned into each rung's probability by the modem's ladder. |
 | Priority | **Medium.** A gateway that scans two bands at two bandwidths is already four candidates to choose among. |
 | Recommendation | **Accept**, as [choosing a gateway](04-gateway-selection.md) designs it (its §10, §11): one part of a design whose other parts are W55 to W58. |
-| Status | Accepted; its Phase 3. |
+| Status | Partly implemented (its Phase 3, 2026-11-21): a both-way VOACAP prediction on each HF channel, read in Aether's terms, with the time picker and hf-predict's evidence ([choosing a gateway](04-gateway-selection.md) §10, §11). The list is still ordered nearest first: ordering by the prediction is W58's, Phase 5. |
 | Author decision | Accepted with the proposal, 2026-11-20, and its ten answers (its §21): hf-predict's libraries MIT OR Apache-2.0, in hf-predict's repository; the VOACAP engine bundled with the client. |
 | Notes | The earlier recommendation (a prediction only, measurements deferred) is kept in spirit: what is learned stays on the user's computer, and no gateway publishes measurements of its callers. |
 
@@ -669,7 +669,7 @@ raising the antenna would do.
 | Effort | Large: elevation tiles, profiles, ITU-R P.526 §4.5, link budgets, the profile view. |
 | Priority | **Medium.** It matters as soon as VHF gateways (packet, VARA FM, Aether FM) are listed. |
 | Recommendation | **Accept**, as [choosing a gateway](04-gateway-selection.md) §8 and §9 design it. |
-| Status | Accepted; its Phase 2. |
+| Status | Implemented (its Phase 2, 2026-11-21): Copernicus tiles fetched and cached, the path's profile, clearance and Fresnel zone, P.526's diffraction loss and the link budget, the profile view with its antenna slider, the hillshade map and *Prepare this area* ([choosing a gateway](04-gateway-selection.md) §8, §9, §16.2). The list's order by it waits for W58. |
 | Author decision | Accepted with the proposal, 2026-11-20: Copernicus everywhere; `site` and `station` proposed for RP-5 with Phase 2. |
 | Notes | Copernicus is a surface model (trees and buildings as the radar saw them), said so on every view. |
 
@@ -688,7 +688,7 @@ from it which gateways and channels work from where.
 | Effort | Large: records, failure classes, the learned estimates, their views and forgetting. |
 | Priority | **High.** Everything learned later rests on records kept from the start; a call not recorded is lost. |
 | Recommendation | **Accept**, as [choosing a gateway](04-gateway-selection.md) §12 designs it. |
-| Status | In progress: the records (its Phase 1); the learning in its Phase 4. |
+| Status | Implemented (2026-11-21): the attempt records (its Phase 1; version 2 since Phase 4) and the learning (its Phase 4): the failure classes versioned, the offsets, availability and throughput learned with pooling and forgetting, shown beside the model's figures in a gateway's **Details**, and the station-health warning ([choosing a gateway](04-gateway-selection.md) §12, §16.4, §18). It passed its acceptance on simulated streams; the same check on recorded calls waits for version-2 records. |
 | Author decision | Accepted with the proposal, 2026-11-20: records kept on the computer with full positions; `seen` and `listens` proposed for RP-5 with Phase 1, the RP-4 additions with Phase 4 and the probe with Phase 6; no automatic transmission, ever. |
 | Notes | The records hold no correspondent's address and no subject, as the log does not. |
 
@@ -727,7 +727,7 @@ in the beacon, so that P2P works with no Internet and without opening the modem'
 | Effort | Large: the store and the list; the schedule; the adapters; four Aether changes; the map and band prediction. |
 | Priority | **High.** P2P is what works when the Internet is down, and today the operator must find the other station in Aether's window or by voice. |
 | Recommendation | **Accept**, as [finding, beaconing and calling P2P stations](07-p2p-stations.md) designs it, in five phases; the first needs no transmission and no Aether release. |
-| Status | In progress: Phase 1 built (RP-4 1.7.0; the stations heard in **Call**, from Aether and Mercury). |
+| Status | Implemented (2026-11-28): Phases 1 to 5 of [the P2P design](07-p2p-stations.md), from the stations heard in **Call** to beacons with a position, favourites and the map; the list follows a station heard within a second (manual 1.70.1). Not built: the gateways heard fed to W57's learning, which learns from call records. |
 | Author decision | 2026-11-28, the design's §11 (D51): the client may beacon on a timer on D49's terms (the operator starts it, four hours at most), keeps the schedule, and beacons by default only while listening; the position goes exactly by default, in Aether's beacon; a beacon is identified as today; the extras are built. |
 | Notes | A RadioPost beacon is the modem's own; nothing RadioPost-specific goes on the air. A presence broadcast was weighed and not proposed: 11 to 27 s on Aether against a beacon's 5.4 s, and only on modems with broadcasts. |
 
@@ -1361,3 +1361,4 @@ not lost. A wish is reconsidered on new evidence, not on being asked again by th
 | 0.3.61 | 2026-11-28 | W59: Phases 2 and 3 built, Aether's beacons for programs (0.2.0-beta.183) and **Send a beacon now** (RP-4 1.8.0). |
 | 0.3.62 | 2026-11-28 | W59: Phase 4 built, repeating beacons. |
 | 0.3.63 | 2026-11-28 | W59 built: Phase 5, positions, details, favourites, the map, gateways heard. |
+| 0.3.64 | 2026-11-29 | Statuses brought up to what is built: W33 (position reports, by mail and by broadcast) and W59 implemented in the summary as in their entries; W55 implemented, station profiles built; W56 and W57 implemented with [choosing a gateway](04-gateway-selection.md)'s Phases 2 and 4, W57's check on recorded calls owed; W17 partly implemented, its predictions shown and the order left to W58. |
