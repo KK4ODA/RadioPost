@@ -5,8 +5,8 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.71.0 |
-| **Updated** | 2026-11-28 |
+| **Version** | 1.71.1 |
+| **Updated** | 2026-11-29 |
 | **Describes** | RadioPost 0.1.0-beta.42 |
 | **Licence** | CC BY 4.0 |
 
@@ -2951,6 +2951,7 @@ These notes follow the US rules (Part 97). Check your own country's.
 | *an alert is going out: try again in a moment* | Wait for the alert to go out: about 16 seconds once the channel is clear. |
 | No sound | Click anywhere in the window once after it opens: windows play nothing before. Check **Play sounds**, the volume, **Play them on** and quiet hours. |
 | A sound keyed the radio | The sounds play on the radio's sound card. Choose your speakers in **Play them on**, or set the computer's default output to them. |
+| The radio stays in transmit after a call, a beacon or the tuner tone, and calls stop going out | RF in the radio's CAT cable can garble the command that releases it. Aether 0.2.0-beta.185 and later ask the radio after every release whether it left transmit and send the release again; one still transmitting after three shows in Aether's Fault banner and gets the release every 2 seconds ([Aether's manual, step 2](https://github.com/KK4ODA/aether-hf/blob/master/docs/manual/manual.md#step-2-radio-interface)). Turn the power down for data (Aether's **Power** banner says when the radio is set above Setup's), and put ferrites on the cables. If the radio does not stop, take it out of transmit at the radio. |
 
 ### The gateway
 
@@ -2971,6 +2972,7 @@ These notes follow the US rules (Part 97). Check your own country's.
 | Aether's waterfall stops when Mercury starts | Mercury took the radio's sound card for itself. Stop Mercury; Aether hears again. |
 | *The radio is at … MHz: … outside the segments*, badge **Not answering here** | Aether's rules are off, so the gateway judges the dial itself. Turn the radio to the gateway's channel. |
 | *could not tune the radio back* | The radio stayed on the partner's or gateway's channel after a call. Tune it back in Aether. |
+| The radio stays in transmit after a session | RF in the CAT cable can garble the release. Aether 0.2.0-beta.185 and later send it again until the radio receives, and say so in Aether's Fault banner ([Aether's manual, step 2](https://github.com/KK4ODA/aether-hf/blob/master/docs/manual/manual.md#step-2-radio-interface)). Turn the power down and put ferrites on the cables. |
 | *listening on … MHz only, until the scan runs again* | The scan ended ([When a scan stops](#when-a-scan-stops)); the gateway registered again with that channel alone. Click **Stop** and **Start** to scan again. |
 | *… sent ERROR not-authorized: called for station-to-station mail, and a gateway answered* | A RadioPost client called the gateway's callsign for station-to-station mail. Nothing to do. To work you station to station, it calls your own callsign while your client listens. |
 | A post office *not found* | Its records are not published: name it in Setup, step 3. |
@@ -3229,3 +3231,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.70.0 | 2026-11-28 | Section 19, RadioPost Gateway's window: the border above the log moves, as in the client (1.67.0). Drag it, or use the arrow keys; a double click puts it back, and the gateway keeps the height. The window's screenshots do not change. |
 | 1.70.1 | 2026-11-28 | Section 10, *The stations your modem heard*: a station shows in **▾**'s list and its number within about a second of the modem hearing it. They had waited up to 15 seconds, while Aether's own list showed the station at once. A new station in the open list joins the end of its group, as this section said; it had gone to the list's end, below **Show on the map**, whose count now moves too. |
 | 1.71.0 | 2026-11-28 | Section 10: *Beacon sent · rung 0 · 400 Hz* beside **Beacon** for 15 seconds after a beacon goes; a heard beacon reads *beacon (rung 0, 400 Hz)* and the bandwidth its station runs *runs 2300 Hz*; the line under **Listen for P2P** says *for calls at 2300 and 500 Hz* (Figures 26, 28, 29 and 30 retaken). On the air the day 0.1.0-beta.41 came out, the listening station's 2300 Hz was read as the width of its beacon, which is 400 Hz at either bandwidth (RP-4 1.9.0). |
+| 1.71.1 | 2026-11-29 | Section 37, *Troubleshooting*: the radio that stays in transmit after a call, a beacon, the tuner tone or a session. RF in the CAT cable can garble the release; Aether 0.2.0-beta.185 checks every release and sends it again, and warns when the radio is set above Setup's power (on the air from the mobile, 2026-11-28, at 200 W). |
