@@ -173,12 +173,12 @@ function showVersion(u, name) {
 function statusLine(settings, r) {
   const to = r && r.to ? r.to : "its post office";
   if (settings && settings.report_status === false) {
-    return r && r.off && r.at ? `Status: not reported, as Setup says; withdrawn from ${to}.`
-      : "Status: not reported, as Setup says.";
+    return r && r.off && r.at ? `Status is not sent, as Setup says, and ${to} no longer shows it.`
+      : "Status is not sent, as Setup says.";
   }
-  if (!r) return "Status: not reported yet.";
-  if (r.error) return `Status: not reported to ${to}: ${r.error}.`;
-  return `Status: reported to ${to} ${when(r.at)}: ${STATES[r.state] || r.state}.`;
+  if (!r) return "Status not sent yet.";
+  if (r.error) return `Could not send the status to ${to}: ${r.error}.`;
+  return `Last status sent to ${to}: ${STATES[r.state] || r.state}, ${when(r.at)}.`;
 }
 
 function render(s) {
@@ -201,17 +201,17 @@ function render(s) {
 
   // what keeps the gateway from answering
   let missing = "";
-  if (!settings) missing = "This gateway is not set up yet: its callsign and its modem.";
-  else if (!s.credential) missing = "This gateway is not registered with a post office yet.";
+  if (!settings) missing = "This gateway needs a callsign and a modem before it can start.";
+  else if (!s.credential) missing = "Register this gateway with a post office before you start it.";
   $("not-ready").hidden = !missing;
   $("not-ready-text").textContent = missing;
 
   $("modem").textContent = settings
     ? [settings.modem, ...(settings.more_modems || [])].join(" · ")
     : "—";
-  $("modem-state").textContent = st.problem
-    || (st.state === "listening" || st.state === "session"
-      ? `Listening as ${settings.callsign} since ${when(st.since)}`
+  $("modem-state").textContent = st.problem ? `${sentence(st.problem)}.`
+    : (st.state === "listening" || st.state === "session"
+      ? `Listening for calls to ${settings.callsign} since ${when(st.since)}.`
       : st.state === "stopped" ? "Not answering." : "");
   $("scan-line").hidden = !st.scan;
   $("scan-line").textContent = scanLine(st.scan);
@@ -224,7 +224,7 @@ function render(s) {
     name.title = c.url || "";
     const said = document.createElement("span");
     said.className = c.ok ? "ok" : "bad";
-    said.textContent = c.ok ? "the gateway logs in" : c.said;
+    said.textContent = c.ok ? "the gateway can log in" : c.said;
     said.title = `Checked ${when(c.at)}`;
     li.append(name, said);
     return li;
@@ -232,17 +232,17 @@ function render(s) {
   if (!st.checks.length) {
     const li = document.createElement("li");
     li.className = "note";
-    li.textContent = answering ? "Checking…" : "Checked while the gateway answers.";
+    li.textContent = answering ? "Checking…" : "Checked once the gateway is started.";
     $("checks").append(li);
   }
   $("check").disabled = !s.credential;
 
   const left = s.credential ? s.credential.expires - Date.now() / 1000 : 0;
   $("registration").textContent = !s.credential ? "Not registered."
-    : left <= 0 ? `The credential ran out on ${day(s.credential.expires)}: register again (Setup).`
+    : left <= 0 ? `The credential ran out on ${day(s.credential.expires)}. Register again (Setup).`
       : left < 14 * 86400
-        ? `The credential runs out on ${day(s.credential.expires)} and has not renewed itself (the log says why): register again soon (Setup).`
-        : `Registered with ${domainOf(s.credential.address)}'s post office for ${s.credential.address}: credential ${s.credential.serial}, until ${day(s.credential.expires)}.`;
+        ? `The credential runs out on ${day(s.credential.expires)} and has not renewed itself; the log says why. Register again soon (Setup).`
+        : `Registered with ${domainOf(s.credential.address)}'s post office as ${s.credential.address}. Credential ${s.credential.serial} is valid until ${day(s.credential.expires)}.`;
   $("registration").className = s.credential && left < 14 * 86400 ? "bad" : "";
   $("status-line").hidden = !s.credential;
   $("status-line").textContent = statusLine(settings, st.reported);
@@ -261,10 +261,10 @@ function render(s) {
 
   const h = s.held || {};
   $("held-copies").textContent = !settings || !settings.copies
-    ? "Copies placed ahead: not held (Setup)."
+    ? "This gateway does not hold copies placed ahead (Setup)."
     : `${h.copies || 0} cop${h.copies === 1 ? "y" : "ies"} held for ${h.users || 0} user${h.users === 1 ? "" : "s"}.`;
   $("held-queue").textContent = h.records
-    ? `${h.records} session${h.records === 1 ? "" : "s"} carried while cut off, with ${h.queued} message${h.queued === 1 ? "" : "s"}, waiting to be reported.`
+    ? `${h.records} session${h.records === 1 ? "" : "s"} carried while cut off, with ${h.queued} message${h.queued === 1 ? "" : "s"}, ${h.records === 1 ? "is" : "are"} waiting to be reported.`
     : "Nothing waiting to be reported.";
   $("held-queue").className = h.records ? "bad" : "";
 
@@ -286,11 +286,12 @@ function render(s) {
 // is not scanning though set to
 function scanLine(scan) {
   if (!scan) return "";
-  if (!scan.dials.length) return scan.not || "Not scanning.";
+  if (!scan.dials.length) return scan.not ? `${sentence(scan.not)}.` : "Not scanning.";
   const mhz = (hz) => (hz / 1e6).toFixed(3);
-  const at = scan.at_hz ? `, on ${mhz(scan.at_hz)} MHz` : "";
-  const last = scan.scan_s != null ? `: a call must keep trying ${scan.scan_s} s` : "";
-  return `Scanning ${scan.dials.length} channels${at}${last}.`;
+  const at = scan.at_hz ? `, now on ${mhz(scan.at_hz)} MHz` : "";
+  const last = scan.scan_s != null
+    ? ` A caller must keep trying for ${scan.scan_s} s to reach the gateway.` : "";
+  return `Scanning ${scan.dials.length} channels${at}.${last}`;
 }
 
 function fillForms(s) {
@@ -675,7 +676,8 @@ async function refreshWindows() {
   $("window-rows").replaceChildren(...list.map((w, i) => {
     const tr = document.createElement("tr");
     const c = w.channel;
-    const channel = `${(c.dial_hz / 1e6).toFixed(4)} MHz ${c.mode}, ${c.modem} ${c.bandwidth_hz} Hz`;
+    const modem = (MODEMS.find((m) => m.name === c.modem) || {label: c.modem}).label;
+    const channel = `${(c.dial_hz / 1e6).toFixed(4)} MHz ${c.mode}, ${modem} ${c.bandwidth_hz} Hz`;
     const published = w.why ? `No: ${w.why}` : "Yes";
     [channel, schedule(w), published].forEach((text) => {
       const td = document.createElement("td");

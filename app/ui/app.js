@@ -2104,9 +2104,9 @@ function age(seconds) {
 // what the view says of HF predictions, once: what they are, or why there are none
 function hfNote(hf) {
   if (!hf) return "";
-  if (!hf.engine) return ` HF channels are not predicted: ${hf.why}.`;
-  return " Each HF channel shows VOACAP's prediction for the hour, both ways"
-    + (hf.heard ? ", and what hf-predict heard here in the last hour." : ".");
+  if (!hf.engine) return ` No HF predictions: ${hf.why}.`;
+  return " Each HF channel shows how likely a link is at the hour, from VOACAP"
+    + (hf.heard ? ", and what your receiver heard near the gateway in the last hour." : ".");
 }
 
 // -- another time (§§14.7, 16.7): the gateways judged for a chosen hour --
@@ -2193,13 +2193,13 @@ function atNote(t) {
 function viewNote(view, count, g) {
   switch (view) {
     case "recommended":
-      return (g.here ? "Nearest first: what your calls teach shows on each channel, and ranks them in a later version."
-        : "As the post offices list them: save a place or set up a GPS to put the nearest first.")
+      return (g.here ? "Nearest first. Each channel shows what your past calls there taught; a later version will sort by it."
+        : "As the post offices list them. Save a place or set up a GPS to put the nearest first.")
         + hfNote(g.hf);
     case "favourites":
       return count ? "" : "No favourites yet: click ☆ beside a gateway, or beside one of its channels.";
     case "worked":
-      if (!g.here) return "Where you are is not known: save a place or set up a GPS.";
+      if (!g.here) return "RadioPost does not know where you are: save a place or set up a GPS.";
       return count ? "Gateways you finished a session with from within 50 km of here (2 km on channels of 30 MHz and up)."
         : "No session finished from within 50 km of here yet (2 km on channels of 30 MHz and up).";
     default:

@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.72.1 |
+| **Version** | 1.73.0 |
 | **Updated** | 2026-11-29 |
 | **Describes** | RadioPost 0.1.0-beta.42 |
 | **Licence** | CC BY 4.0 |
@@ -2213,8 +2213,8 @@ Click **Start**, at the top. The gateway claims its callsign at Aether and liste
 4. **Setup**. Settings change only while the gateway is stopped.
 5. **Modem**: where it reaches Aether and any more modems, as Setup has them, and since when it
    listens. Whether another modem answers is in the log: *also listening on 127.0.0.1:8601*. A gateway
-   that scans adds *Scanning 3 channels, on 7.101 MHz: a call must keep trying 40 s*, or why it is
-   not scanning.
+   that scans adds *Scanning 3 channels, now on 7.101 MHz. A caller must keep trying for 40 s to
+   reach the gateway.*, or why it is not scanning.
 6. **Post offices**: whether each post office let the gateway log in at the last check. It checks
    every ten minutes while it answers. **Check now** checks at once.
 7. **Registration**: the gateway's credential and when it runs out (red two weeks ahead). Under
@@ -2233,7 +2233,7 @@ Click **Start**, at the top. The gateway claims its callsign at Aether and liste
 | Stopped | Not answering. |
 | Waiting for the modem | Aether is not running, is restarting (saving Aether's Setup restarts it), or cannot be reached. The gateway tries every five seconds. |
 | Listening | It holds its callsign at Aether and answers calls. |
-| Not answering here | The modem does not check the band rules, and the radio is outside the segments where an unattended station may answer. The gateway answers again once the radio is back in one. With Aether's rules on, you do not see this. |
+| Not answering here | The modem does not check the band rules, and the radio is outside the segments where an unattended station may answer. The gateway answers again once the radio is back inside one. With Aether's rules on, you do not see this. |
 | Session | A user's session is under way. |
 
 **Result** is green for a session that was done, amber for one cut short, red for one that
@@ -2978,7 +2978,7 @@ These notes follow the US rules (Part 97). Check your own country's.
 | *the adapter of 127.0.0.1:8601 went away … opening it again* | Its window was closed, or the computer is starting. Start it again, or run `gateway-helpers.bat` ([Starting them with Windows](#starting-them-with-windows)). |
 | Explorer says `radiopost-tools-windows-x64.zip` is empty | 0.1.0-beta.40's tools archive is a tar archive. Open it with Windows' own `tar` ([section 4](#4-installing-radiopost)). |
 | Aether's waterfall stops when Mercury starts | Mercury took the radio's sound card for itself. Stop Mercury; Aether hears again. |
-| *The radio is at … MHz: … outside the segments*, badge **Not answering here** | Aether's rules are off, so the gateway judges the dial itself. Turn the radio to the gateway's channel. |
+| *The radio is at … MHz, outside the segments …*, badge **Not answering here** | Aether's rules are off, so the gateway judges the dial itself. Turn the radio to the gateway's channel. |
 | *could not tune the radio back* | The radio stayed on the partner's or gateway's channel after a call. Tune it back in Aether. |
 | The radio stays in transmit after a session | RF in the CAT cable can garble the release. Aether 0.2.0-beta.185 and later send it again until the radio receives, and say so in Aether's Fault banner ([Aether's manual, step 2](https://github.com/KK4ODA/aether-hf/blob/master/docs/manual/manual.md#step-2-radio-interface)). Turn the power down and put ferrites on the cables. |
 | *listening on … MHz only, until the scan runs again* | The scan ended ([When a scan stops](#when-a-scan-stops)); the gateway registered again with that channel alone. Click **Stop** and **Start** to scan again. |
@@ -3242,3 +3242,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.71.1 | 2026-11-29 | Section 37, *Troubleshooting*: the radio that stays in transmit after a call, a beacon, the tuner tone or a session. RF in the CAT cable can garble the release; Aether 0.2.0-beta.185 checks every release and sends it again, and warns when the radio is set above Setup's power (on the air from the mobile, 2026-11-28, at 200 W). |
 | 1.72.0 | 2026-11-29 | The client's lines read as sentences, each saying what to do when something is missing. Section 10, the P2P call's line: *40 m: unlikely to work. A call connects on about 12 % of days at 00Z. This assumes KK4ODA is where KK4ODA-1 is, 95 km away. 80 m (3.590 MHz) does better: 86 % of days.* When nothing can be predicted it says only why; it had begun *This dial to KK4ODA, predicted at KK4ODA-1's site* and then said nothing was predicted. Section 8: each HF channel *connects on about 98 % of days at 20Z*, *nearly every day* at 100 %, a line worked out from your calls ends *adjusted by your past calls*, *No HF prediction* in place of *HF not predicted*, and what your receiver heard begins *Your receiver decoded FT8* or *Your receiver heard no FT8*; a VHF path's line *No terrain check* or *Terrain not downloaded yet*; the line under **Channel** *N2CALL-5 lists only Aether HF channels. It will not answer a call from Mercury.* Section 8.2: *Set the radio to … MHz USB by hand: your modem cannot change the frequency*, and *Could not tune the radio to … MHz: …*. Section 10: *Listening for calls to KK4ODA on 7.103 MHz, at 2300 or 500 Hz.*, *Only 500 Hz calls are answered*. Figures 14, 26, 27 and 29 retaken. |
 | 1.72.1 | 2026-11-29 | Section 10, *The stations your modem heard*: a station using one of your own callsigns is listed. It had been left out, so the home station beaconing as KK4ODA never showed at a mobile that also has KK4ODA, though Aether heard every beacon. Gateways are still left out. |
+| 1.73.0 | 2026-11-29 | RadioPost Gateway's window reads as sentences too (section 19). **Modem**: *Listening for calls to KK4ODA-1 since …*, *Scanning 3 channels, now on 7.101 MHz. A caller must keep trying for 40 s to reach the gateway.*, and the reason the gateway does not answer outside the segments, with a capital. **Post offices**: *the gateway can log in*; *Checked once the gateway is started.* **Registration**: *Registered with radiopost.org's post office as …. Credential 1187 is valid until …*, and *Last status sent to radiopost.org: Listening, …* in place of *Status: reported to …*. **Held**: *This gateway does not hold copies placed ahead (Setup).* The first window says what it needs: *This gateway needs a callsign and a modem before it can start.* A window's channel names its modem as *Aether HF*, not *aether*. Section 8, the client's **Gateways** page: *Nearest first. Each channel shows what your past calls there taught; a later version will sort by it.* Figures 18, 44, 47, 48 and 49 retaken. |

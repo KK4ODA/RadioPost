@@ -223,7 +223,8 @@ fn the_gateway_answers_only_with_its_radio_in_an_automatic_segment() {
     let (server, at_user, at_gateway) = loopback_dialled(Some(14_074_000));
     let (_gw, rx, first) = gateway_checking(&dir, &running, &base, &po_key, at_gateway, false);
     assert!(
-        first.starts_with("the radio is at 14.074 MHz") && first.contains("does not answer"),
+        first.starts_with("the radio is at 14.074 MHz, outside the segments")
+            && first.contains("answers again once the radio is back inside one"),
         "{first}"
     );
     let mut user = client(

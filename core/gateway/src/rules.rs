@@ -23,9 +23,9 @@ pub fn may_answer_at(dial_hz: u64, country: &str) -> bool {
 pub fn verdict(dial_hz: u64, country: &str) -> Option<String> {
     (!may_answer_at(dial_hz, country)).then(|| {
         format!(
-            "the radio is at {} MHz: a signal there, up to {} kHz above the dial, is outside the \
-             segments where an unattended station may answer in {country} (RP-7 §5.1), so the \
-             gateway does not answer until the radio is back in one",
+            "the radio is at {} MHz, outside the segments where an unattended station may answer \
+             in {country} (its signal reaches {} kHz above the dial; RP-7 §5.1). The gateway \
+             answers again once the radio is back inside one",
             mhz(dial_hz),
             USB_AUDIO_HZ / 1000
         )

@@ -169,7 +169,7 @@ main { padding: 20px 24px; overflow: auto; min-width: 0; }
 .log { border-top: 1px solid var(--line); background: var(--panel); position: relative; }
 .log pre { margin: 0; padding: 8px 16px; height: var(--log-h); overflow: auto; font-family: var(--mono);
            font-size: 12px; color: var(--muted); }
-.log pre:empty::before { content: "No session yet. What a session says shows here."; }
+.log pre:empty::before { content: "No session yet. Each session's steps appear here."; }
 .toast { position: fixed; right: 20px; bottom: calc(var(--log-h) + 34px); background: var(--key);
          color: var(--key-text); padding: 8px 14px; border-radius: 6px; max-width: 420px; }
 .toast.bad { background: var(--bad); color: #fff; }
