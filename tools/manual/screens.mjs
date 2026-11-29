@@ -181,10 +181,11 @@ const HF_CHANNELS = JSON.parse(readFileSync(join(ROOT, "tools", "manual", "hf-ch
 const HEARD = {
   "N2CALL-5 7103500": {tier: "limited", stations: 1, best_snr_db: -14, examples: ["N8CALL"],
     hearing_stations: 0, hearing_you: 0,
-    words: "FT8 from 1 station near it heard here on 40 m in the last hour, the strongest at -14 dB"},
+    words: "Your receiver decoded FT8 from 1 station near it on 40 m in the last hour, the "
+      + "strongest at -14 dB"},
   "N1CALL-10 7101000": {tier: "none", stations: 0, best_snr_db: null, examples: [],
     hearing_stations: 0, hearing_you: 0,
-    words: "Nothing from near it heard here on 40 m in the last hour, in 25 min of listening"},
+    words: "Your receiver heard no FT8 from near it on 40 m in the last hour (25 min of listening)"},
 };
 const GATEWAYS_HF = {...GATEWAYS, hf: {engine: "voacapl", kept: 5, heard: true},
   gateways: GATEWAYS.gateways.map((gw) => ({...gw, channels: gw.channels.map((c) => {
@@ -207,8 +208,8 @@ const K40_LEARNED = {
          bps: 2650, rung: "QAM64-1/2", p_call: 1.0},
   up_offset: {mean: -6.8, sd: 2.7}, down_offset: {mean: -4.1, sd: 1.9},
   there: 0.93, eta: 0.71, calls: 6.4,
-  words: "Likely to work: links on 92 % of days at 20Z, about 2.3 kbit/s sending, 2.7 kbit/s "
-    + "receiving · learned from your calls",
+  words: "Likely to work: connects on about 92 % of days at 20Z, at about 2.3 kbit/s sending, "
+    + "2.7 kbit/s receiving, adjusted by your past calls",
 };
 for (const gw of GATEWAYS_HF.gateways.filter((g) => g.callsign === "KK4ODA-1")) {
   gw.channels = gw.channels.map((c) => c.dial_hz === 7101000 && c.hf
@@ -680,7 +681,7 @@ function clientApi(world) {
         const mhz = (body.dial_hz / 1e6).toFixed(4).replace(/0$/, "");
         return world.byHand
           ? {tuned: "by_hand", dial_hz: body.dial_hz, tone: true,
-             said: `set the radio's dial to ${mhz} MHz (USB) yourself: the modem cannot set it`}
+             said: `set the radio to ${mhz} MHz USB by hand: your modem cannot change the frequency`}
           : {tuned: "moved", dial_hz: body.dial_hz, tone: true,
              said: `tuned the radio to ${mhz} MHz`};
       }
@@ -1048,8 +1049,9 @@ const SHOTS = {
     const world = clientWorld({byHand: true, called: true});
     // N0CALL's gateway is listed: 40 m predicted poor at the hour, 80 m better
     world.p2p = {gateway: "N0CALL-10",
-                 chosen: {band: "40m", distance_km: 95, chance: 0.12, chance_words: "unlikely to work",
-                          words: "Unlikely to work: links on 12 % of days at 00Z"},
+                 chosen: {state: "predicted", band: "40m", distance_km: 95, chance: 0.12,
+                          chance_words: "unlikely to work",
+                          words: "Unlikely to work: connects on about 12 % of days at 00Z"},
                  better: {dial_hz: 3_590_000,
                           hf: {band: "80m", chance: 0.86, chance_words: "likely to work"}}};
     const {page, context} = await open(browser, {ui: CLIENT_UI, api: clientApi(world),

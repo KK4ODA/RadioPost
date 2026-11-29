@@ -585,7 +585,7 @@ fn a_channel_picked_is_tuned_at_once_and_a_station_call_keeps_it() {
     assert_eq!(
         picked,
         json!({"tuned": "by_hand", "dial_hz": 7_101_000,
-               "said": "set the radio's dial to 7.101 MHz (USB) yourself: the modem cannot set it",
+               "said": "set the radio to 7.101 MHz USB by hand: your modem cannot change the frequency",
                "tone": false})
     );
     let refused = c

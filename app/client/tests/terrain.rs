@@ -252,7 +252,7 @@ fn a_path_is_worked_out_only_from_a_position_and_a_site_good_enough() {
     assert_eq!(judged["mb"]["glo90"], 5.0);
     assert_eq!(
         judged["words"],
-        "Terrain not checked: 1 tile to fetch, about 5 MB"
+        "Terrain not downloaded yet: 1 map tile, about 5 MB"
     );
     let _ = std::fs::remove_dir_all(&b.dir);
 }

@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.71.1 |
+| **Version** | 1.72.0 |
 | **Updated** | 2026-11-29 |
 | **Describes** | RadioPost 0.1.0-beta.42 |
 | **Licence** | CC BY 4.0 |
@@ -590,8 +590,8 @@ A call to a gateway sends your outbox and fetches what waits for you, in one ses
    **Channel** offers only the channels of the modem in **Modem**: RadioPost asks that modem its
    name when the window opens and when **Modem** changes. It offers them all while it does not
    know the modem yet, and when the gateway lists none for it. Then the line under **Channel**
-   says so, such as *N2CALL-5 lists no Mercury channel, only Aether HF: a call from this modem is
-   not answered there.*
+   says so, such as *N2CALL-5 lists only Aether HF channels. It will not answer a call from
+   Mercury.*
 
 ![The Gateways page: gateways with their place, distance, channels and last call, each HF channel with its chance at 20Z, a favourite starred and a gateway of your own](screens/client-gateways.png)
 
@@ -645,8 +645,8 @@ RadioPost. Click **Map** to fold it away; RadioPost remembers.
 *Figure 16. The gateways on the map, one picked.*
 
 **The chance on an HF channel.** Under each of a gateway's HF channels a line says how likely a
-link is at this hour, and how fast it would go: *Likely to work: links on 98 % of days at 20Z,
-about 2.2 kbit/s each way*, in green, amber (*may work*) or red (*unlikely to work*). RadioPost
+link is at this hour, and how fast it would go: *Likely to work: connects on about 98 % of days
+at 20Z, at about 2.2 kbit/s each way*, in green, amber (*may work*) or red (*unlikely to work*). RadioPost
 works it out with VOACAP, the HF propagation model, run on this computer: once from you to the
 gateway and once back, since each way has its own transmitter and its own receiver's noise. Your
 end is the station profile in use (Setup, [Station profiles](#station-profiles)), and the
@@ -661,9 +661,10 @@ that modem. The prediction is worked out for the month, once, and kept: it needs
 It is a monthly average, not today's band, and often optimistic: on one 69 km path on 80 m that
 Aether measured on the air, VOACAP's median was 6 to 8 dB stronger than what was read. Once you
 have called a gateway on a band, RadioPost corrects it from your own calls (*What your calls
-teach*, below). If the line says *HF not predicted*, it says
-why: where you are is not known, the channel is outside 80 m to 10 m, or your station profile does
-not cover that band.
+teach*, below). If the line says *No HF prediction*, it says
+why: RadioPost does not know where you are, the gateway's listing does not say where it is, or the
+channel is outside 80 m to 10 m. A band your station profile leaves out says so: *No prediction on
+60 m: your station profile leaves that band out*.
 
 The VOACAP engine comes with RadioPost's installers. It was developed by NTIA's Institute for
 Telecommunication Sciences; RadioPost carries the voacapl port of it, built by hf-predict, and NTIA's
@@ -673,9 +674,9 @@ in a folder named `engine` beside the program.
 
 **What your own receiver heard.** If [hf-predict](https://github.com/KK4ODA/hf-predict) runs on
 this computer and listens to FT8 with WSJT-X, RadioPost asks it what you heard in the last hour from
-stations near each gateway. The answer goes in a second line under the channel: *FT8 from 3 stations
-near it heard here on 40 m in the last hour, the strongest at -8 dB*, or *Nothing from near it heard
-here on 40 m in the last hour, in 25 min of listening*. Three stations or more raise the chance that
+stations near each gateway. The answer goes in a second line under the channel: *Your receiver decoded
+FT8 from 3 stations near it on 40 m in the last hour, the strongest at -8 dB*, or *Your receiver
+heard no FT8 from near it on 40 m in the last hour (25 min of listening)*. Three stations or more raise the chance that
 the band is open toward the gateway, by a fixed amount for now. They never change the rate: FT8 is
 heard far below what a link needs. A band not listened to says nothing. Without hf-predict, or at
 another time, the line is simply not there.
@@ -692,8 +693,8 @@ use now*. **Now** goes back to the present. The *Recent* view, your past calls, 
 and RadioPost learns from them how each gateway's path compares with the model, each way, how often
 the gateway answers at each time of day, and how fast Aether carries there. Once you have called a
 gateway on a band, the line under that channel is worked out with what was learned and ends
-*learned from your calls*: *Likely to work: links on 92 % of days at 20Z, about 2.3 kbit/s sending,
-2.7 kbit/s receiving · learned from your calls*. Point at it to see the model's own line and what
+*adjusted by your past calls*: *Likely to work: connects on about 92 % of days at 20Z, at about
+2.3 kbit/s sending, 2.7 kbit/s receiving, adjusted by your past calls*. Point at it to see the model's own line and what
 was learned: how many decibels stronger or weaker each way is than predicted, with how sure that
 is, how often the gateway answered, and how much of Aether's expected rate it carried. A VHF
 channel gets a second line under its terrain, *Learned from your calls: margin about 31 dB · likely
@@ -736,7 +737,8 @@ about 4 dB (P.526) · margin about 54 dB · likely to work*, in green, amber (*m
 not only its grid square. Where you are must be better than a grid square's middle: a place typed
 as a latitude and longitude, picked on the map, or the GPS. And the terrain between must be on this
 computer: RadioPost fetches it only when you ask, since a tile of a degree square is about 5 MB
-(45 MB at 30 m). Until then the line says what is missing, such as *1 tile to fetch, about 5 MB*.
+(45 MB at 30 m). Until then the line says what is missing, such as *Terrain not downloaded yet:
+1 map tile, about 5 MB*.
 Paths over 150 km are not worked out.
 
 Click **Terrain** on the line to see the path. The drawing shows the ground between you, with the
@@ -814,8 +816,8 @@ called it on.
    you can set the radio and the antenna tuner for it. The line under it says what happened:
    - *✓ Tuned the radio to 7.101 MHz.* Aether set the radio's dial (it reaches the radio over
      CAT, rigctld or FLRig).
-   - *Set the radio's dial to 7.101 MHz (USB) yourself: the modem cannot set it.* Aether keys
-     this radio without CAT, so it cannot set the dial. Turn the radio to that dial yourself.
+   - *Set the radio to 7.101 MHz USB by hand: your modem cannot change the frequency.* Aether
+     keys this radio without CAT, so it cannot set the dial. Turn the radio to that dial yourself.
      Aether's own manual says how to let it set the dial: CAT keying in its
      [Setup step 2](https://github.com/KK4ODA/aether-hf/blob/master/docs/manual/manual.md#step-2-radio-interface).
 
@@ -920,7 +922,8 @@ RadioPost calls through the modem its **Modem** box names. A gateway that also a
 
 With Mercury:
 
-- The line under **Channel** says *Set the radio's dial to … yourself: the modem cannot set it*.
+- The line under **Channel** says *Set the radio to … MHz USB by hand: your modem cannot change the
+  frequency*.
   Mercury reaches no dial. There is no **Tuner tone** either, and no alerts.
 - **Channel** offers the gateway's Mercury channels only, such as *7.101 MHz, Mercury, 2300 Hz*.
   A gateway with no Mercury channel stays in the box, its other channels listed, and the line
@@ -1107,10 +1110,11 @@ Agree on a frequency and a bandwidth first.
    callsigns it answers as. While it listens, Aether runs 2300 Hz, which answers calls at 500 Hz
    too, whatever Aether's own **Bandwidth** says; it goes back when you stop listening.
    The line under the switch says where and how the station answers, as Aether reports it:
-   *Listening as KK4ODA on 7.103 MHz, for calls at 2300 and 500 Hz*, or *on the channels
-   the station scans: 7.101, 3.590 and 14.107 MHz*. Tell this to the station that will call you.
-   In amber, *for 500 Hz calls only* means a 2300 Hz call is not answered: an external program on
-   Aether, such as VarAC, chose 500 Hz for the station.
+   *Listening for calls to KK4ODA on 7.103 MHz, at 2300 or 500 Hz.* With a gateway that scans,
+   it names the channels: *on 7.101, 3.590 and 14.107 MHz (scanning)*. Tell this to the station
+   that will call you. In amber, *Only 500 Hz
+   calls are answered* means a 2300 Hz call is not answered: an external program on Aether, such as
+   VarAC, chose 500 Hz for the station.
 3. Leave it on. After each session, however it ended, RadioPost listens again by itself. If
    Aether goes away (it restarts, say), the lamp turns amber and the state reads *Waiting for the
    modem*. RadioPost tries again every 5 seconds and listens as soon as Aether is back.
@@ -1145,13 +1149,15 @@ During a session, **Write** and the buttons that change messages are greyed unti
 5. Click **Call**.
 
 When the station you call has a gateway listed under its callsign (KK4ODA's KK4ODA-1), the line
-under the dial predicts the band from that gateway's site: *40 m to KK4ODA, predicted at
-KK4ODA-1's site, 95 km away. Unlikely to work: links on 12 % of days at 00Z. 80 m, 3.590 MHz:
-likely to work.* It is amber when the band is unlikely to work. Short paths close on the higher
-bands after dark: 40 m can skip right over a station 100 km away in the evening, when 80 m still
-works. With no gateway listed, the line predicts where the station's own beacon said it is, when
-your modem heard one in the last seven days: *40 m to N2CALL, predicted at the position its beacon
-gave, 95 km away*. Nothing shows for a station with neither.
+under the dial predicts the band as if the station were where that gateway is: *40 m: unlikely to
+work. A call connects on about 12 % of days at 00Z. This assumes KK4ODA is where KK4ODA-1 is,
+95 km away. 80 m (3.590 MHz) does better: 86 % of days.* It is amber when the band is unlikely to
+work. Short paths close on the higher bands after dark: 40 m can skip right over a station 100 km
+away in the evening, when 80 m still works. With no gateway listed, the line predicts where the
+station's own beacon said it is, when your modem heard one in the last seven days: *This uses the
+position in N2CALL's last beacon, 95 km away*. Nothing shows for a station with neither. When
+nothing can be predicted, the line says only why, such as *No HF prediction: RadioPost does not
+know where you are (Setup, Places and GPS).*
 
 If the other station also runs a gateway that scans its channels, and you call on one of them, the
 call keeps trying as long as the gateway's scan, so it reaches the station when the scan comes back
@@ -1214,8 +1220,8 @@ Click **▾** beside it, or right-click either part, for its menu:
   under **Listen for P2P** then says what it did: *Beacon sent at 3:17 PM on 7.101 MHz*, or why it
   did not go. Another may go a minute after. For 15 seconds after a beacon goes, *Beacon sent ·
   rung 0 · 400 Hz* shows beside **Beacon**: what the modem says it went as. Aether's beacon is
-  400 Hz wide on its tone floor whatever bandwidth the station runs; the 2300 Hz in *Listening as …*
-  is the bandwidth of the calls it answers, which the beacon states.
+  400 Hz wide on its tone floor whatever bandwidth the station runs; the 2300 Hz in *Listening for
+  calls to …* is the bandwidth of the calls it answers, which the beacon states.
 - **Repeat**: **Off**, **10 min**, **15 min**, **30 min** or **60 min**. An interval starts
   repeating at it; **Off** stops it.
 - **Only while listening for P2P**, ticked at first: beacons go only while **Listen for P2P** is
@@ -2880,7 +2886,8 @@ While RadioPost listens, Aether runs 2300 Hz, which answers 500 Hz calls too,
 whatever Aether's own **Bandwidth** (its Setup step 4) says, and goes back to it when RadioPost
 stops listening or closes (Aether 0.2.0-beta.174 and RadioPost 0.1.0-beta.36 or later). Aether's
 header then says *2300 Hz · listening*. An external program's own bandwidth, VarAC's 500 Hz on its
-calling frequency say, comes first: RadioPost's listening line then says *500 Hz calls only*.
+calling frequency say, comes first: RadioPost's listening line then says *Only 500 Hz calls are
+answered*.
 
 **Aether's header.** While RadioPost is open, Aether's header shows *✓ RadioPost client* between
 calls, and *✓ RadioPost client · listening* while it listens (Aether 0.2.0-beta.159 and RadioPost
@@ -2940,8 +2947,8 @@ These notes follow the US rules (Part 97). Check your own country's.
 | A message tagged *queued at …* | A gateway took it while cut off. It is offered again until a gateway that reaches the Internet confirms it. |
 | A message tagged *may have been dropped* | Queued for 30 days with no word. It is still offered on each call. |
 | *the other station sent ERROR …* | The other station refused something. The text says what. |
-| *Set the radio's dial to … MHz (USB) yourself: the modem cannot set it* | Aether keys this radio without CAT and cannot set its dial. Turn the radio to that dial. To let Aether set it, key the radio by CAT in Aether's Setup, step 2. |
-| *Not tuned: … busy …* | A session is up on the station, yours or another program's. Pick the channel again when it has ended. |
+| *Set the radio to … MHz USB by hand: your modem cannot change the frequency* | Aether keys this radio without CAT and cannot set its dial. Turn the radio to that dial. To let Aether set it, key the radio by CAT in Aether's Setup, step 2. |
+| *Could not tune the radio to … MHz: … busy …* | A session is up on the station, yours or another program's. Pick the channel again when it has ended. |
 | **Tuner tone** refused | Aether keys no tone while the channel is in use, or while its rules forbid it there. Wait, or check the dial. |
 | *… is a gateway: it takes gateway calls, not P2P calls. For P2P, call the station's own callsign, …* | You chose **P2P (another client's station)** and typed a listed gateway's callsign. Click the message's **Call** button, or type the operator's own callsign ([section 10](#10-station-to-station)). |
 | *… is a gateway: for P2P, call the other operator's own callsign while their client listens* | You called a gateway's callsign as **P2P (another client's station)**. Call its operator's own callsign, and ask them to click **Listen for P2P** ([section 10](#10-station-to-station)). |
@@ -3232,3 +3239,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.70.1 | 2026-11-28 | Section 10, *The stations your modem heard*: a station shows in **▾**'s list and its number within about a second of the modem hearing it. They had waited up to 15 seconds, while Aether's own list showed the station at once. A new station in the open list joins the end of its group, as this section said; it had gone to the list's end, below **Show on the map**, whose count now moves too. |
 | 1.71.0 | 2026-11-28 | Section 10: *Beacon sent · rung 0 · 400 Hz* beside **Beacon** for 15 seconds after a beacon goes; a heard beacon reads *beacon (rung 0, 400 Hz)* and the bandwidth its station runs *runs 2300 Hz*; the line under **Listen for P2P** says *for calls at 2300 and 500 Hz* (Figures 26, 28, 29 and 30 retaken). On the air the day 0.1.0-beta.41 came out, the listening station's 2300 Hz was read as the width of its beacon, which is 400 Hz at either bandwidth (RP-4 1.9.0). |
 | 1.71.1 | 2026-11-29 | Section 37, *Troubleshooting*: the radio that stays in transmit after a call, a beacon, the tuner tone or a session. RF in the CAT cable can garble the release; Aether 0.2.0-beta.185 checks every release and sends it again, and warns when the radio is set above Setup's power (on the air from the mobile, 2026-11-28, at 200 W). |
+| 1.72.0 | 2026-11-29 | The client's lines read as sentences, each saying what to do when something is missing. Section 10, the P2P call's line: *40 m: unlikely to work. A call connects on about 12 % of days at 00Z. This assumes KK4ODA is where KK4ODA-1 is, 95 km away. 80 m (3.590 MHz) does better: 86 % of days.* When nothing can be predicted it says only why; it had begun *This dial to KK4ODA, predicted at KK4ODA-1's site* and then said nothing was predicted. Section 8: each HF channel *connects on about 98 % of days at 20Z*, *nearly every day* at 100 %, a line worked out from your calls ends *adjusted by your past calls*, *No HF prediction* in place of *HF not predicted*, and what your receiver heard begins *Your receiver decoded FT8* or *Your receiver heard no FT8*; a VHF path's line *No terrain check* or *Terrain not downloaded yet*; the line under **Channel** *N2CALL-5 lists only Aether HF channels. It will not answer a call from Mercury.* Section 8.2: *Set the radio to … MHz USB by hand: your modem cannot change the frequency*, and *Could not tune the radio to … MHz: …*. Section 10: *Listening for calls to KK4ODA on 7.103 MHz, at 2300 or 500 Hz.*, *Only 500 Hz calls are answered*. Figures 14, 26, 27 and 29 retaken. |

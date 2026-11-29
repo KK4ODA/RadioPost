@@ -498,10 +498,10 @@ function showChannels() {
   // a gateway with no channel for this modem stays choosable, and says so
   const named = fits && modemKind ? gw.shown.filter((c) => c.modem) : [];
   const none = named.length > 0 && !named.some((c) => c.modem === modemKind);
-  const theirs = [...new Set(named.map((c) => modemLabel(c.modem)))].join(", ");
+  const theirs = listOf([...new Set(named.map((c) => modemLabel(c.modem)))]);
   $("channel-note").textContent = none
-    ? `${gw.callsign} lists no ${modemLabel(modemKind)} channel, only ${theirs}: `
-      + "a call from this modem is not answered there."
+    ? `${gw.callsign} lists only ${theirs} channels. `
+      + `It will not answer a call from ${modemLabel(modemKind)}.`
     : "";
   showTuning();
 }
@@ -563,16 +563,27 @@ const bandWords = (band) => String(band || "").replace(/^(\d+)m$/, "$1 m");
 function p2pChanceWords(callsign, r) {
   const hf = r && r.chosen;
   if (!hf || !hf.words) return ["", false];
+  // not predicted: only why, which names what to set. The line used to begin "This dial to
+  // KK4ODA, predicted at KK4ODA-1's site" and then say nothing was predicted (2026-11-29)
+  if (hf.state !== "predicted" && hf.state !== "no-modem") return [`${hf.words}.`, false];
   const far = hf.distance_km != null ? `, ${hf.distance_km} km away` : "";
   const band = hf.band ? bandWords(hf.band) : "This dial";
+  // the verdict first: "Likely to work: connects on …" reads "40 m: likely to work. A call
+  // connects on …"
+  const said = hf.state === "predicted" ? /^([^:]+): (.+)$/.exec(hf.words) : null;
+  let text = said ? `${band}: ${said[1].toLowerCase()}. A call ${said[2]}.`
+    : `${band}: ${hf.words}.`;
   // at the site of the gateway listed under its callsign, or where its own beacon said it is
-  const site = r.station ? "the position its beacon gave" : `${r.gateway}'s site`;
-  let text = `${band} to ${callsign}, predicted at ${site}${far}. ${hf.words}.`;
+  text += r.station ? ` This uses the position in ${callsign}'s last beacon${far}.`
+    : ` This assumes ${callsign} is where ${r.gateway} is${far}.`;
   const b = r.better;
-  if (b && b.hf && b.hf.chance_words) {
-    text += ` ${bandWords(b.hf.band)}, ${mhzOf(b.dial_hz)} MHz: ${b.hf.chance_words}.`;
+  if (b && b.hf && b.hf.chance != null) {
+    const pct = Math.round(b.hf.chance * 100);
+    text += ` ${bandWords(b.hf.band)} (${mhzOf(b.dial_hz)} MHz) does better: `
+      + (pct >= 100 ? "nearly every day." : `${pct} % of days.`);
   }
-  return [text, hf.chance != null && hf.chance < 0.4];
+  // a number and its % stay on one line
+  return [text.replace(/ %/g, "\u00a0%"), hf.chance != null && hf.chance < 0.4];
 }
 
 // ── the call box remembers each kind ───────────────────────────────────────────────────────────
@@ -1220,7 +1231,10 @@ async function pickChannel() {
     if (r.tuned === "by_hand") toast(sentence(r.said));
   } catch (e) {
     if (mine !== pickSerial) return;
-    picked = {...here, tuned: "error", said: `Not tuned: ${e.message}`};
+    // the modem's refusal already says "could not tune the radio to … MHz: …"
+    const why = String(e.message || "");
+    picked = {...here, tuned: "error", said: /^could not tune/i.test(why) ? sentence(why)
+      : `Could not tune the radio to ${mhzOf(dial)} MHz: ${why}`};
     toast(e.message, true);
   }
   showTuning();
@@ -1456,8 +1470,8 @@ function beaconSays(b) {
     return `${deg(p.goes.lat)}, ${deg(p.goes.lon)}, from ${p.from}.`;
   }
   if (p.goes) return `${p.grid}, from ${p.from}.`;
-  return "No position in use (Setup, Places): the modem puts in its own, if it has one, as "
-    + "Aether's Setup grid square.";
+  return "RadioPost has no position for you (Setup, Places and GPS). The beacon carries the grid "
+    + "square from Aether's Setup, if it has one.";
 }
 
 // When the next repeating beacon falls due, in words: "about 15:38, in 14 min"
@@ -1466,8 +1480,8 @@ function beaconNext(b, a) {
   if (!r) return "";
   const at = a.listening_at;
   if (at && at.beaconing) {
-    return `Aether repeats its own beacon every ${Math.round(at.beaconing / 60)} min: `
-      + "RadioPost sends none of its own";
+    return `Aether already sends a beacon every ${Math.round(at.beaconing / 60)} min, `
+      + "so RadioPost sends none";
   }
   if (b.settings.only_while_listening && !(a.listen && a.state === "listening")) {
     return `Every ${b.settings.every_min} min while you listen for P2P`;
@@ -1489,7 +1503,7 @@ function beaconLine(b, a) {
     else if (did) parts.push(did.replace(/^Beacon /, "last "));
     return parts.join(" · ");
   }
-  if (b.ended) return `Beacon stopped repeating ${b.ended}: press Beacon to start again`;
+  if (b.ended) return `The repeating beacon stopped ${b.ended}. Press Beacon to start it again.`;
   return did;
 }
 
@@ -1669,23 +1683,23 @@ function listenAt(s, a) {
   if (!at) return ["", false];
   let where = "";
   if (at.scanning && at.scanning.length) {
-    where = ` on the channels the station scans: ${listOf(at.scanning.map(mhzOf))} MHz`;
+    where = ` on ${listOf(at.scanning.map(mhzOf))} MHz (scanning)`;
   } else if (at.dial_hz) {
     where = ` on ${mhzOf(at.dial_hz)} MHz`;
   }
   const answers = at.answers || [];
   const widest = answers.length ? Math.max(...answers) : 0;
-  let how = "";
+  let how = ".";
   // the bandwidths of the calls it answers, worded as calls: "2300 Hz" alone was read as the
   // width of the station's beacon (2026-11-28)
   if (answers.length > 1) {
     const others = answers.filter((hz) => hz !== widest);
-    how = `, for calls at ${listOf([widest, ...others].map(String))} Hz`;
+    how = `, at ${[widest, ...others].join(" or ")} Hz.`;
   } else if (widest) {
-    how = `, for ${widest} Hz calls only`;
+    how = `. Only ${widest} Hz calls are answered.`;
   }
   const warn = answers.length === 1 && widest < 2300;
-  return [`Listening as ${myNames(s)}${where}${how}`, warn];
+  return [`Listening for calls to ${myNames(s)}${where}${how}`, warn];
 }
 
 // "a", "a and b", "a, b and c"

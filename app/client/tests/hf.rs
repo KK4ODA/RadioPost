@@ -219,7 +219,7 @@ fn hf_channels_are_predicted_both_ways_at_the_hour_and_kept() {
     assert!(
         vara["words"]
             .as_str()
-            .is_some_and(|w| w.starts_with("No model of vara"))
+            .is_some_and(|w| w.starts_with("No speed estimate for vara"))
     );
     // 160 m is outside what is predicted; VHF and the blocked channel get nothing
     assert_eq!(channel(&v, "W1AW-10", 1_850_000)["hf"]["state"], "outside");
@@ -315,7 +315,7 @@ fn what_was_learned_goes_beside_the_model_and_can_be_forgotten() {
     assert!(
         learned["words"]
             .as_str()
-            .is_some_and(|w| w.ends_with("learned from your calls")),
+            .is_some_and(|w| w.ends_with("adjusted by your past calls")),
         "{learned}"
     );
     // a channel never called has nothing learned
@@ -464,7 +464,7 @@ fn the_station_profile_in_use_is_this_end() {
 fn without_an_engine_or_a_position_a_channel_says_why() {
     let at = panel(
         "hf-no-engine",
-        Hf::without("the VOACAP engine is not installed with this program"),
+        Hf::without("the VOACAP engine is not installed"),
         Some("EM73tr"),
     );
     let v = http(at, "GET", "/api/gateways", &Value::Null);
@@ -472,7 +472,7 @@ fn without_an_engine_or_a_position_a_channel_says_why() {
     assert_eq!(forty["state"], "no-engine");
     assert_eq!(
         forty["words"],
-        "HF not predicted: the VOACAP engine is not installed with this program"
+        "No HF prediction: the VOACAP engine is not installed"
     );
     assert!(v["hf"]["engine"].is_null() && v["hf"]["why"].is_string());
 
@@ -606,11 +606,9 @@ fn what_hf_predict_heard_in_the_last_hour_raises_the_band() {
         (near["open"].as_f64().expect("open") - raised).abs() < 0.006,
         "{near}"
     );
-    assert!(
-        near["heard"]["words"]
-            .as_str()
-            .is_some_and(|w| w.starts_with("FT8 from 3 stations near it heard here on 40 m"))
-    );
+    assert!(near["heard"]["words"].as_str().is_some_and(|w| {
+        w.starts_with("Your receiver decoded FT8 from 3 stations near it on 40 m")
+    }));
     // nothing heard toward W1AW-10: said, and the band left as modelled
     let far = &channel(&v, "W1AW-10", 7_101_000)["hf"];
     assert_eq!(far["heard"]["tier"], "none", "{far}");

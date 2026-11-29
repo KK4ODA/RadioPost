@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | **Status** | Accepted, in progress |
-| **Version** | 0.3.18 |
-| **Updated** | 2026-11-21 |
+| **Version** | 0.3.19 |
+| **Updated** | 2026-11-29 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | **Follows** | [The wishlist](02-wishlist.md), W17; [the concept](../concept/00-concept.md), §9 and §10 |
@@ -511,7 +511,7 @@ At 145 MHz on a 30 km path the first Fresnel zone's radius at mid-path is 17.3 �
 | Clear | c(d) ≥ 0.6 F₁(d) everywhere | "Clear terrain profile" |
 | Partly obstructed | c(d) ≥ 0 everywhere, but under 0.6 F₁ somewhere | "Fresnel zone partly obstructed at 8 km" |
 | Blocked | c(d) < 0 somewhere: the terrain cuts the direct ray | "Blocked by a ridge 12 km out" |
-| Not enough data | Elevation data missing for part of the path, or a site known only to a grid square | "Terrain not checked: …" |
+| Not enough data | Elevation data missing for part of the path, or a site known only to a grid square | "No terrain check: …", or "Terrain not downloaded yet: …" |
 
 The class explains; it does not decide. **At VHF the 60 % rule is not a usability test.** ITU-R
 P.530 states it as the clearance for *free-space* conditions and frames its procedure for links
@@ -2353,3 +2353,4 @@ for size in (2000, 50000):
 | 0.3.16 | 2026-11-21 | §12.5: the grid as built: *D* and the heard share *h* on it (the first table counted an uplink failure twice: 3 dB low on a simulated stream), availability counted again from what the grids learned, the direction shown from the grids, the check on simulated streams. |
 | 0.3.17 | 2026-11-21 | §16.4: the details built (three columns per channel, availability by block, the last calls, forgetting), what was learned put beside the model's figures on the list's lines and never over them, `learned.json` as a cache under the learning's version, the station-health line, forgetting in the panel. §10.3: the model's line as built. |
 | 0.3.18 | 2026-11-21 | §18: Phase 4's acceptance, what was checked and how, and what waits for recorded streams; the cache found to need exact float parsing. |
+| 0.3.19 | 2026-11-29 | §8.4: the line for a path not worked out reads "No terrain check: …", or "Terrain not downloaded yet: …" while tiles are missing (the client's lines made plain, manual 1.72.0). |

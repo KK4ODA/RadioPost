@@ -22,7 +22,7 @@
     "its noise residential"
    ],
    "notes": [
-    "A disturbed near-vertical path, two rays 7 ms apart, can hold Aether to its tone rungs (its ADR-0087)"
+    "On a near-vertical path, a disturbed day can keep Aether at its slowest speeds"
    ],
    "state": "predicted",
    "chance": 1.0,
@@ -43,7 +43,7 @@
     "rung": "QAM16-2/3",
     "p_call": 1.0
    },
-   "words": "Likely to work: links on 100 % of days at 20Z, about 2.6 kbit/s each way"
+   "words": "Likely to work: connects on nearly every day at 20Z, at about 2.6 kbit/s each way"
   },
   "KK4ODA-1 7101000": {
    "band": "40 m",
@@ -66,7 +66,7 @@
     "its noise residential"
    ],
    "notes": [
-    "A disturbed near-vertical path, two rays 7 ms apart, can hold Aether to its tone rungs (its ADR-0087)"
+    "On a near-vertical path, a disturbed day can keep Aether at its slowest speeds"
    ],
    "state": "predicted",
    "chance": 0.99,
@@ -87,7 +87,7 @@
     "rung": "QAM64-3/4",
     "p_call": 1.0
    },
-   "words": "Likely to work: links on 99 % of days at 20Z, about 4.6 kbit/s each way"
+   "words": "Likely to work: connects on about 99 % of days at 20Z, at about 4.6 kbit/s each way"
   },
   "N0CALL-10 7103500": {
    "band": "40 m",
@@ -110,7 +110,7 @@
     "its noise residential"
    ],
    "notes": [
-    "A disturbed near-vertical path, two rays 7 ms apart, can hold Aether to its tone rungs (its ADR-0087)"
+    "On a near-vertical path, a disturbed day can keep Aether at its slowest speeds"
    ],
    "state": "predicted",
    "chance": 0.98,
@@ -131,7 +131,7 @@
     "rung": "QAM16-1/2",
     "p_call": 1.0
    },
-   "words": "Likely to work: links on 98 % of days at 20Z, about 400 bit/s each way"
+   "words": "Likely to work: connects on about 98 % of days at 20Z, at about 400 bit/s each way"
   },
   "N2CALL-5 7103500": {
    "band": "40 m",
@@ -154,7 +154,7 @@
     "its noise residential"
    ],
    "notes": [
-    "A disturbed near-vertical path, two rays 7 ms apart, can hold Aether to its tone rungs (its ADR-0087)"
+    "On a near-vertical path, a disturbed day can keep Aether at its slowest speeds"
    ],
    "state": "predicted",
    "chance": 0.98,
@@ -175,7 +175,7 @@
     "rung": "QAM16-1/2",
     "p_call": 1.0
    },
-   "words": "Likely to work: links on 98 % of days at 20Z, about 400 bit/s each way"
+   "words": "Likely to work: connects on about 98 % of days at 20Z, at about 400 bit/s each way"
   },
   "N1CALL-10 7101000": {
    "band": "40 m",
@@ -217,7 +217,7 @@
     "rung": "tone100-105",
     "p_call": 0.84
    },
-   "words": "May work: links on 71 % of days at 20Z, about 330 bit/s each way"
+   "words": "May work: connects on about 71 % of days at 20Z, at about 330 bit/s each way"
   },
   "N1CALL-10 14109000": {
    "band": "20 m",
@@ -259,7 +259,7 @@
     "rung": "QAM16-3/4",
     "p_call": 1.0
    },
-   "words": "Likely to work: links on 97 % of days at 20Z, about 3.4 kbit/s each way"
+   "words": "Likely to work: connects on about 97 % of days at 20Z, at about 3.4 kbit/s each way"
   },
   "W9OLD-1 7101000": {
    "band": "40 m",
@@ -301,7 +301,7 @@
     "rung": "QAM16-1/2",
     "p_call": 0.99
    },
-   "words": "Likely to work: links on 98 % of days at 20Z, about 2.2 kbit/s each way"
+   "words": "Likely to work: connects on about 98 % of days at 20Z, at about 2.2 kbit/s each way"
   }
  }
 }

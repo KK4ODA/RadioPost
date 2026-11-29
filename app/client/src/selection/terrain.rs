@@ -580,15 +580,15 @@ impl Terrain {
     fn locate(&self, here: Option<(LatLon, bool)>, gateway: &Value) -> Result<Located, Value> {
         let Some((here, exact)) = here else {
             return Err(json!({"state": "no-position",
-                              "words": "Terrain not checked: where you are is not known"}));
+                              "words": "No terrain check: RadioPost does not know where you are (Setup, Places and GPS)"}));
         };
         let Some(site) = radiopost::gateway_list::site(gateway) else {
             return Err(json!({"state": "no-site",
-                              "words": "Terrain not checked: the gateway's record gives only its grid square"}));
+                              "words": "No terrain check: the gateway's listing gives only a grid square, not its exact location"}));
         };
         if !exact {
             return Err(json!({"state": "grid-only",
-                              "words": "Terrain not checked: your position is only a grid square's centre"}));
+                              "words": "No terrain check: your position is only a grid square; enter a latitude and longitude (Setup, Places and GPS)"}));
         }
         let there = LatLon {
             lat: site.lat,
@@ -597,7 +597,7 @@ impl Terrain {
         let length = distance_km(here, there);
         if length > FAR_KM {
             return Err(json!({"state": "far", "length_km": length.round(),
-                              "words": format!("Terrain not checked: {length:.0} km is beyond {FAR_KM:.0} km")}));
+                              "words": format!("No terrain check: the path is {length:.0} km, past the {FAR_KM:.0} km limit")}));
         }
         let tiles = profile::tiles(here, there);
         let Some(source) = self.source_for(&tiles) else {
@@ -613,8 +613,8 @@ impl Terrain {
                 "all_tiles": names(&tiles),
                 "mb": {"glo90": mb, "glo30": Self::size_mb(&tiles, Source::Glo30).max(1.0)},
                 "words": format!(
-                    "Terrain not checked: {} to fetch, about {mb:.0} MB",
-                    if missing.len() == 1 { "1 tile".to_owned() } else { format!("{} tiles", missing.len()) },
+                    "Terrain not downloaded yet: {}, about {mb:.0} MB",
+                    if missing.len() == 1 { "1 map tile".to_owned() } else { format!("{} map tiles", missing.len()) },
                 ),
             }));
         };
@@ -630,9 +630,9 @@ impl Terrain {
             }),
             Err(Ok(missing)) => Err(json!({"state": "fetch", "tiles": names(&missing),
                                            "all_tiles": names(&tiles),
-                                           "words": "Terrain not checked: tiles to fetch"})),
+                                           "words": "Terrain not downloaded yet"})),
             Err(Err(why)) => {
-                Err(json!({"state": "error", "words": format!("Terrain not checked: {why}")}))
+                Err(json!({"state": "error", "words": format!("No terrain check: {why}")}))
             }
         }
     }

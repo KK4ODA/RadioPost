@@ -768,7 +768,7 @@ impl Modem {
         }
         let tune = self.host.tune(hz);
         self.ask(&tune)
-            .map_err(|why| format!("cannot tune the radio to {} MHz: {why}", mhz(hz)))?;
+            .map_err(|why| format!("could not tune the radio to {} MHz: {why}", mhz(hz)))?;
         tell(say, &format!("tuned the radio to {} MHz", mhz(hz)));
         Ok(Some(was))
     }
@@ -807,7 +807,7 @@ const TUNE_BACK_PATIENCE: Duration = Duration::from_secs(30);
 /// to set, by hand. The mobile of 2026-11-17, keyed by RTS with no CAT, was such a radio.
 fn by_hand(hz: u64) -> String {
     format!(
-        "set the radio's dial to {} MHz (USB) yourself: the modem cannot set it",
+        "set the radio to {} MHz USB by hand: your modem cannot change the frequency",
         mhz(hz)
     )
 }
@@ -1001,7 +1001,7 @@ impl Modem {
         }
         let tune = self.host.tune(hz);
         self.ask(&tune)
-            .map_err(|why| format!("cannot tune the radio to {} MHz: {why}", mhz(hz)))?;
+            .map_err(|why| format!("could not tune the radio to {} MHz: {why}", mhz(hz)))?;
         Ok(Picked {
             tuned: Tuned::Moved(was),
             said: format!("tuned the radio to {} MHz", mhz(hz)),

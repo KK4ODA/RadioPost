@@ -61,7 +61,7 @@
         <label id="channel-label" title="The chosen gateway's channel: its dial, the modem it answers on there, and the bandwidth the call goes at. Only the channels of the modem in the Modem box are listed, once RadioPost has asked the modem its name. Picking it tunes the radio there at once, when the modem can set the radio's dial (Aether with CAT, rigctld or FLRig), so you can set the antenna tuner before you call; with another modem, set the dial yourself" hidden>Channel
           <select id="channel"></select>
         </label>
-        <p class="radio-at caution" id="channel-note" role="status" title="The chosen gateway lists no channel for the modem in the Modem box: its channels are for other modems, and a call from this one is not answered there"></p>
+        <p class="radio-at caution" id="channel-note" role="status" title="The chosen gateway lists channels only for other modems than the one in the Modem box, so it will not answer a call from this one"></p>
         <div class="pair" id="station-dial" hidden>
           <label title="The dial frequency the two of you agreed on, in MHz, upper sideband: 7.101 or 3.5915. Typing it tunes the radio there at once, when the modem can set the radio's dial. Listen for P2P tunes there too when it starts, unless the station scans a gateway's channels">Dial, MHz
             <input id="dial" inputmode="decimal" placeholder="7.101" autocomplete="off" spellcheck="false">
@@ -73,7 +73,7 @@
             </select>
           </label>
         </div>
-        <p class="radio-at" id="p2p-chance" role="status" title="How likely a P2P call is to get through on this dial now, predicted at the site of the gateway listed under the station's callsign (its base), with a band of that gateway's that does better. Nothing shows for a station with no listed gateway"></p>
+        <p class="radio-at" id="p2p-chance" role="status" title="How likely a P2P call on this dial is to get through now. It assumes the station is where the gateway listed under its callsign is (KK4ODA-1 for KK4ODA), or else uses the position in the station's last beacon, and names a band of that gateway's that does better. Nothing shows when neither is known"></p>
         <div class="tuning" id="tuning" hidden>
           <p class="radio-at" id="radio-at" role="status" title="Where the radio is: the channel picked, or the dial to set by hand when the modem cannot set it"></p>
           <button class="quiet needs-idle" id="tone" title="A steady carrier for ten seconds on the channel picked, for the antenna tuner. Press again to stop it">Tuner tone</button>

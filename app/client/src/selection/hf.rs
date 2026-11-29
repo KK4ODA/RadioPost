@@ -478,7 +478,7 @@ pub fn engine_dir(bundled: Option<&Path>) -> Result<PathBuf, String> {
         .into_iter()
         .flatten()
         .find(|dir| radioprop_hf::engine::Engine::at(dir).is_ok())
-        .ok_or_else(|| "the VOACAP engine is not installed with this program".into())
+        .ok_or_else(|| "the VOACAP engine is not installed".into())
 }
 
 /// One engine run planned: a gateway's HF channels (up to eleven) both ways.
@@ -617,7 +617,7 @@ impl Hf {
                 let hf = match result.as_ref() {
                     Ok(both) => read(plan, both, channel, (i, hour), toward, &learned),
                     Err(why) => json!({"state": "failed", "why": why,
-                                       "words": "HF not predicted: the engine failed"}),
+                                       "words": "No HF prediction: the VOACAP engine stopped with an error"}),
                 };
                 gateways[plan.gateway]["channels"][c]["hf"] = hf;
             }
@@ -741,25 +741,33 @@ impl Hf {
     fn unpredicted(&self, from: bool, to: bool, mhz: f64, bands: &[String]) -> Option<Value> {
         let not = |state: &str, words: String| Some(json!({"state": state, "words": words}));
         if let Err(why) = &self.engine {
-            return not("no-engine", format!("HF not predicted: {why}"));
+            return not("no-engine", format!("No HF prediction: {why}"));
         }
         if !from {
             return not(
                 "no-position",
-                "HF not predicted: where you are is not known".into(),
+                "No HF prediction: RadioPost does not know where you are (Setup, Places and GPS)"
+                    .into(),
             );
         }
         if !to {
             return not(
                 "no-site",
-                "HF not predicted: the gateway's record gives no position".into(),
+                "No HF prediction: the gateway's listing does not say where it is".into(),
             );
         }
         match hf_station::hf_band_at(mhz) {
-            None => not("outside", "HF not predicted: only 80 m to 10 m are".into()),
+            None => not(
+                "outside",
+                "No HF prediction: predictions cover 80 m to 10 m only".into(),
+            ),
             Some(band) if !covers(bands, band.name) => not(
                 "not-your-bands",
-                format!("Your station profile does not cover {}", band.name),
+                format!(
+                    "No prediction on {}: your station profile leaves that band out (Setup, \
+                     Station profiles)",
+                    band.name
+                ),
             ),
             Some(_) => None,
         }
@@ -861,7 +869,7 @@ fn read(
     };
     let (Some(there), Some(back)) = (at(&both.there), at(&both.back)) else {
         return json!({"state": "failed", "why": format!("no hour {label} in the engine's output"),
-                      "words": "HF not predicted: the engine failed"});
+                      "words": "No HF prediction: the VOACAP engine stopped with an error"});
     };
     let band = both.there.bands.get(index).map_or("", |b| b.name);
     let up = Spread::of(
@@ -922,8 +930,8 @@ fn read(
         out["up"] = way(up, None, None, None);
         out["down"] = way(down, None, None, None);
         out["words"] = json!(format!(
-            "No model of {}: open on {:.0} % of days at {hour:02}Z, SNR {:.0} dB sending, {:.0} dB \
-             receiving",
+            "No speed estimate for {}: the band is open on about {:.0} % of days at {hour:02}Z, \
+             the signal about {:.0} dB sending and {:.0} dB receiving",
             if modem.is_empty() { "its modem" } else { modem },
             open * 100.0,
             up.median,
@@ -986,24 +994,29 @@ fn through_learning(
         "down": way(down, down_bps, median_rung(down, steps), Some(p_down)),
         "up_offset": offset(l.up), "down_offset": offset(l.down),
         "there": round2(l.there), "eta": round2(l.eta), "calls": round1(l.calls),
-        "words": format!("{} · learned from your calls", link_words(chance, hour, (up_bps, down_bps))),
+        "words": format!("{}, adjusted by your past calls", link_words(chance, hour, (up_bps, down_bps))),
     });
 }
 
-/// A link's chance and rate in words: "Likely: links on 74 % of days at 21Z, about 900 bit/s
-/// each way".
+/// A link's chance and rate in words: "Likely to work: connects on about 74 % of days at 21Z, at
+/// about 900 bit/s each way"; a chance that rounds to 100 % "connects on nearly every day".
 fn link_words(chance: f64, hour: u32, (up_bps, down_bps): (Option<f64>, Option<f64>)) -> String {
+    let percent = (chance * 100.0).round();
+    let days = if percent >= 100.0 {
+        "nearly every day".to_owned()
+    } else {
+        format!("about {percent:.0} % of days")
+    };
     let mut words = format!(
-        "{}: links on {:.0} % of days at {hour:02}Z",
-        capital(likely(chance)),
-        chance * 100.0
+        "{}: connects on {days} at {hour:02}Z",
+        capital(likely(chance))
     );
     if chance >= 0.01 {
         let (sending, receiving) = (rate_words(up_bps), rate_words(down_bps));
         if sending == receiving {
-            let _ = write!(words, ", about {sending} each way");
+            let _ = write!(words, ", at about {sending} each way");
         } else {
-            let _ = write!(words, ", about {sending} sending, {receiving} receiving");
+            let _ = write!(words, ", at about {sending} sending, {receiving} receiving");
         }
     }
     words
@@ -1015,14 +1028,13 @@ fn notes_of(distance_km: f64, class: (Class, &str)) -> Vec<String> {
     let mut notes = Vec::new();
     if distance_km < GROUND_WAVE_KM {
         notes.push(format!(
-            "Under {GROUND_WAVE_KM:.0} km ground wave may carry it too, which VOACAP does not model"
+            "Under {GROUND_WAVE_KM:.0} km, ground wave may also carry the signal. The prediction \
+             leaves it out"
         ));
     }
     if class.1.starts_with("near-vertical") {
         notes.push(
-            "A disturbed near-vertical path, two rays 7 ms apart, can hold Aether to its tone \
-             rungs (its ADR-0087)"
-                .into(),
+            "On a near-vertical path, a disturbed day can keep Aether at its slowest speeds".into(),
         );
     }
     notes

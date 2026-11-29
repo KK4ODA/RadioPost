@@ -185,8 +185,8 @@ pub fn words(band: &Value) -> Option<String> {
     Some(match tier {
         "notSampled" => return None,
         "none" => format!(
-            "Nothing from near it heard here on {name} in the last hour, in {minutes:.0} min of \
-             listening"
+            "Your receiver heard no FT8 from near it on {name} in the last hour ({minutes:.0} min \
+             of listening)"
         ),
         _ => {
             let best = band["best_snr_db"]
@@ -194,12 +194,13 @@ pub fn words(band: &Value) -> Option<String> {
                 .map(|s| format!(", the strongest at {s} dB"))
                 .unwrap_or_default();
             let raised = if matches!(tier, "moderate" | "strong") {
-                ": the band is taken as more likely open"
+                ", so the band is probably open"
             } else {
                 ""
             };
             format!(
-                "FT8 from {stations} station{} near it heard here on {name} in the last hour{best}{raised}",
+                "Your receiver decoded FT8 from {stations} station{} near it on {name} in the last \
+                 hour{best}{raised}",
                 if stations == 1 { "" } else { "s" }
             )
         }
@@ -233,19 +234,24 @@ mod tests {
                      "periods_listened": 40.0})
             ),
             Some(
-                "FT8 from 3 stations near it heard here on 40 m in the last hour, the strongest \
-                  at -8 dB: the band is taken as more likely open"
+                "Your receiver decoded FT8 from 3 stations near it on 40 m in the last hour, the \
+                  strongest at -8 dB, so the band is probably open"
                     .into()
             )
         );
         assert_eq!(
             w(json!({"band": "20 m", "tier": "limited", "stations": 1, "best_snr_db": -20})),
-            Some("FT8 from 1 station near it heard here on 20 m in the last hour, the strongest at -20 dB".into())
+            Some(
+                "Your receiver decoded FT8 from 1 station near it on 20 m in the last hour, the \
+                  strongest at -20 dB"
+                    .into()
+            )
         );
         assert_eq!(
             w(json!({"band": "20 m", "tier": "none", "stations": 0, "periods_listened": 40.0})),
             Some(
-                "Nothing from near it heard here on 20 m in the last hour, in 10 min of listening"
+                "Your receiver heard no FT8 from near it on 20 m in the last hour (10 min of \
+                  listening)"
                     .into()
             )
         );
