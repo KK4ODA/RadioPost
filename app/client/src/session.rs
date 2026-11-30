@@ -821,6 +821,11 @@ pub enum Tuned {
     Moved(u64),
     /// The modem cannot set the dial: the operator sets it by hand.
     ByHand,
+    /// Left where it is: the station scans for its gateway, and a tune would end the scan
+    /// (RP-4 §4.2). Only [`tune_at_start`] leaves it so.
+    WithScan,
+    /// The modem could not be reached yet: [`tune_at_start`] says so, and the page tries again.
+    Away,
 }
 
 /// What a channel picked did: where the radio is, what was said, and whether the modem keys a
@@ -851,7 +856,41 @@ pub fn tune(
     say: &mut dyn FnMut(&str),
 ) -> Result<Picked, Error> {
     let mut modem = Modem::reach(store, opts)?;
-    let result = modem.tune_to(dial_hz);
+    let result = modem.tune_to(dial_hz, false);
+    modem.conn.close();
+    let picked = result?;
+    tell(say, &picked.said);
+    Ok(picked)
+}
+
+/// Tunes the radio to the channel in the call box as the panel opens, as [`tune`] does when it is
+/// picked: on 2026-11-30 the client opened with KK4ODA-1's 7.101 MHz in the box and the radio on
+/// 7.268 MHz, and nothing moved it until a call. Two differences: a station whose gateway scans
+/// keeps its scan ([`Tuned::WithScan`]), since the operator did not ask for this tune and it
+/// would end the scan (RP-4 §4.2); and a modem not reached yet is [`Tuned::Away`], said nowhere,
+/// for the page to try again once the modem runs.
+///
+/// # Errors
+///
+/// The modem refused the dial, or the client is in conformance mode and the modem is another.
+pub fn tune_at_start(
+    store: &Store,
+    opts: &Options,
+    dial_hz: u64,
+    say: &mut dyn FnMut(&str),
+) -> Result<Picked, Error> {
+    let mut modem = match Modem::reach(store, opts) {
+        Ok(modem) => modem,
+        Err(why) if store.conformance().is_none() => {
+            return Ok(Picked {
+                tuned: Tuned::Away,
+                said: why,
+                tone: false,
+            });
+        }
+        Err(why) => return Err(why),
+    };
+    let result = modem.tune_to(dial_hz, true);
     modem.conn.close();
     let picked = result?;
     tell(say, &picked.said);
@@ -979,12 +1018,25 @@ impl Modem {
         }
     }
 
-    fn tune_to(&mut self, hz: u64) -> Result<Picked, Error> {
+    fn tune_to(&mut self, hz: u64, keep_scan: bool) -> Result<Picked, Error> {
         let keys_tone = self.caps.tone;
         if !self.caps.dial {
             return Ok(Picked {
                 tuned: Tuned::ByHand,
                 said: by_hand(hz),
+                tone: keys_tone,
+            });
+        }
+        if keep_scan && let Some(at) = self.where_now().filter(|at| !at.scanning.is_empty()) {
+            let dials: Vec<String> = at.scanning.iter().map(|&d| mhz(d)).collect();
+            return Ok(Picked {
+                tuned: Tuned::WithScan,
+                said: format!(
+                    "the station scans {} MHz for its gateway: the radio stays with the scan, \
+                     not on {} MHz",
+                    dials.join(", "),
+                    mhz(hz)
+                ),
                 tone: keys_tone,
             });
         }

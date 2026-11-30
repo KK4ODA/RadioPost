@@ -594,6 +594,7 @@ function p2pChanceWords(callsign, r) {
 // in the box and tunes the radio at once, as a channel picked does; switching kinds tunes nothing.
 
 let calledBefore = {gateway: [], station: []};
+let callBoxFilled = Promise.resolve();  // the last call put in the box as the window opens
 let boxKind = null;  // the kind whose call the box holds
 const leftAs = {};   // what the box held for each kind when the operator switched away
 
@@ -1226,6 +1227,7 @@ function showTuning() {
   const p = picked && picked.kind === kind() && picked.dial_hz === dial ? picked : null;
   const at = $("radio-at");
   const how = !p ? "" : {by_hand: "by-hand", error: "bad", there: "ok", moved: "ok"}[p.tuned] || "";
+  // with_scan (the radio left with a gateway's scan) reads plain
   at.className = `radio-at ${how}`.trim();
   at.textContent = p ? p.said : "";
   $("tone").hidden = !modemTone;
@@ -1252,6 +1254,39 @@ async function pickChannel() {
     picked = {...here, tuned: "error", said: /^could not tune/i.test(why) ? sentence(why)
       : `Could not tune the radio to ${mhzOf(dial)} MHz: ${why}`};
     toast(e.message, true);
+  }
+  showTuning();
+}
+
+// The channel in the call box when the window opens is tuned too, once the station is idle: on
+// 2026-11-30 the client opened with KK4ODA-1's 7.101 MHz in the box and the radio on 7.268 MHz,
+// and nothing moved it until a call. Quieter than a pick: no toast, only the line under the
+// channel; a station whose gateway scans keeps its scan; and while the modem is away (Aether not
+// running yet) it is asked again every 5 s, until the box, the kind or the station changes or a
+// channel is picked.
+const START_TUNE_AGAIN_MS = 5000;
+
+async function tuneAtStart(first = null) {
+  const dial = currentDial();
+  const k = kind();
+  if (!dial || !adapter() || document.body.dataset.busy === "true") return;
+  if (first && (first.dial_hz !== dial || first.kind !== k)) return;
+  const mine = ++pickSerial;
+  const here = {kind: k, dial_hz: dial};
+  try {
+    const r = await api("tune", {adapter: adapter(), dial_hz: dial, at_start: true});
+    if (mine !== pickSerial || r.tuned === "busy") return;
+    if (r.tuned === "away") {
+      setTimeout(() => { if (mine === pickSerial) tuneAtStart(here); }, START_TUNE_AGAIN_MS);
+      return;
+    }
+    modemTone = r.tone !== false;
+    picked = {...here, tuned: r.tuned, said: sentence(r.said), tone: r.tone};
+  } catch (e) {
+    if (mine !== pickSerial) return;
+    const why = String(e.message || "");
+    picked = {...here, tuned: "error", said: /^could not tune/i.test(why) ? sentence(why)
+      : `Could not tune the radio to ${mhzOf(dial)} MHz: ${why}`};
   }
   showTuning();
 }
@@ -1556,7 +1591,8 @@ function showBeacon(s, a) {
   showBeaconSent(b);
   const latch = $("beacon");
   const waiting = b.waiting || a.state === "beaconing";
-  latch.setAttribute("aria-pressed", String(Boolean(b.repeating)));
+  // a press not yet answered stays as pressed: a state read before it must not undo it
+  if (!latchPresses) latch.setAttribute("aria-pressed", String(Boolean(b.repeating)));
   latch.dataset.state = waiting ? "waiting" : "";
   latch.disabled = !s.me;
   latch.title = b.repeating
@@ -1621,11 +1657,26 @@ function closeBeaconMenu() {
   for (const id of ["beacon", "beacon-more"]) $(id).setAttribute("aria-expanded", "false");
 }
 
+// Presses of the latch the panel has not answered yet. A press shows at once: on 2026-11-30 the
+// latch seemed stuck in and would not come out, and a press that showed only once the panel
+// answered looked like one not taken
+let latchPresses = 0;
+
 function wireBeacon() {
   // the latch: pressed in, the beacon repeats; pressed again, it stops
   $("beacon").addEventListener("click", async () => {
-    const on = $("beacon").getAttribute("aria-pressed") !== "true";
-    await act("beacon", {repeat: on});
+    const latch = $("beacon");
+    const on = latch.getAttribute("aria-pressed") !== "true";
+    latch.setAttribute("aria-pressed", String(on));
+    latchPresses += 1;
+    try {
+      await api("beacon", {repeat: on});
+    } catch (e) {
+      toast(e.message, true);
+    } finally {
+      latchPresses -= 1;
+    }
+    await refresh().catch(() => {});
   });
   $("beacon-more").addEventListener("click", (e) => {
     e.preventDefault();
@@ -6896,8 +6947,9 @@ function wire() {
   boxKind = kind();
   showKind();
   wireCalled();
-  // the box opens on the last call of its kind, unless something was put in it meanwhile
-  loadCalled().then(() => {
+  // the box opens on the last call of its kind, unless something was put in it meanwhile; start()
+  // tunes the radio there once it knows the station is idle
+  callBoxFilled = loadCalled().then(() => {
     const k = kind();
     if (!$("callsign").value.trim() && !leftAs[k] && offered(k).length) {
       putCalled(k, offered(k)[0]);
@@ -7247,7 +7299,16 @@ async function start() {
   const s = await refresh();
   if (!s.device || !s.me) show("setup");
   else await openFolder("inbox");
-  setInterval(() => refresh().catch(() => {}), 1000);
+  await callBoxFilled;
+  if (s.activity.state === "idle") tuneAtStart();
+  // one state request at a time: the panel answers one request at a time, and a second each
+  // second behind a slow one piled up, holding back every button's request behind them
+  let polling = false;
+  setInterval(async () => {
+    if (polling) return;
+    polling = true;
+    try { await refresh(); } catch { /* the next */ } finally { polling = false; }
+  }, 1000);
   if (s.me) probeOffice();
   // a new application shows on the button within a minute
   setInterval(() => { if (meAddress) probeOffice(); }, 60000);

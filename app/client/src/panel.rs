@@ -216,6 +216,11 @@ struct ModemNamed {
 /// How long a modem that has not answered is left before it is asked again.
 const MODEM_ASK_AGAIN: std::time::Duration = std::time::Duration::from_secs(30);
 
+/// How long a tune or a tuner tone waits for the modem. The panel answers one request at a time,
+/// so a modem that takes a connection and says nothing held every button for RP-3 §8's 300 s; an
+/// Aether tune takes about 70 ms (KK4ODA-2's of 2026-11-30, refused, in 69 ms).
+const TUNE_WAIT: std::time::Duration = std::time::Duration::from_secs(20);
+
 /// When the panel renews the credential: first after `first`, then every `every`, once it has
 /// `within` seconds or less to run.
 #[derive(Clone, Copy, Debug)]
@@ -546,16 +551,18 @@ impl Panel {
         }
         if let Some(on) = body["repeat"].as_bool() {
             self.follow_position();
-            if on {
+            // in the log file too: on 2026-11-30 the latch seemed stuck, and the upload could not
+            // say when it had been pressed
+            let line = if on {
                 self.beacons.start_repeating(now());
                 let every = self.beacons.settings().every_min;
-                self.note(&format!(
-                    "beacon: repeating every {every} min, four hours at most"
-                ));
+                format!("beacon: repeating every {every} min, four hours at most")
             } else {
                 self.beacons.stop_repeating(None);
-                self.note("beacon: repeating stopped");
-            }
+                "beacon: repeating stopped".to_owned()
+            };
+            radiopost::logfile::line(&line);
+            self.note(&line);
             return Ok(self.beacon_view());
         }
         if body["send"] != true {
@@ -1326,7 +1333,11 @@ impl Panel {
             }
             (Method::Post, "/api/tune") => {
                 let dial = dial_of(&body["dial_hz"])?.ok_or("dial_hz: which dial")?;
-                self.tune(&text("adapter"), dial)
+                if body["at_start"] == true {
+                    self.tune_at_start(&text("adapter"), dial)
+                } else {
+                    self.tune(&text("adapter"), dial)
+                }
             }
             (Method::Post, "/api/tone") => {
                 let on = body["on"].as_bool().ok_or("on: true or false")?;
@@ -2945,19 +2956,27 @@ impl Panel {
     /// line said, and whether the modem keys a tuner tone.
     fn tune(&self, adapter: &str, dial_hz: u64) -> Result<Value, Error> {
         self.busy()?;
-        let opts = self.modem_options(adapter);
+        let mut opts = self.modem_options(adapter);
+        opts.quiet = TUNE_WAIT;
         let store = Store::open(&self.home())?;
         let result = session::tune(&store, &opts, dial_hz, &mut |line| self.note(line));
         let picked = result.inspect_err(|why| self.note(why))?;
-        let tuned = match picked.tuned {
-            session::Tuned::There => "there",
-            session::Tuned::Moved(_) => "moved",
-            session::Tuned::ByHand => "by_hand",
-        };
-        Ok(
-            json!({"tuned": tuned, "dial_hz": dial_hz, "said": picked.said,
-                  "tone": picked.tone}),
-        )
+        Ok(picked_json(&picked, dial_hz))
+    }
+
+    /// The channel in the call box as the page opens (2026-11-30): tuned as a pick is, unless the
+    /// station is busy (`busy`, nothing done), its gateway scans (`with_scan`), or the modem is
+    /// not reached yet (`away`, said nowhere: the page asks again).
+    fn tune_at_start(&self, adapter: &str, dial_hz: u64) -> Result<Value, Error> {
+        if self.busy().is_err() {
+            return Ok(json!({"tuned": "busy", "dial_hz": dial_hz}));
+        }
+        let mut opts = self.modem_options(adapter);
+        opts.quiet = TUNE_WAIT;
+        let store = Store::open(&self.home())?;
+        let result = session::tune_at_start(&store, &opts, dial_hz, &mut |line| self.note(line));
+        let picked = result.inspect_err(|why| self.note(why))?;
+        Ok(picked_json(&picked, dial_hz))
     }
 
     /// The tuner tone (RP-4 §4.3): on for ten seconds, or off.
@@ -2965,7 +2984,8 @@ impl Panel {
         if on {
             self.busy()?;
         }
-        let opts = self.modem_options(adapter);
+        let mut opts = self.modem_options(adapter);
+        opts.quiet = TUNE_WAIT;
         let store = Store::open(&self.home())?;
         let seconds = if on { rpmi::wire::TONE_MAX_S } else { 0 };
         session::tone(&store, &opts, seconds, &mut |line| self.note(line))
@@ -3168,6 +3188,19 @@ impl Panel {
         });
         Ok(json!({}))
     }
+}
+
+/// What a tune did, for the page: where the radio is (`there`, `moved`, `by_hand`, `with_scan` or
+/// `away`), the line said, and whether the modem keys a tuner tone.
+fn picked_json(picked: &session::Picked, dial_hz: u64) -> Value {
+    let tuned = match picked.tuned {
+        session::Tuned::There => "there",
+        session::Tuned::Moved(_) => "moved",
+        session::Tuned::ByHand => "by_hand",
+        session::Tuned::WithScan => "with_scan",
+        session::Tuned::Away => "away",
+    };
+    json!({"tuned": tuned, "dial_hz": dial_hz, "said": picked.said, "tone": picked.tone})
 }
 
 /// A dial from the page, in hertz above 0; `null` for none.

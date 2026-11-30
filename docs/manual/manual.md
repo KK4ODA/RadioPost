@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.79.0 |
+| **Version** | 1.80.0 |
 | **Updated** | 2026-11-30 |
 | **Describes** | RadioPost 0.1.0-beta.46 |
 | **Licence** | CC BY 4.0 |
@@ -806,8 +806,14 @@ computer: your post office never places mail at it.
 
 **A gateway you called before.** When you choose **A gateway**, **Call** shows the last gateway you
 called, on the channel you called it on: when RadioPost starts, and when you come back from P2P.
-If you had put another gateway there before switching to P2P, that one comes back instead. Coming
-back tunes nothing. For another gateway you called, click **▾** at the right of **Call**, or press
+If you had put another gateway there before switching to P2P, that one comes back instead. When
+RadioPost starts, it tunes the radio to that channel as soon as Aether answers, as if you had
+picked it, and the line under **Channel** says what happened. If Aether is not running yet,
+RadioPost tries again every 5 seconds until it is, unless you pick another channel or call first.
+If RadioPost Gateway on this station scans its channels, the radio stays with the scan, since a
+tune would end it: *The station scans 7.101, 3.583 MHz for its gateway: the radio stays with the
+scan, not on 7.083 MHz.* Coming back from P2P tunes nothing. For another gateway you called,
+click **▾** at the right of **Call**, or press
 the down arrow in it. The list shows each gateway you called once, newest first, with its channel
 and how long ago. Click one, or move to it with the arrows and press Enter. Its channels go in
 **Channel**, the one you called it on picked, and the radio is tuned there at once. Escape closes
@@ -1152,7 +1158,8 @@ During a session, **Write** and the buttons that change messages are greyed unti
 **The station that calls:**
 
 1. Under **Station**, choose **P2P (another client's station)**. **Call** shows the last station
-   you called, with that call's **Dial, MHz** and **Bandwidth**.
+   you called, with that call's **Dial, MHz** and **Bandwidth**. When RadioPost starts in P2P, it
+   tunes the radio to that dial, as it does a gateway's channel ([8.2](#82-tune-and-call)).
 2. In **Call**, type the other station's callsign, or pick one your modem heard or you called
    before under **▾** (below).
 3. In **Dial, MHz**, type the frequency you agreed, such as `7.103`. RadioPost tunes the radio
@@ -1231,7 +1238,9 @@ nothing.
 **Beacons.** **Beacon**, beside **Call**, puts your callsign on the air, addressed to nobody, so
 that stations listening list you, with how well they hear you. It is a switch, as **Listen for P2P**
 is: click it and it stays in, its lamp green, and RadioPost beacons every 15 minutes for four hours
-at most, until you click it again. Its lamp is amber while a beacon waits for a clear channel. The
+at most, until you click it again. A click shows at once, even while RadioPost is still busy with
+something else, and the log says it: *beacon: repeating every 15 min, four hours at most*, or
+*beacon: repeating stopped*. Its lamp is amber while a beacon waits for a clear channel. The
 line under **Listen for P2P** says what it does: *Beacon every 15 min · next about 3:38 PM · last
 3:17 PM*.
 
@@ -3392,3 +3401,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.77.1 | 2026-11-30 | Figure 25, *Station to station*: station B's box says **Listen for P2P** answers every call until switched off. It still said the switch answered one call and then stopped, as it did before 2026-11-18; section 10's steps were already right. |
 | 1.78.0 | 2026-11-30 | Lists (RP-5 1.9.0 §6.9; wishlist W60): §13 *Lists*, an address at the post office whose mail goes to its members, written to by its senders and kept by its owners; **Refresh**, writing to one from **To**, an owner's changes, its gateways, **Who has it** under Addresses and above a message sent to it, **Reply all** leaving a list out, and **Notify** for mail to a list (new Figure 42). §25, §27 *The post office's lists*: the desk's **Lists** tab, **Make list** and **Remove** (new Figure 54; later figures renumbered). §39: *List*. |
 | 1.79.0 | 2026-11-30 | Email to a list (RP-6 1.5.0 §2.7): §13 *Lists*, a sender writing from an ordinary mail program, what the post office asks of the email, the refusal's words, and the list's copy a member reads by email. §25, §27 *The post office's lists*: a list's mailbox at the mail server, the **Mailbox** column and **Make mailbox** (Figure 54 retaken). |
+| 1.80.0 | 2026-11-30 | From the on-air sessions of 2026-11-30. Section 8.2: when RadioPost starts, it tunes the radio to the channel in **Call**, as if you had picked it, once Aether answers, trying again every 5 seconds while Aether is not running; a station whose gateway scans keeps its scan. The client had opened with KK4ODA-1 on 7.101 MHz in **Call** and the radio on 7.268 MHz, and **Tuner tone** went out on 7.268 MHz. Section 10: the same for P2P's **Dial, MHz**. **Beacon**: a click shows at once, and the log says *beacon: repeating …* and *beacon: repeating stopped*; the switch had seemed stuck in. A tune or a tuner tone gives up after 20 seconds of silence from the modem. |

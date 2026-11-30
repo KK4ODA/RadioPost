@@ -598,6 +598,59 @@ fn a_channel_picked_is_tuned_at_once_and_a_station_call_keeps_it() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The channel in the call box as the page opens is tuned as a pick is (the on-air sessions of
+/// 2026-11-30: the client opened with KK4ODA-1's 7.101 MHz in the box and the radio on 7.268
+/// MHz). A modem not running yet is `away`, said nowhere, for the page to ask again; a station
+/// listening or in a call is `busy`, and nothing is done. A scanning station keeps its scan
+/// (`presence.rs`, against a stand-in Aether).
+#[test]
+fn the_channel_in_the_box_is_tuned_as_the_page_opens() {
+    let dir = scratch("panel-tune-at-start");
+    store_for(&dir.join("facundo"), "device:facundo", "facundo");
+    let c = Client {
+        at: Panel::new(&dir.join("facundo"), None)
+            .start("127.0.0.1:0")
+            .expect("a port"),
+    };
+    let (server, at_f, _) = loopback_dialled(Some(7_268_000));
+    let modem = at_f.to_string();
+    let at_start = |adapter: &str| {
+        c.post(
+            "/api/tune",
+            &json!({"adapter": adapter, "dial_hz": 7_101_000, "at_start": true}),
+        )
+    };
+    assert_eq!(
+        at_start(&modem),
+        Ok(json!({"tuned": "moved", "dial_hz": 7_101_000,
+                  "said": "tuned the radio to 7.101 MHz", "tone": true}))
+    );
+    assert_eq!(server.with_channel(|ch| ch.dial(0)), Some(7_101_000));
+    assert_eq!(at_start(&modem).expect("there")["tuned"], "there");
+
+    // no modem there yet: away, and the panel's log says nothing of it
+    let from = c.get("/api/log?since=0")["next"].as_u64().expect("next");
+    let away = at_start("127.0.0.1:9").expect("away");
+    assert_eq!(away["tuned"], "away", "{away}");
+    let lines = c.get(&format!("/api/log?since={from}"))["lines"].clone();
+    assert_eq!(lines, json!([]), "said nothing");
+
+    // listening: the station is not the page's to tune
+    c.post("/api/listen", &json!({"adapter": modem}))
+        .expect("listening");
+    assert_eq!(
+        at_start(&modem),
+        Ok(json!({"tuned": "busy", "dial_hz": 7_101_000}))
+    );
+    c.post("/api/stop", &json!({})).expect("stopped");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while c.get("/api/state")["activity"]["state"] != "idle" {
+        assert!(Instant::now() < deadline, "still listening");
+        thread::sleep(Duration::from_millis(50));
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Listen is a switch that stays on (the 40 m sessions of 2026-11-18): after a session the
 /// station is listening again, the switch still on, until it is pressed again.
 #[test]

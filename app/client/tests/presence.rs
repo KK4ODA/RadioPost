@@ -72,7 +72,20 @@ fn answer(request: &Value) -> Value {
     json!({"id": id, "ok": true, "result": result})
 }
 
-fn serve(stream: TcpStream, connection: usize, seen: &Sender<Seen>) {
+/// As [`answer`], from an Aether whose station scans 7.101 and 3.583 MHz for a gateway on the
+/// same station, its radio on the first (its `status.scan`, ADR-0129).
+fn answer_scanning(request: &Value) -> Value {
+    let mut a = answer(request);
+    if request["method"] == "status" {
+        let r = &mut a["result"];
+        r["can_tune"] = json!(true);
+        r["frequency_hz"] = json!(7_101_000);
+        r["scan"] = json!({"dials": [7_101_000, 3_583_000]});
+    }
+    a
+}
+
+fn serve(stream: TcpStream, connection: usize, seen: &Sender<Seen>, answer: fn(&Value) -> Value) {
     let Ok(mut ws) = tungstenite::accept(stream) else {
         return;
     };
@@ -101,6 +114,11 @@ fn serve(stream: TcpStream, connection: usize, seen: &Sender<Seen>) {
 
 impl Aether {
     fn on(listener: TcpListener) -> Aether {
+        Aether::answering(listener, answer)
+    }
+
+    /// A stand-in whose answers are `answer`'s.
+    fn answering(listener: TcpListener, answer: fn(&Value) -> Value) -> Aether {
         let url = format!("ws://{}/v1", listener.local_addr().expect("bound"));
         let (tx, seen) = mpsc::channel();
         let open = Arc::new(Mutex::new(Vec::new()));
@@ -111,7 +129,7 @@ impl Aether {
                     kept.lock().expect("open").push(copy);
                 }
                 let tx = tx.clone();
-                thread::spawn(move || serve(stream, n + 1, &tx));
+                thread::spawn(move || serve(stream, n + 1, &tx, answer));
             }
         });
         Aether { url, seen, open }
@@ -296,5 +314,74 @@ fn another_modem_or_conformance_mode_holds_no_connection() {
         "left Aether: {seen:?}"
     );
     presence.stop();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The page's `POST` of `body` to `path`: the status line's code and the body as JSON.
+fn post(at: SocketAddr, path: &str, body: &Value) -> (u16, Value) {
+    let body = body.to_string();
+    let mut s = TcpStream::connect(at).expect("the panel");
+    write!(
+        s,
+        "POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nX-RadioPost: 1\r\n\
+         Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        at.port(),
+        body.len()
+    )
+    .expect("sent");
+    let mut text = String::new();
+    s.read_to_string(&mut text).expect("an answer");
+    let status = text[9..12].parse().expect("a status");
+    let json = text.split("\r\n\r\n").nth(1).unwrap_or("");
+    (status, serde_json::from_str(json).expect("JSON"))
+}
+
+/// The channel in the call box as the page opens (2026-11-30) is not tuned on a station whose
+/// gateway scans: the tune would end the scan (RP-4 §4.2), and the operator did not ask for it.
+/// The page is told `with_scan` and why; Aether is asked for no `frequency.set`. A channel the
+/// operator picks is tuned as before.
+#[test]
+fn a_tune_as_the_page_opens_leaves_a_gateways_scan_alone() {
+    let dir = scratch("presence-scan");
+    std::fs::create_dir_all(dir.join("facundo")).expect("a home");
+    let aether = Aether::answering(
+        TcpListener::bind("127.0.0.1:0").expect("a port"),
+        answer_scanning,
+    );
+    let at = Panel::new(&dir.join("facundo"), None)
+        .start("127.0.0.1:0")
+        .expect("a port");
+    let (status, said) = post(
+        at,
+        "/api/tune",
+        &json!({"adapter": aether.url, "dial_hz": 7_083_000, "at_start": true}),
+    );
+    assert_eq!(status, 200, "{said}");
+    assert_eq!(
+        said,
+        json!({"tuned": "with_scan", "dial_hz": 7_083_000, "tone": true,
+               "said": "the station scans 7.101, 3.583 MHz for its gateway: the radio stays \
+                        with the scan, not on 7.083 MHz"})
+    );
+    let mut seen = Vec::new();
+    let set = aether.until(
+        Duration::from_millis(500),
+        &mut seen,
+        |s| matches!(s, Seen::Asked { method, .. } if method == "frequency.set"),
+    );
+    assert!(set.is_none(), "the scan was ended: {seen:?}");
+
+    // picked by the operator, the channel is tuned all the same
+    let (_, picked) = post(
+        at,
+        "/api/tune",
+        &json!({"adapter": aether.url, "dial_hz": 7_083_000}),
+    );
+    let set = aether.until(
+        Duration::from_secs(5),
+        &mut seen,
+        |s| matches!(s, Seen::Asked { method, .. } if method == "frequency.set"),
+    );
+    assert!(set.is_some(), "a pick tunes: {picked} {seen:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }
