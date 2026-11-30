@@ -87,6 +87,10 @@ usage: radiopost-po --dir DIR COMMAND
   mail-backup        back up the mail server's mailboxes now: Stalwart stopped, /var/lib/stalwart
                      and /etc/stalwart archived, Stalwart started again; the last three kept
                      (as root: the jobs runner does it each night)
+  lists              the lists (RP-5 §6.9): each one's name, owners, senders, members and gateways
+  list --make ADDR --name NAME --owner ADDR[,ADDR…] | --remove ADDR
+                     make a list, its first owners named (they keep it from their clients), or
+                     remove one; mail it delivered stays in the mailboxes
   approve ID [--role] | decline ID --text TEXT | postcard ID
                      decide an application: its credential issued, refused with a reason, or a
                      code made to send by post to the address on the licence
@@ -1058,6 +1062,7 @@ fn run(a: &Args, command: &str) -> Result<(), String> {
         "health" | "jobs" | "backup" | "restore" | "mail-backup" => care(&dir, &files, a, command),
         "approve" | "decline" | "postcard" => decide(&files, a, command),
         "route" | "routes" => routes(&files, a, command),
+        "lists" | "list" => lists(&files, a, command),
         "backup-mx" => backup_mx(&files, a),
         "backup-door" => backup_door(&dir, a),
         "outgoing" | "status" => {
@@ -1122,6 +1127,62 @@ fn routes(files: &Files, a: &Args, command: &str) -> Result<(), String> {
         admin(files, "GET", "/routes", &Json::Null)?
     };
     print_routes(&answer);
+    Ok(())
+}
+
+/// The lists (RP-5 §6.9, §7.8): shown, made with their first owners, or removed.
+fn lists(files: &Files, a: &Args, command: &str) -> Result<(), String> {
+    if command == "list" {
+        if let Some(address) = a.one("--remove") {
+            admin(files, "DELETE", &format!("/lists/{address}"), &Json::Null)?;
+            println!("{address} is removed; the mail it delivered stays in the mailboxes");
+            return Ok(());
+        }
+        let owners: Vec<String> = a
+            .need("--owner")?
+            .split(',')
+            .map(|o| o.trim().to_owned())
+            .filter(|o| !o.is_empty())
+            .collect();
+        let body = json!({"address": a.need("--make")?, "name": a.one("--name").unwrap_or_default(),
+                          "owners": owners});
+        let made = admin(files, "POST", "/lists", &body)?;
+        println!(
+            "{} is a list, kept by {}",
+            made["address"].as_str().unwrap_or_default(),
+            made["owners"]
+        );
+        return Ok(());
+    }
+    let answer = admin(files, "GET", "/lists", &Json::Null)?;
+    let lists = answer["lists"].as_array().cloned().unwrap_or_default();
+    if lists.is_empty() {
+        println!("no lists");
+    }
+    let join = |v: &Json| -> String {
+        let names: Vec<&str> = v
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Json::as_str)
+            .collect();
+        if names.is_empty() {
+            "none".to_owned()
+        } else {
+            names.join(", ")
+        }
+    };
+    for l in lists {
+        println!(
+            "{} ({})\n  owners:   {}\n  senders:  {}\n  members:  {}\n  gateways: {}",
+            l["address"].as_str().unwrap_or_default(),
+            l["name"].as_str().unwrap_or_default(),
+            join(&l["owners"]),
+            join(&l["senders"]),
+            join(&l["members"]),
+            join(&l["gateways"])
+        );
+    }
     Ok(())
 }
 

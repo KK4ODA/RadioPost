@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+import urllib.parse
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -61,6 +62,11 @@ GRANTABLE = {"send", "receive", "role"}  # RP-5 §7.3: an operator never grants 
 STATES = ("listening", "session", "opening", "stopped")  # RP-5 §5.9
 PROBLEM = re.compile(r"[a-z0-9-]{1,32}")  # RP-0 §9.7's names
 MOST_PROBLEMS = 16  # RP-5 §5.9
+LIST_MEMBERS = 1000  # RP-5 §6.9: a list's members, at most
+LIST_OTHERS = 100  # RP-5 §6.9: its owners, senders and gateways, each at most
+LIST_KEPT_S = 30 * 86400  # RP-5 §6.9: a list's messages are told for 30 days
+LIST_SETS = ("owners", "senders", "members", "gateways")
+ROLES = (("owner", "owners"), ("sender", "senders"), ("member", "members"))  # RP-5 §6.9
 
 Response = tuple[int, dict[str, Any] | None]
 
@@ -339,6 +345,7 @@ class Waiting:
     priority: int
     picked: bool = False
     third_party: bool = False  # RP-6 §5.1: the sender is not shown to be licensed
+    picked_at: int = 0  # when the post office learned it was picked up (RP-5 §6.9)
 
     @property
     def cid(self) -> bytes:
@@ -418,6 +425,13 @@ class PostOffice:
     # handed in
     published: dict[bytes, bytes] = field(default_factory=dict)
     templates: dict[bytes, bytes] = field(default_factory=dict)
+    # RP-5 §6.9: its lists by address, each `name` and the four sets
+    lists: dict[str, dict[str, Any]] = field(default_factory=dict)
+    # RP-5 §6.9: the messages its lists took, oldest first: `list`, `id`, `from`, `subject`,
+    # `taken`, `members`
+    list_messages: list[dict[str, Any]] = field(default_factory=list)
+    # RP-5 §5.8: the last `list` item placed at each gateway for each list, as (senders, members)
+    list_placed: dict[str, dict[str, tuple[list[str], list[str]]]] = field(default_factory=dict)
 
     # -- what happens outside the API --------------------------------------------------------------
 
@@ -435,12 +449,16 @@ class PostOffice:
         subject: str,
         priority: int,
         third_party: bool,
+        also: list[str] | None = None,
     ) -> None:
-        """Mail arrives for a user (RP-6); copies go to the user's usual gateways (§5.8)."""
+        """Mail arrives for a user (RP-6); copies go to the user's usual gateways (§5.8), and to
+        `also`, the gateways of the lists it came through (§6.9), each gateway once."""
         self._sweep()
         waiting = Waiting(serial, air, sender, subject, priority, third_party=third_party)
         self.mailboxes.setdefault(address, []).append(waiting)
-        for callsign in self.settings.get(address, {}).get("usual_gateways", []):
+        gateways = list(self.settings.get(address, {}).get("usual_gateways", []))
+        gateways += [g for g in also or [] if g not in gateways]
+        for callsign in gateways:
             found = self._record_of(callsign)
             record = found[0] if found is not None else None
             if record is None or not record.get("copies"):
@@ -484,6 +502,41 @@ class PostOffice:
                 )
                 if waiting is not None:
                     self._place_forward(callsign, address, waiting, item)
+        self._place_lists()
+
+    def _reach(self, name: str) -> list[str]:
+        """RP-5 §5.8: the gateways a list's members are told to: its own `gateways`, then its
+        members' usual gateways, each once, those whose records hold copies."""
+        lst = self.lists[name]
+        named = list(lst["gateways"])
+        for member in lst["members"]:
+            named += self.settings.get(member, {}).get("usual_gateways", [])
+        out: list[str] = []
+        for callsign in named:
+            found = self._record_of(callsign)
+            if callsign not in out and found is not None and found[0].get("copies"):
+                out.append(callsign)
+        return out
+
+    def _place_lists(self) -> None:
+        """RP-5 §5.8: a `list` item wherever the last one placed would differ from the list as it
+        stands, and one with no senders or members where a gateway left the reach or the list
+        went."""
+        for name in sorted(self.lists):
+            lst = self.lists[name]
+            now = (list(lst["senders"]), list(lst["members"]))
+            for callsign in self._reach(name):
+                if self.list_placed.get(callsign, {}).get(name) != now:
+                    self._list_item(callsign, name, *now)
+        for callsign in sorted(self.list_placed):
+            for name, (_, members) in sorted(self.list_placed[callsign].items()):
+                if members and (name not in self.lists or callsign not in self._reach(name)):
+                    self._list_item(callsign, name, [], [])
+
+    def _list_item(self, callsign: str, name: str, senders: list[str], members: list[str]) -> None:
+        item = {"kind": "list", "address": name, "senders": senders, "members": members}
+        self.copies.setdefault(callsign, []).append(item)
+        self.list_placed.setdefault(callsign, {})[name] = (senders, members)
 
     def _place_forward(
         self, cut: str, address: str, waiting: Waiting, copy: dict[str, Any]
@@ -610,6 +663,8 @@ class PostOffice:
             return self.accept_list(user[3], method, body or {})
         if method == "PUT" and len(parts) == 2 and parts[0] == "forms":
             return self._hand_in(parts[1], body or {})
+        if parts[0] == "lists":
+            return self._lists(user, method, parts[1:], body or {})
         return problem("unknown-message", 404)
 
     @staticmethod
@@ -929,6 +984,12 @@ class PostOffice:
             if not rp.same_address(str(cbor.decode(canonical).get(2)), stmt[1]):
                 results.append(refused(text, "not-authorized", "not from the statement's address"))
                 continue
+            barred = self._barred_list(cbor.decode(canonical))
+            if barred is not None:
+                results.append(
+                    refused(text, "not-authorized", f"only its senders write to {barred}")
+                )
+                continue
             status = "duplicate" if cid in self.had else "accepted"
             self.had.add(cid)
             if status == "accepted":
@@ -941,16 +1002,41 @@ class PostOffice:
         """Mail between this post office's own accounts goes to their radio mailboxes at once."""
         message = cbor.decode(canonical)
         air = rp.air_form(canonical, 0)
-        for written in message.get(3, []) + message.get(4, []):
-            address = written.encode().lower().decode()  # accounts are kept so (RP-0 §6.2)
+        named = self._named_lists(message)
+        written = [rp.address(a) for a in message.get(3, []) + message.get(4, [])]
+        # RP-5 §6.9: a list's members after the message's own addresses, each once, not the sender
+        expanded: list[str] = []
+        gateways: dict[str, list[str]] = {}  # each member's lists' gateways (§5.8)
+        for name in named:
+            for member in self.lists[name]["members"]:
+                if rp.same_address(member, message[2]):
+                    continue
+                if member not in written and member not in expanded:
+                    expanded.append(member)
+                held = gateways.setdefault(member, [])
+                held += [g for g in self.lists[name]["gateways"] if g not in held]
+        for address in written + expanded:  # accounts are kept in lowercase (RP-0 §6.2)
             if address.rpartition("@")[2] not in self.domains or rp.same_address(address, has_it):
                 continue
             if address not in self.accounts and address not in self.mailboxes:
-                continue  # postmaster@, an email-only member: no radio mailbox (RP-6 §2.6)
+                continue  # postmaster@, an email-only member, a list: no radio mailbox (RP-6 §2.6)
             serial = max((w.serial for w in self.mailboxes.get(address, [])), default=0) + 1
             fields = {"sender": message[2], "subject": message[6], "priority": message.get(9, 0)}
-            self.deliver(address, serial, air, **fields, third_party=False)  # a user's: licensed
+            also = gateways.get(address)
+            self.deliver(address, serial, air, **fields, third_party=False, also=also)
             self._picked_locally_here(address)
+        for name in named:
+            members = [m for m in self.lists[name]["members"] if not rp.same_address(m, message[2])]
+            self.list_messages.append(
+                {
+                    "list": name,
+                    "id": rp.id_text(rp.content_id(canonical)),
+                    "from": message[2],
+                    "subject": message[6],
+                    "taken": self.now,
+                    "members": members,
+                }
+            )
 
     def _picked_locally_here(self, address: str) -> None:
         """RP-5 §5.6 `local_pickups`: mark what the user already picked up at a gateway."""
@@ -1071,6 +1157,9 @@ class PostOffice:
             return refused(m.get("id", ""), "not-authorized", "not this user's, in its statement")
         text, canonical = found
         cid = rp.content_id(canonical)
+        barred = self._barred_list(cbor.decode(canonical))
+        if barred is not None:
+            return refused(text, "not-authorized", f"only its senders write to {barred}")
         if cid in self.had:
             return {"id": text, "status": "duplicate"}
         self.had.add(cid)
@@ -1128,11 +1217,175 @@ class PostOffice:
             entries[:] = [e for e in entries if e not in remove]
         return 200, {"entries": list(entries)}
 
+    # -- RP-5 §6.9, §7.8: lists -----------------------------------------------------------------
+
+    def _named_lists(self, message: dict[int, Any]) -> list[str]:
+        """The lists of this post office a message's `to` and `cc` name, in its order, each once."""
+        out: list[str] = []
+        for written in message.get(3, []) + message.get(4, []):
+            name = rp.address(written)
+            if name in self.lists and name not in out:
+                out.append(name)
+        return out
+
+    def _barred_list(self, message: dict[int, Any]) -> str | None:
+        """RP-5 §5.4: the first list the message names whose senders do not include its `from`."""
+        sender = str(message.get(2, ""))
+        for name in self._named_lists(message):
+            if not rp.among(sender, self.lists[name]["senders"]):
+                return name
+        return None
+
+    def _list_view(self, name: str, address: str | None) -> dict[str, Any]:
+        """RP-5 §6.9: the list as `address` sees it (an operator, with None: whole, no roles)."""
+        lst = self.lists[name]
+        view: dict[str, Any] = {"address": name, "name": lst["name"]}
+        roles = [] if address is None else [r for r, k in ROLES if rp.among(address, lst[k])]
+        if address is not None:
+            view["roles"] = roles
+        if address is None or "owner" in roles or "sender" in roles:
+            view.update({k: list(lst[k]) for k in LIST_SETS})
+        return view
+
+    @staticmethod
+    def _list_body(body: dict[str, Any]) -> dict[str, Any] | Response:
+        """RP-5 §6.9: a list's name and sets as `PUT` gives them, checked and written out."""
+        name = body.get("name")
+        given = {k: body.get(k) for k in LIST_SETS}
+        if not isinstance(name, str) or not all(
+            isinstance(v, list) and all(isinstance(x, str) for x in v) for v in given.values()
+        ):
+            return problem("malformed")
+        out: dict[str, Any] = {"name": name}
+        for k in LIST_SETS:
+            kept: list[str] = []
+            for written in given[k]:
+                x = written.upper() if k == "gateways" else rp.address(written)
+                good = (
+                    len(x) <= 20 and CALLSIGN.fullmatch(x)
+                    if k == "gateways"
+                    else ENTRY.fullmatch(x) and not x.startswith("@")
+                )
+                if not good:
+                    return problem("malformed")
+                if x not in kept:
+                    kept.append(x)
+            out[k] = kept
+        if not out["owners"]:
+            return problem("malformed")
+        if len(out["members"]) > LIST_MEMBERS or any(
+            len(out[k]) > LIST_OTHERS for k in ("owners", "senders", "gateways")
+        ):
+            return problem("too-large")
+        return out
+
+    def _list_messages(self, name: str) -> list[dict[str, Any]]:
+        """RP-5 §6.9: the list's messages of the last 30 days, newest first, each member's state."""
+        out = []
+        for m in reversed(self.list_messages):
+            if m["list"] != name or self.now - m["taken"] >= LIST_KEPT_S:
+                continue
+            members = []
+            for address in m["members"]:
+                held = next(
+                    (w for w in self.mailboxes.get(address, []) if rp.id_text(w.cid) == m["id"]),
+                    None,
+                )
+                if held is None:
+                    members.append({"address": address, "state": "sent-on"})
+                elif held.picked:
+                    members.append({"address": address, "state": "picked", "at": held.picked_at})
+                else:
+                    members.append({"address": address, "state": "waiting"})
+            entry = {k: m[k] for k in ("id", "from", "subject", "taken")}
+            out.append({**entry, "members": members})
+        return out
+
+    def _lists(
+        self, user: dict[int, Any], method: str, rest: list[str], body: dict[str, Any]
+    ) -> Response:
+        """RP-5 §6.9: the lists the token's account is in, an owner's change, who has the mail."""
+        me = user[3]
+        if method == "GET" and not rest:
+            mine = [n for n in sorted(self.lists) if self._list_view(n, me)["roles"]]
+            return 200, {"lists": [self._list_view(n, me) for n in mine]}
+        name = rp.address(urllib.parse.unquote(rest[0])) if rest else ""
+        if method == "PUT" and len(rest) == 1:
+            if name not in self.lists:
+                return problem("unknown-message", 404)
+            if not rp.among(me, self.lists[name]["owners"]):
+                return problem("not-authorized")
+            return self._keep_list(name, body, me)
+        if method == "GET" and rest[1:] == ["messages"]:
+            if name not in self.lists:
+                return problem("unknown-message", 404)
+            lst = self.lists[name]
+            if not (rp.among(me, lst["owners"]) or rp.among(me, lst["senders"])):
+                return problem("not-authorized")
+            return 200, {"messages": self._list_messages(name)}
+        return problem("unknown-message", 404)
+
+    def _keep_list(self, name: str, body: dict[str, Any], me: str | None) -> Response:
+        """RP-5 §6.9 `PUT`: the list replaced whole, as `me` sees it (None: an operator)."""
+        checked = self._list_body(body)
+        if isinstance(checked, tuple):
+            return checked
+        self.lists[name] = checked
+        return 200, self._list_view(name, me)
+
+    def _office_lists(self, method: str, rest: list[str], body: dict[str, Any]) -> Response:
+        """RP-5 §7.8: every list, made, changed and removed by the operators."""
+        if method == "GET" and not rest:
+            return 200, {"lists": [self._list_view(n, None) for n in sorted(self.lists)]}
+        if method == "POST" and not rest:
+            address, name, owners = body.get("address"), body.get("name"), body.get("owners")
+            if isinstance(address, str):
+                address = rp.address(address)
+            if not (
+                isinstance(address, str)
+                and ENTRY.fullmatch(address)
+                and not address.startswith("@")
+                and address.rpartition("@")[2] in self.domains
+                and isinstance(name, str)
+                and isinstance(owners, list)
+                and owners
+                and all(isinstance(o, str) and ENTRY.fullmatch(rp.address(o)) for o in owners)
+                and not any(rp.address(o).startswith("@") for o in owners if isinstance(o, str))
+            ):
+                return problem("malformed")
+            coded = any(c["address"] == address for c in self.codes.values())
+            if (
+                address in self.accounts
+                or address in self.mailboxes
+                or coded
+                or address in self.lists
+            ):
+                return problem("already-have")
+            kept: list[str] = []
+            for o in owners:
+                if rp.address(o) not in kept:
+                    kept.append(rp.address(o))
+            if len(kept) > LIST_OTHERS:
+                return problem("too-large")
+            lst = {"name": name, "owners": kept, "senders": [], "members": [], "gateways": []}
+            self.lists[address] = lst
+            return 201, self._list_view(address, None)
+        name = rp.address(urllib.parse.unquote(rest[0])) if len(rest) == 1 else ""
+        if method in {"PUT", "DELETE"} and len(rest) == 1:
+            if name not in self.lists:
+                return problem("unknown-message", 404)
+            if method == "PUT":
+                return self._keep_list(name, body, None)
+            del self.lists[name]
+            return 204, None
+        return problem("unknown-message", 404)
+
     def picked_up(self, address: str, serials: list[int]) -> None:
         """RP-5 §5.5: mark them, and have every copy placed ahead dropped (§5.8)."""
         for w in self.mailboxes.get(address, []):
             if w.serial in serials and not w.picked:
                 w.picked = True
+                w.picked_at = self.now
                 for items in self.copies.values():
                     if any(i["address"] == address and i.get("serial") == w.serial for i in items):
                         items.append({"kind": "drop", "address": address, "serial": w.serial})
@@ -1194,6 +1447,9 @@ class PostOffice:
             usual = any(callsign in s.get("usual_gateways", []) for s in self.settings.values())
             if usual and found[0].get("copies"):
                 return True
+            named = any(callsign in lst["gateways"] for lst in self.lists.values())
+            if named and found[0].get("copies"):
+                return True  # a list of it names the gateway (§6.9)
             if any(r["via"] == callsign for r in self.routes):
                 return True
         return len(self.copies.get(callsign, [])) > self.acked.get(callsign, 0)
@@ -1353,7 +1609,7 @@ class PostOffice:
             a["address"] == address and a["status"] == "pending" and self._alive(a)
             for a in self.applications.values()
         )
-        if address in self.accounts or pending:
+        if address in self.accounts or address in self.lists or pending:
             return problem("already-have")
         signed = f"{address}\n{operator}\n{self.base_url}".encode()
         if not rp.verify(rp.CTX_APPLY, signed, signature, device):
@@ -1424,6 +1680,8 @@ class PostOffice:
             return 200, {"revoked": self._revoke_device(device)}
         if method == "DELETE" and len(rest) == 2 and rest[0] == "gateways":
             return self._withdraw(rest[1])  # RP-5 §7.7: whoever registered it
+        if rest and rest[0] == "lists":
+            return self._office_lists(method, rest[1:], body)
         return problem("unknown-message", 404)
 
     @staticmethod
@@ -1456,7 +1714,8 @@ class PostOffice:
         ):
             return problem("malformed")
         if app["status"] != "pending" or (
-            decision != "decline" and app["address"] in self.accounts
+            decision != "decline"
+            and (app["address"] in self.accounts or app["address"] in self.lists)
         ):
             return problem("already-have")
         if decision != "decline" and app["operator"] in self.operators:
@@ -1522,6 +1781,8 @@ class PostOffice:
             and isinstance(confirmed, bool)
         ):
             return problem("malformed")
+        if address in self.lists:
+            return problem("already-have")  # RP-5 §7.8: a list's address is taken
         gives = operator in self.operators  # RP-5 §7.1: whoever enrolls with it is an operator
         if gives and not confirmed and (address, operator) != asking:
             return operates(operator)

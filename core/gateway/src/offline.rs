@@ -254,60 +254,7 @@ impl Upstream for Offline {
         let now = self.clock;
         // RP-3 §5.4: stored durably before the RECEIPT lists them
         self.store
-            .change(|s| {
-                let Some(r) = s
-                    .records
-                    .iter_mut()
-                    .find(|r| (r.gateway_session.clone(), r.started) == key)
-                else {
-                    return Err(ErrorCode::Internal);
-                };
-                for (id, air) in messages {
-                    if !r.messages.iter().any(|(m, _)| *m == id.text()) {
-                        r.messages.push((id.text(), base64url::encode(air)));
-                    }
-                }
-                // RP-7 §4.4: kept for each local user it names as well
-                for (id, air) in messages {
-                    let Ok(message) = radiopost::message::Message::from_air(air) else {
-                        continue;
-                    };
-                    let local = radiopost::session::gateway::local_recipients(
-                        &message,
-                        &s.copies_seen,
-                        now,
-                    );
-                    for address in local {
-                        if s.local
-                            .iter()
-                            .any(|l| l.address == address && l.id == id.text())
-                        {
-                            continue;
-                        }
-                        s.local.push(crate::store::Local {
-                            address,
-                            id: id.text(),
-                            air: base64url::encode(air),
-                            from: message.from().unwrap_or("").to_owned(),
-                            subject: message
-                                .map()
-                                .get(radiopost::message::key::SUBJECT)
-                                .and_then(radiopost::cbor::Value::as_text)
-                                .unwrap_or("")
-                                .to_owned(),
-                            size: air.len() as u64,
-                            priority: message
-                                .map()
-                                .get(radiopost::message::key::PRIORITY)
-                                .and_then(radiopost::cbor::Value::as_u64)
-                                .unwrap_or(0),
-                            kept: now,
-                            picked: false,
-                        });
-                    }
-                }
-                Ok(messages.iter().map(|_| Ok(())).collect())
-            })
+            .change(|s| s.take_handed_in(&key, messages, now))
             .map_err(|_| ErrorCode::Internal)?
     }
 

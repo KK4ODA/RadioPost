@@ -570,6 +570,7 @@ pub fn forget(dir: &Path) -> Result<(), String> {
         s.forward_serials.clear();
         s.local.clear();
         s.copies_seen.clear();
+        s.mail_lists.clear();
         s.polls.clear();
     })
 }

@@ -176,6 +176,87 @@ pub fn local_recipients(
     out
 }
 
+/// A list a cut-off gateway holds (RP-7 §4.4): its senders and members, from the last `list`
+/// item a post office placed at it (RP-5 §5.8).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct HeldList {
+    /// Addresses that may write to it.
+    pub senders: Vec<String>,
+    /// Addresses its mail goes to.
+    pub members: Vec<String>,
+}
+
+/// RP-7 §4.4: a polled item taken into the lists a gateway holds (RP-5 §5.8): a `list` item
+/// replaces what it held for the address, and one with no members drops it. Any other item
+/// changes nothing; it says whether it changed anything.
+pub fn hold_list(
+    held: &mut std::collections::BTreeMap<String, HeldList>,
+    item: &serde_json::Value,
+) -> bool {
+    if item.get("kind").and_then(serde_json::Value::as_str) != Some("list") {
+        return false;
+    }
+    let Some(address) = item.get("address").and_then(serde_json::Value::as_str) else {
+        return false;
+    };
+    let set = |k: &str| -> Vec<String> {
+        item.get(k)
+            .and_then(serde_json::Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(serde_json::Value::as_str)
+                    .map(crate::address::lowercase)
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let (senders, members) = (set("senders"), set("members"));
+    let address = crate::address::lowercase(address);
+    if members.is_empty() {
+        held.remove(&address);
+    } else {
+        held.insert(address, HeldList { senders, members });
+    }
+    true
+}
+
+/// The local users a cut-off gateway keeps a message for (RP-7 §4.4): its own `to` and `cc` that
+/// are local, then the local members of each list it holds that the message names, each user
+/// once, in lowercase, the sender left out of the lists' members.
+///
+/// # Errors
+/// `not-authorized` when the message names a list the gateway holds whose senders leave out its
+/// `from`: the gateway refuses it, as the post office would (RP-5 §5.4).
+pub fn local_kept(
+    message: &Message,
+    seen: &std::collections::BTreeMap<String, u64>,
+    now: u64,
+    lists: &std::collections::BTreeMap<String, HeldList>,
+) -> Result<Vec<String>, crate::ErrorCode> {
+    let from = message.from().unwrap_or("");
+    let mut held: Vec<&HeldList> = Vec::new();
+    let mut addresses: Vec<String> = Vec::new();
+    for r in message.recipients() {
+        let r = crate::address::lowercase(r);
+        if let Some(list) = lists.get(&r).filter(|_| !addresses.contains(&r)) {
+            if !list.senders.iter().any(|s| crate::address::same(s, from)) {
+                return Err(crate::ErrorCode::NotAuthorized);
+            }
+            held.push(list);
+            addresses.push(r);
+        }
+    }
+    let mut out = local_recipients(message, seen, now);
+    for list in held {
+        for m in &list.members {
+            if is_local(seen, m, now) && !out.contains(m) && !crate::address::same(m, from) {
+                out.push(m.clone());
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// The entry of `refused` that refuses a caller with this address and this callsign, if any: an
 /// address matches whatever its case, and a callsign without an SSID every SSID of it
 /// (`N0CALL` refuses `N0CALL-5`; `N0CALL-5` refuses that one alone).

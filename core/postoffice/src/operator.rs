@@ -269,7 +269,9 @@ impl PostOffice {
             .applications
             .iter()
             .any(|a| a.address == address && a.pending(now));
-        if self.state.accounts.contains(address) || asked {
+        // RP-5 §7.8: a list's address is taken as an account's is
+        if self.state.accounts.contains(address) || self.state.lists.contains_key(address) || asked
+        {
             return problem(ErrorCode::AlreadyHave, None);
         }
         let signed = format!("{address}\n{operator}\n{}", self.config.base_url);
@@ -376,6 +378,8 @@ impl PostOffice {
             }
             // RP-5 §7.7: a gateway's registration withdrawn, whoever registered it
             ("DELETE", ["gateways", callsign]) => self.withdrawal(callsign),
+            // RP-5 §7.8: the lists, whoever their owners are
+            (_, ["lists", more @ ..]) => self.office_lists(method, more, body),
             _ => problem(ErrorCode::UnknownMessage, Some(404)),
         }
     }
@@ -405,9 +409,9 @@ impl PostOffice {
             return problem(ErrorCode::Malformed, None);
         }
         let app = self.state.applications[i].clone();
-        if app.status != "pending"
-            || (decision != "decline" && self.state.accounts.contains(&app.address))
-        {
+        let taken = self.state.accounts.contains(&app.address)
+            || self.state.lists.contains_key(&app.address);
+        if app.status != "pending" || (decision != "decline" && taken) {
             return problem(ErrorCode::AlreadyHave, None);
         }
         if decision != "decline" && self.operates(&app.operator) {
@@ -512,6 +516,9 @@ impl PostOffice {
         let ours = self.config.domains.iter().any(|d| d == domain_of(address));
         if !(is_entry(address) && !address.starts_with('@') && ours && callsign(operator)) {
             return problem(ErrorCode::Malformed, None);
+        }
+        if self.state.lists.contains_key(address) {
+            return problem(ErrorCode::AlreadyHave, None); // RP-5 §7.8: a list's address
         }
         let gives = self.operates(operator); // RP-5 §7.1: whoever enrolls with it is an operator
         if gives && !confirmed && asking != Some((address, operator)) {

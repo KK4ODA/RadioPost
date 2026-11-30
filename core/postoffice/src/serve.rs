@@ -652,6 +652,13 @@ impl Running {
             ("POST", "/code") => {
                 // the account in lowercase (RP-0 §6.2), however the operator typed it
                 let address = radiopost::address::lowercase(&text("address"));
+                if office.state.lists.contains_key(&address) {
+                    // RP-5 §7.8: a list's address is no account's
+                    return (
+                        400,
+                        json!({"error": format!("{address} is a list")}).to_string(),
+                    );
+                }
                 if !office.state.accounts.contains(&address) {
                     begins = Some(address.clone()); // its mailbox is made once the lock is let go
                 }
@@ -697,6 +704,7 @@ impl Running {
                 }
             }
             (_, p) if p.starts_with("/gateways") => admin_gateways(&mut office, method, path),
+            (_, p) if p.starts_with("/lists") => admin_lists(&mut office, method, path, &body),
             (_, "/routes") => admin_routes(&mut office, method, &body),
             (_, "/backup-mx") => admin_backup_mx(&mut office, method, &body),
             ("POST", "/name") => {
@@ -768,6 +776,32 @@ fn admin_gateways(office: &mut PostOffice, method: &str, path: &str) -> Result<J
         },
         _ => Err(format!("no command {method} {path}")),
     }
+}
+
+/// The operator's port's lists (RP-5 §7.8), for `radiopost-po lists` and `list`: as the desk's
+/// `/office/lists`, a refusal said in words.
+fn admin_lists(
+    office: &mut PostOffice,
+    method: &str,
+    path: &str,
+    body: &Json,
+) -> Result<Json, String> {
+    let rest: Vec<&str> = path
+        .trim_start_matches("/lists")
+        .split('/')
+        .filter(|p| !p.is_empty())
+        .collect();
+    let answer = office.office_lists(method, &rest, body);
+    let said = answer.body.clone().unwrap_or_else(|| json!({}));
+    if answer.status < 300 {
+        return Ok(said);
+    }
+    Err(match said["name"].as_str() {
+        Some("already-have") => "that address is already an account's, a code's or a list's".into(),
+        Some("unknown-message") => "no such list here".into(),
+        Some("too-large") => "too many owners, senders, members or gateways".into(),
+        _ => "an address or callsign that is none, or no owner".into(),
+    })
 }
 
 /// The operator's port's radio routes (RP-7 §6.1), for `radiopost-po route` and `routes`: a route
