@@ -820,6 +820,7 @@ fn a_reply_by_radio_keeps_the_email_thread() {
         "club@test.example",
         Answer::Reply,
         &radiopost::forms::Template::published(),
+        &[],
     );
     assert_eq!(started.to, ["maria@example.com"]);
     assert_eq!(started.subject, "Re: Net tonight");

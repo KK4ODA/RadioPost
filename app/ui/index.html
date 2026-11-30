@@ -483,6 +483,34 @@
           <tbody id="group-rows"></tbody>
         </table>
         <p class="empty" id="groups-empty" hidden></p>
+        <h2 class="section" title="Addresses at your post office whose mail goes to their members: only their senders may write to them">Lists</h2>
+        <p class="note">A list is kept at your post office: you write to one address, and every member gets the message by radio or email. Only its senders may write to it. Its owners change it here, and its senders and owners see who has picked up each message. Your post office's operator makes a list.</p>
+        <div class="row">
+          <button type="button" id="lists-refresh" class="quiet" title="Ask your post office for the lists that name you, over the Internet">Refresh</button>
+          <span class="note grow-text" id="lists-fetched"></span>
+        </div>
+        <table class="list" aria-label="Lists">
+          <thead><tr><th title="The list's name and address">List</th><th title="What you may do with it: write to it as a sender, change it as an owner, receive its mail as a member">You are</th><th title="How many members its mail goes to">Members</th><th title="How mail to it arrives: a sound, a banner, or an alarm. Default is how mail from its sender arrives">Notify</th><th class="acts"></th></tr></thead>
+          <tbody id="list-rows"></tbody>
+        </table>
+        <p class="empty" id="lists-empty" hidden></p>
+        <form id="list-form" hidden>
+          <h3 id="list-form-title"></h3>
+          <label title="What RadioPost shows for the list">Name <input name="name" autocomplete="off"></label>
+          <label title="Who gets its mail: addresses at your post office or anywhere, with commas between them">Members <textarea name="members" rows="3" spellcheck="false" autocapitalize="none"></textarea></label>
+          <label title="Who may write to it; anyone else's message to it is refused. Addresses, with commas between them">Senders <textarea name="senders" rows="2" spellcheck="false" autocapitalize="none"></textarea></label>
+          <label title="Who may change it; at least one. Addresses, with commas between them">Owners <textarea name="owners" rows="1" spellcheck="false" autocapitalize="none"></textarea></label>
+          <label title="Gateways that hold its mail for every member at your post office, as well as each member's usual gateways: callsigns, with commas between them">Gateways <input name="gateways" spellcheck="false" autocapitalize="characters" placeholder="N2CALL-5, KK4ODA-1"></label>
+          <div class="row">
+            <button type="submit" title="Send the changes to your post office, over the Internet">Save changes</button>
+            <button type="button" class="quiet" id="list-cancel" title="Change nothing">Cancel</button>
+          </div>
+        </form>
+        <section id="list-who" hidden>
+          <h3 id="list-who-title"></h3>
+          <div id="list-who-rows"></div>
+          <div class="row"><button type="button" class="quiet" id="list-who-close" title="Close this">Close</button></div>
+        </section>
       </section>
 
       <article id="reader" hidden aria-live="polite">
@@ -492,6 +520,7 @@
           <button class="quiet" id="r-reply-all" title="Answer the sender, and copy everyone else it went to but you">Reply all</button>
           <button class="quiet" id="r-forward" title="Pass it on to someone else, with its text and files">Forward</button>
           <button class="quiet" id="r-print" title="Print it on paper, or make a PDF of it: choose Save as PDF as the printer. A form prints as the paper form it comes from">Print</button>
+          <button class="quiet" id="r-who" title="Which of the list's members have picked it up, from your post office over the Internet" hidden>Who has it</button>
           <button class="quiet changes-home" id="r-edit" title="Change it before it goes: the changed message takes its place in the outbox" hidden>Edit</button>
           <button class="quiet changes-home" id="r-delete" title="Move it to the trash (Delete key)">Delete</button>
           <button class="quiet changes-home" id="r-restore" title="Put it back in the folder it was deleted from">Restore</button>
@@ -500,7 +529,7 @@
         <h1 id="r-subject"></h1>
         <dl class="fields">
           <dt>From</dt><dd><span id="r-from"></span> <button class="link" type="button" id="r-from-add" title="Add the sender to your address list" hidden>Add to addresses</button></dd>
-          <dt>To</dt><dd id="r-to"></dd>
+          <dt>To</dt><dd><span id="r-to"></span> <span class="note" id="r-list" hidden></span></dd>
           <dt id="r-cc-t">Cc</dt><dd id="r-cc"></dd>
           <dt>Date</dt><dd id="r-date"></dd>
           <dt title="The message's content ID, the same at every station that holds it">ID</dt><dd id="r-id" class="mono"></dd>
@@ -560,6 +589,7 @@
           <button role="tab" data-otab="applications" title="People asking for an account: approve, decline, or send a code by post">Applications <span class="count" id="o-n-applications"></span></button>
           <button role="tab" data-otab="accounts" title="Every account, its name and the devices enrolled for it">Accounts</button>
           <button role="tab" data-otab="gateways" title="The gateways registered here, and from which account: take off one registered by mistake">Gateways</button>
+          <button role="tab" data-otab="lists" title="Lists: addresses here whose mail goes to their members, written to by their senders. Make one and name who keeps it">Lists</button>
           <button role="tab" data-otab="code" title="A one-time code for a new account, or a new device of one">New code</button>
           <button role="tab" data-otab="mail" title="Mail sent by radio, waiting to go on by email">Mail out <span class="count" id="o-n-mail"></span></button>
           <button role="tab" data-otab="others" title="Other post offices: those you know, those met that you may know, those you blocked">Post offices <span class="count" id="o-n-others"></span></button>
@@ -617,6 +647,21 @@
           <div class="scroll"><table class="list" aria-label="Gateways registered">
             <thead><tr><th title="The gateway's callsign, and its operator's">Gateway</th><th title="The account it was registered from: its credential names it">Registered from</th><th title="Where it is, as its record says">Place</th><th title="Copies of users' mail placed there and not yet acknowledged; when it last asked for them">Copies</th><th class="acts"></th></tr></thead>
             <tbody id="o-gateway-rows"></tbody>
+          </table></div>
+        </div>
+
+        <div class="o-pane" id="o-lists" hidden>
+          <p class="note">A list is an address here whose mail goes to its members, for a group whose coordinators send instructions to everyone during an event. Only its senders may write to it. Its members get its mail at their usual gateways and at the gateways the list names. Make it with its first owners; they keep it from their RadioPost, under Addresses.</p>
+          <form class="row" id="o-list-form">
+            <input name="address" class="short" placeholder="ares@radiopost.org" spellcheck="false" autocapitalize="none" autocomplete="off" title="The list's address, at this post office: not an account's" required>
+            <input name="name" class="short" placeholder="County ARES" autocomplete="off" title="What RadioPost shows for it">
+            <input name="owners" class="grow" placeholder="ec@radiopost.org" spellcheck="false" autocapitalize="none" autocomplete="off" title="Who keeps it: addresses, with commas between them" required>
+            <button type="submit" title="Make the list">Make list</button>
+          </form>
+          <p class="empty" id="o-lists-none">No lists yet.</p>
+          <div class="scroll"><table class="list" aria-label="Lists">
+            <thead><tr><th title="The list's name and address">List</th><th title="Who keeps it">Owners</th><th title="Who may write to it">Senders</th><th title="How many members its mail goes to, and the gateways that hold it for them">Members</th><th class="acts"></th></tr></thead>
+            <tbody id="o-list-rows"></tbody>
           </table></div>
         </div>
 

@@ -229,6 +229,9 @@ pub struct Store {
     /// Messages a cut-off gateway took, queued there and not yet confirmed by an online one
     /// (RP-7 §3.6): they stay in the outbox, and are offered again.
     pub queued: Vec<Queued>,
+    /// The lists that name this account (RP-5 §6.9), as the post office last gave them, kept
+    /// for when there is no Internet: `{"fetched", "lists": […]}`.
+    pub lists: Option<Value>,
 }
 
 /// A message queued at a cut-off gateway (RP-7 §3.6).
@@ -348,25 +351,7 @@ impl Store {
         ] {
             fs::create_dir_all(&dir).map_err(|e| format!("cannot make {}: {e}", dir.display()))?;
         }
-        let mut store = Store {
-            home: home.to_owned(),
-            outbox: Vec::new(),
-            sent: Vec::new(),
-            inbox: Vec::new(),
-            trash: Vec::new(),
-            next_serial: 1,
-            seen: Vec::new(),
-            gateways: serde_json::Map::new(),
-            reports: Vec::new(),
-            post_office: None,
-            files: Vec::new(),
-            gateway_list: None,
-            grid: None,
-            waiting: None,
-            fetch_next: Vec::new(),
-            application: None,
-            queued: Vec::new(),
-        };
+        let mut store = Store::empty(home);
         let path = home.join("state.json");
         if !path.exists() {
             return Ok(store);
@@ -440,7 +425,51 @@ impl Store {
             .map(|a| a.iter().filter_map(Value::as_u64).collect())
             .unwrap_or_default();
         store.queued = queued_from(&state["queued"]);
+        store.lists = Some(state["lists"].clone()).filter(Value::is_object);
         Ok(store)
+    }
+
+    /// A home's store before its state is read: nothing kept.
+    fn empty(home: &Path) -> Store {
+        Store {
+            home: home.to_owned(),
+            outbox: Vec::new(),
+            sent: Vec::new(),
+            inbox: Vec::new(),
+            trash: Vec::new(),
+            next_serial: 1,
+            seen: Vec::new(),
+            gateways: serde_json::Map::new(),
+            reports: Vec::new(),
+            post_office: None,
+            files: Vec::new(),
+            gateway_list: None,
+            grid: None,
+            waiting: None,
+            fetch_next: Vec::new(),
+            application: None,
+            queued: Vec::new(),
+            lists: None,
+        }
+    }
+
+    /// The lists kept from the post office (RP-5 §6.9), as it gave them.
+    #[must_use]
+    pub fn lists(&self) -> Vec<Value> {
+        self.lists
+            .as_ref()
+            .and_then(|l| l["lists"].as_array())
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    /// The addresses of the lists kept (RP-5 §6.9).
+    #[must_use]
+    pub fn list_addresses(&self) -> Vec<String> {
+        self.lists()
+            .iter()
+            .filter_map(|l| l["address"].as_str().map(str::to_owned))
+            .collect()
     }
 
     /// The home directory.
@@ -482,6 +511,7 @@ impl Store {
             "queued": self.queued.iter().map(|q| json!({
                 "id": q.id.text(), "gateway": q.gateway, "at": q.at,
             })).collect::<Vec<_>>(),
+            "lists": self.lists,
         });
         let text = serde_json::to_string_pretty(&state).map_err(|e| e.to_string())?;
         write(&self.home.join("state.json"), text.as_bytes())

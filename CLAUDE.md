@@ -555,6 +555,26 @@ HF (`KK4ODA/aether-hf`), but RadioPost is modem-independent.
   by the gateway and the client; the client's `online` module uses it (enroll, renew, settings —
   `PUT` replaces them whole, so the client merges —, accept list, `report`). `app/src-tauri` has its
   own lockfile: a new dependency of the client changes it (`cargo metadata` there refreshes it).
+  **Lists** (W60, D54, `docs/design/08-lists.md`, RP-5 1.9.0 §5.4, §5.8, §6.9, §7.8, RP-7 0.13.0
+  §4.4; the author's ask of 2026-11-30, from DeKalb County ARES's contact plan): an address at a
+  post office whose mail goes to its members, written to by its `senders` alone, kept by its
+  `owners`, with `gateways` its mail is placed at for every member here as well as their usual
+  ones. `postoffice/src/lists.rs` (`MailList`, `checked`, `list_expansion`, `place_lists`,
+  `lists_endpoint`, `office_lists`); `State.lists`, `list_messages` (30 days, who has it),
+  `list_placed` (the last `list` item at each gateway); `Waiting.picked_at`. `take` and
+  `sent_direct` refuse a non-sender's message whole (`barred_list`); `deliver_here` adds the members
+  (`deliver_placing` with the lists' gateways) and `send_on` sends to members elsewhere in the
+  list's place; `sweep` calls `place_lists`, so a change reaches a gateway at its next poll. A list's
+  address is taken (`address_taken`): no code, application or operator-port code for it.
+  `radiopost-po lists`, `list --make|--remove`. The gateway keeps `list` items
+  (`radiopost::session::gateway::hold_list`, `Store.mail_lists`) and `Store::take_handed_in` keeps
+  a sender's list message for local members (`local_kept`) or refuses it. The client keeps the
+  lists in `state.json`'s `lists` (`online::lists`, `change_list`, `list_messages`; `/api/lists`;
+  `radiopost lists [who|set]`); **Reply all** leaves a kept list out (`compose::answer`'s `lists`).
+  The page: Addresses' **Lists** (Refresh, the owner's form, **Who has it**), lists in **To**, the
+  reader's list note and **Who has it**, `list:` levels, the desk's **Lists** tab.
+  `vectors/lists.json` (story, twenty cases, eight `local` cases) is replayed by the post office,
+  the core library and the gateway. Not built: email to a list (Stalwart has no mailbox for it).
   Alerts (W52, RP-8 Draft, D42; the author's ask of 2026-11-18) and sounds (W51):
   `radiopost::alert` is RP-8 sans clock (a circle's key by PBKDF2-HMAC-SHA256, 600 000
   iterations, its ID and check, the frame and its 8-byte HMAC tag, `hear` in RP-8 §4's order,

@@ -3367,6 +3367,209 @@ function renderGroups() {
     : "No groups yet. Give one a name and its addresses above.";
 }
 
+// ── lists (RP-5 §6.9) ────────────────────────────────────────────────────────────────────────
+// Kept at the post office: one address, its mail to every member, written to by its senders
+// alone. The client keeps the lists that name this account (`/api/lists`), fetched over the
+// Internet when asked, for To, the reader and Reply all when there is none.
+
+let listBook = [];
+let listsFetched = null;
+let editingList = null;  // the address of the list the form is changing
+
+async function loadLists() {
+  try {
+    const r = await api("lists");
+    listBook = r.lists || [];
+    listsFetched = r.fetched || null;
+  } catch { /* kept as it was */ }
+  return listBook;
+}
+
+const mailListAt = (address) => listBook.find((l) => l.address === addressOf(address));
+const mayWrite = (l) => (l.roles || []).includes("sender");
+const mayTell = (l) => (l.roles || []).some((r) => r === "sender" || r === "owner");
+const ROLE_NAMES = {owner: "owner", sender: "sender", member: "member"};
+
+async function refreshLists() {
+  try {
+    const r = await api("lists", {refresh: true});
+    listBook = r.lists || [];
+    listsFetched = r.fetched || null;
+    renderLists();
+    toast(listBook.length ? `${listBook.length} list${listBook.length === 1 ? "" : "s"} name you.`
+                          : "No list names you.");
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+
+function writeToList(l) {
+  if (popOut({to: `${l.address}, `})) return;
+  const form = newComposer();
+  form.to.value = `${l.address}, `;
+  show("composer");
+  form.subject.focus();
+}
+
+function editList(l) {
+  const f = $("list-form");
+  editingList = l ? l.address : null;
+  f.hidden = !l;
+  $("list-who").hidden = true;
+  if (!l) return;
+  $("list-form-title").textContent = `Change ${l.name || l.address}`;
+  f.name.value = l.name || "";
+  for (const k of ["members", "senders", "owners", "gateways"]) f[k].value = (l[k] || []).join(", ");
+  f.members.focus();
+}
+
+async function saveList(event) {
+  event.preventDefault();
+  const f = $("list-form");
+  const split = (v) => v.split(/[,;\s]+/).map((x) => x.trim()).filter(Boolean);
+  const list = {name: f.name.value.trim()};
+  for (const k of ["members", "senders", "owners", "gateways"]) list[k] = split(f[k].value);
+  try {
+    const r = await api("lists", {address: editingList, list});
+    listBook = r.lists || [];
+    listsFetched = r.fetched || null;
+    toast(`${list.name || editingList} is changed.`);
+    editList(null);
+    renderLists();
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+
+// who has each of a list's messages of the last 30 days, under `into`; `only` one message's ID
+async function showWho(l, into = $("list-who-rows"), only = null) {
+  into.replaceChildren(el("p", {class: "note", text: "Asking your post office…"}));
+  try {
+    const r = await api("lists", {who: l.address});
+    const messages = (r.messages || []).filter((m) => !only || m.id === only);
+    if (!messages.length) {
+      into.replaceChildren(el("p", {class: "note", text: only
+        ? `Your post office has no record of this message to ${l.address} in the last 30 days.`
+        : `No messages to ${l.address} in the last 30 days.`}));
+      return;
+    }
+    into.replaceChildren(...messages.map((m) => {
+      const picked = m.members.filter((x) => x.state === "picked").length;
+      const rows = m.members.map((x) => el("tr", {},
+        el("td", {class: "mono", text: x.address}),
+        el("td", {text: x.state === "picked" ? `Picked up ${day(x.at)}`
+          : x.state === "waiting" ? "Waiting"
+            : "Sent on: not known",
+        title: x.state === "sent-on" ? "Not at your post office: it went on by email or to their own post office, which says nothing back" : ""})));
+      return el("div", {},
+        el("p", {}, el("strong", {text: `${m.subject || "(no subject)"}`}),
+          el("span", {class: "note", text: `  ${day(m.taken)}, from ${m.from}: picked up by ${picked} of ${m.members.length}`})),
+        el("table", {class: "list", "aria-label": "Who has it"},
+          el("thead", {}, el("tr", {}, el("th", {text: "Member"}), el("th", {text: "State"}))),
+          el("tbody", {}, ...rows)));
+    }));
+  } catch (e) {
+    into.replaceChildren(el("p", {class: "note", text: e.message}));
+  }
+}
+
+function renderLists() {
+  const find = $("address-filter").value.trim().toLowerCase();
+  const shown = listBook.filter((l) => !find || (l.name || "").toLowerCase().includes(find)
+    || l.address.includes(find));
+  $("list-rows").replaceChildren(...shown.map((l) => {
+    const roles = (l.roles || []).map((r) => ROLE_NAMES[r] || r).join(", ");
+    const members = l.members ? String(l.members.length) : "";
+    const tr = el("tr", {},
+      el("td", {}, el("span", {text: l.name || l.address}),
+        el("span", {class: "note", text: l.name ? ` · ${l.address}` : ""})),
+      el("td", {text: roles}),
+      el("td", {class: "date", text: members,
+        title: l.members ? l.members.join(", ") : "Only its senders and owners see its members"}));
+    tr.append(levelSelect(`list:${l.address}`, `How mail to ${l.name || l.address} arrives`));
+    const acts = el("td", {class: "acts"});
+    const buttons = [];
+    if (mayWrite(l)) buttons.push(["write", `Write to everyone on ${l.name || l.address}`, () => writeToList(l)]);
+    if ((l.roles || []).includes("owner")) {
+      buttons.push(["people", `Change ${l.name || l.address}: its members, senders, owners and gateways`, () => editList(l)]);
+    }
+    for (const [glyph, title, run] of buttons) {
+      const b = el("button", {type: "button", class: "act", title, "aria-label": title});
+      b.append(icon(glyph));
+      b.addEventListener("click", (event) => { event.stopPropagation(); run(); });
+      acts.append(b);
+    }
+    if (mayTell(l)) {
+      acts.append(el("button", {type: "button", class: "link", text: "Who has it",
+        title: `Which members have picked up each message to ${l.name || l.address} of the last 30 days`,
+        onclick: (event) => {
+          event.stopPropagation();
+          editList(null);
+          $("list-who").hidden = false;
+          $("list-who-title").textContent = `Who has the mail to ${l.name || l.address}`;
+          showWho(l);
+        }}));
+    }
+    tr.append(acts);
+    if (mayWrite(l)) {
+      tr.title = `Write to everyone on ${l.name || l.address}`;
+      tr.addEventListener("click", () => writeToList(l));
+    }
+    return tr;
+  }));
+  const empty = $("lists-empty");
+  empty.hidden = shown.length > 0;
+  empty.textContent = listBook.length
+    ? "No list has that in its name or address."
+    : "No list names you, as far as RadioPost knows. Refresh asks your post office.";
+  $("lists-fetched").textContent = listsFetched ? `As your post office gave them ${day(listsFetched)}.` : "";
+}
+
+// ── the desk's lists (RP-5 §7.8) ───────────────────────────────────────────────────────────────
+
+async function renderOfficeLists() {
+  const lists = (await desk("GET", "/office/lists")).lists || [];
+  $("o-lists-none").hidden = lists.length > 0;
+  $("o-list-rows").replaceChildren(...lists.map((l) => {
+    const remove = el("button", {class: "quiet danger", type: "button", text: "Remove",
+      title: `Remove ${l.address}: no more mail goes to it; what it delivered stays in the mailboxes`,
+      onclick: (e) => armed(e.currentTarget, "Click again to remove", () => removeOfficeList(l))});
+    const gateways = l.gateways.length ? `, held at ${l.gateways.join(", ")}` : "";
+    return el("tr", {},
+      el("td", {}, el("span", {class: "mono", text: l.address}),
+        el("span", {class: "note", text: l.name ? ` · ${l.name}` : ""})),
+      el("td", {class: "mono addr-lines"}, ...l.owners.map((a) => el("div", {text: a}))),
+      el("td", {class: "mono addr-lines"}, ...(l.senders.length
+        ? l.senders.map((a) => el("div", {text: a})) : [el("div", {class: "note", text: "none yet"})])),
+      el("td", {text: `${l.members.length}${gateways}`, title: l.members.join(", ")}),
+      el("td", {class: "acts"}, remove));
+  }));
+}
+
+async function makeOfficeList(event) {
+  event.preventDefault();
+  const f = $("o-list-form");
+  const owners = f.owners.value.split(/[,;\s]+/).map((x) => x.trim()).filter(Boolean);
+  try {
+    const l = await desk("POST", "/office/lists", {address: f.address.value.trim(), name: f.name.value.trim(), owners});
+    toast(`${l.address} is a list. ${owners.join(", ")} keep${owners.length === 1 ? "s" : ""} it from RadioPost, under Addresses.`);
+    f.reset();
+  } catch (e) {
+    toast(e.status === 409 ? `${f.address.value.trim()} is already an account's, a code's or a list's address.` : e.message, true);
+  }
+  await renderOfficeLists();
+}
+
+async function removeOfficeList(l) {
+  try {
+    await desk("DELETE", `/office/lists/${encodeURIComponent(l.address)}`);
+    toast(`${l.address} is removed; the mail it delivered stays in the mailboxes.`);
+  } catch (e) {
+    toast(e.message, true);
+  }
+  await renderOfficeLists();
+}
+
 // W2: a contact file read into the list and the groups
 async function importContacts(file) {
   if (!file) return;
@@ -3410,6 +3613,7 @@ async function openAddresses() {
   folder = "addresses";
   markFolder("addresses");
   await loadAddresses();
+  await loadLists();
   renderAddresses();
   show("addresses-view");
 }
@@ -3457,6 +3661,7 @@ function renderAddresses() {
     ? "None has that in its name or address."
     : "No addresses yet. Everyone you write to is added here.";
   renderGroups();
+  renderLists();
 }
 
 // Suggestions under To and Cc: the address list's entries that match what is being typed after
@@ -3474,7 +3679,8 @@ function wireSuggestions(input) {
   const close = () => { list.hidden = true; shown = []; active = -1; };
   const pick = (e) => {
     const [head] = split();
-    const written = e.members ? groupWritten(e, head).join(", ") : writtenAs(e);
+    const written = e.list ? e.list.address
+      : e.members ? groupWritten(e, head).join(", ") : writtenAs(e);
     input.value = `${head}${head ? " " : ""}${written}${written ? ", " : ""}`;
     close();
     input.focus();
@@ -3487,6 +3693,14 @@ function wireSuggestions(input) {
       .filter((g) => g.name.toLowerCase().startsWith(typed)
         || g.name.toLowerCase().split(/\s+/).some((w) => w.startsWith(typed)))
       .slice(0, 3);
+    // RP-5 §6.9: the lists this account may write to, by name or address, one address each
+    const lists = !typed || input.name === "members" ? [] : listBook
+      .filter(mayWrite)
+      .filter((l) => !taken.includes(l.address) && ((l.name || "").toLowerCase().split(/\s+/)
+        .some((w) => w.startsWith(typed)) || l.address.startsWith(typed)))
+      .slice(0, 2)
+      .map((l) => ({list: l}));
+    groups.push(...lists);
     shown = !typed ? [] : [...groups, ...addressBook
       .filter((e) => !taken.includes(e.address))
       .filter((e) => e.address.startsWith(typed) || e.address.includes(typed)
@@ -3499,6 +3713,15 @@ function wireSuggestions(input) {
       const li = document.createElement("li");
       li.setAttribute("role", "option");
       li.setAttribute("aria-selected", String(i === active));
+      if (e.list) {
+        // a list: its name, and that it is one address at the post office (RP-5 §6.9)
+        const name = el("span", {class: "s-name s-group", text: e.list.name || e.list.address});
+        const what = el("span", {class: "s-addr", text: `list · ${e.list.address}`});
+        li.append(name, what);
+        li.title = "A list at your post office: one address on the air, its mail to every member";
+        li.addEventListener("mousedown", (event) => { event.preventDefault(); pick(e); });
+        return li;
+      }
       if (e.members) {
         // a group: its name, and how many addresses it puts in
         const name = document.createElement("span");
@@ -4044,6 +4267,21 @@ async function openMessage(id, from = {folder}) {
     }
   };
   $("r-to").textContent = m.to.join(", ");
+  // RP-5 §6.9: mail to a list says so; its senders and owners may ask who has a message they sent
+  const toList = [...m.to, ...m.cc].map(mailListAt).find(Boolean);
+  $("r-list").hidden = !toList;
+  $("r-list").textContent = toList ? `· the list ${toList.name || toList.address}` : "";
+  const telling = toList && mayTell(toList) && (from.folder === "sent" || from.folder === "outbox");
+  $("r-who").hidden = !telling || from.folder !== "sent";
+  $("r-who").onclick = telling ? () => {
+    let box = $("r-who-rows");
+    if (!box) {
+      box = el("section", {id: "r-who-rows", class: "who-has"});
+      $("r-body").before(box);
+    }
+    showWho(toList, box, m.id);
+  } : null;
+  $("r-who-rows")?.remove();
   $("r-cc").textContent = m.cc.join(", ");
   $("r-cc").hidden = $("r-cc-t").hidden = !m.cc.length;
   $("r-date").textContent = new Date(m.date * 1000).toLocaleString();
@@ -4315,6 +4553,7 @@ function wireComposer() {
 async function startAlone() {
   wireComposer();
   await loadAddresses();
+  await loadLists();
   await loadForms();
   const q = new URLSearchParams(location.search);
   const how = q.get("compose");
@@ -4725,6 +4964,7 @@ async function openOffice(tab = office.tab) {
     if (tab === "applications") await renderApplications();
     if (tab === "accounts") await renderAccounts();
     if (tab === "gateways") await renderGateways();
+    if (tab === "lists") await renderOfficeLists();
     if (tab === "mail") await renderMail();
     if (tab === "others") await renderOthers();
     if (tab === "settings") await renderOfficeSettings();
@@ -5605,10 +5845,15 @@ function mailLevels() {
 
 // an address's own level, else the highest of its groups', else the default; Emergency brings it
 // up to Important; only a level set by the operator reaches Time-sensitive
-function mailLevel(from, priority) {
+function mailLevel(from, priority, to = []) {
   const address = addressOf(from);
   const levels = mailLevels();
   let set = levels[`address:${address}`] || null;
+  // RP-5 §6.9: mail to a list rings as its list is set, or higher
+  for (const a of to) {
+    const l = levels[`list:${addressOf(a)}`];
+    if (l) set = set ? higher(set, l) : l;
+  }
   for (const g of groupBook) {
     const l = levels[`group:${g.name}`];
     if (l && g.members.some((m) => m.address === address)) set = set ? higher(set, l) : l;
@@ -5650,7 +5895,7 @@ async function checkMail(fromSession) {
   if (first || !fromSession || !fresh.length) return;
   let top = null;
   for (const m of fresh) {
-    const level = mailLevel(m.from, m.priority);
+    const level = mailLevel(m.from, m.priority, [...(m.to || []), ...(m.cc || [])]);
     if (!top || rank(level) > rank(top.level)) top = {level, m};
   }
   const {level, m} = top;
@@ -6583,6 +6828,11 @@ function wire() {
   });
   wireSuggestions($("group-form").members);
   $("group-form").addEventListener("submit", saveGroup);
+  $("list-form").addEventListener("submit", saveList);
+  $("list-cancel").addEventListener("click", () => editList(null));
+  $("lists-refresh").addEventListener("click", refreshLists);
+  $("list-who-close").addEventListener("click", () => { $("list-who").hidden = true; });
+  $("o-list-form").addEventListener("submit", makeOfficeList);
   $("group-cancel").addEventListener("click", () => editGroup(null));
   $("address-new").addEventListener("keydown", (e) => { if (e.key === "Enter") addAddress(); });
   $("back").addEventListener("click", () => openFolder(folder));
@@ -6967,6 +7217,7 @@ async function start() {
   try { notifySettings = await api("notify"); } catch { notifySettings = {}; }
   renderSounds();
   await loadAddresses();
+  await loadLists();
   await loadForms();
   checkMail(false).catch(() => {});
   const s = await refresh();

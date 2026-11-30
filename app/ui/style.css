@@ -782,3 +782,5 @@ li.forgotten, tr.forgotten td { text-decoration: line-through; color: var(--mute
 
 /* a circle's watch dial in its row: a frequency in MHz */
 #circle-rows input.dial { width: calc(9ch + 20px); }
+/* a list's owners and senders on the desk: one address a line, never broken (RP-5 §7.8) */
+.addr-lines div { white-space: nowrap; }

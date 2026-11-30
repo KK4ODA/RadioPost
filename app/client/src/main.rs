@@ -54,6 +54,15 @@ usage: radiopost [--home DIR] [--as CALLSIGN] COMMAND ...
                            fetched backup holds as the zip `radiopost-po restore` takes
   accept [--add ENTRY]... [--remove ENTRY]...
                            the accept list: addresses, or @domain (RP-5 §6.5)
+  lists [--refresh]        the lists that name your account (RP-5 §6.9), as last fetched;
+                           --refresh fetches them over the Internet. Write to one as to any
+                           address; only its senders may
+  lists who ADDRESS        who has picked up each of a list's messages of the last 30 days, for
+                           its senders and owners, over the Internet
+  lists set ADDRESS [--name NAME] [--add-member A]... [--remove-member A]... [--add-sender A]...
+            [--remove-sender A]... [--add-owner A]... [--remove-owner A]...
+            [--add-gateway CALL]... [--remove-gateway CALL]...
+                           change a list you own, over the Internet
   compose --to ADDR [--to ADDR] [--group NAME] [--cc ADDR] [--subject TEXT] [--priority 0|1|2]
           [--attach FILE]... [--body FILE] [--form NAME --field N=VALUE...]
           [--reply ID | --reply-all ID | --forward ID]
@@ -382,6 +391,135 @@ fn show(m: &Message, templates: &[radiopost::forms::Template]) -> String {
 }
 
 /// `forms import|export|remove|fetch|hand-in`: the templates kept here (RP-2 §8.3).
+/// RP-5 §6.9: the lists that name this account, who has a list's mail, or an owner's change.
+fn lists_command(store: &mut Store, args: &Args) -> Result<(), Error> {
+    match args.rest.first().map(String::as_str) {
+        Some("who") => lists_who(store, args),
+        Some("set") => lists_set(store, args),
+        Some(other) => Err(format!("no lists command {other}")),
+        None => lists_show(store, args),
+    }
+}
+
+/// `lists who ADDRESS`: who has each of the list's messages of the last 30 days.
+fn lists_who(store: &Store, args: &Args) -> Result<(), Error> {
+    let address = args.rest.get(1).ok_or("lists who ADDRESS")?;
+    let messages = online::list_messages(store, address)?;
+    if messages.is_empty() {
+        println!("no messages to {address} in the last 30 days");
+    }
+    for m in messages {
+        let members = m["members"].as_array().cloned().unwrap_or_default();
+        let picked = members.iter().filter(|x| x["state"] == "picked").count();
+        println!(
+            "{}  {}  from {}: picked up by {picked} of {}",
+            utc(m["taken"].as_u64().unwrap_or(0)),
+            m["subject"].as_str().unwrap_or(""),
+            m["from"].as_str().unwrap_or(""),
+            members.len()
+        );
+        for x in members {
+            let state = match x["state"].as_str() {
+                Some("picked") => {
+                    format!("picked up {}", utc(x["at"].as_u64().unwrap_or(0)))
+                }
+                Some("waiting") => "waiting".to_owned(),
+                _ => "sent on: not known".to_owned(),
+            };
+            println!("  {:<40} {state}", x["address"].as_str().unwrap_or(""));
+        }
+    }
+    Ok(())
+}
+
+/// `lists set ADDRESS …`: an owner's change, the list read first and sent back whole.
+fn lists_set(store: &mut Store, args: &Args) -> Result<(), Error> {
+    let address = radiopost::address::lowercase(args.rest.get(1).ok_or("lists set ADDRESS")?);
+    let lists = online::lists(store)?;
+    let mut list = lists
+        .into_iter()
+        .find(|l| l["address"] == address.as_str())
+        .ok_or_else(|| format!("{address} is not one of your lists"))?;
+    if list.get("owners").is_none() {
+        return Err(format!("only {address}'s owners may change it"));
+    }
+    if let Some(name) = args.one("--name") {
+        list["name"] = name.into();
+    }
+    for (set, add, remove) in [
+        ("members", "--add-member", "--remove-member"),
+        ("senders", "--add-sender", "--remove-sender"),
+        ("owners", "--add-owner", "--remove-owner"),
+        ("gateways", "--add-gateway", "--remove-gateway"),
+    ] {
+        let mut now: Vec<String> = list[set]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|v| v.as_str().map(str::to_owned))
+            .collect();
+        now.extend(args.all(add));
+        let gone: Vec<String> = args.all(remove).iter().map(|r| r.to_lowercase()).collect();
+        now.retain(|x| !gone.contains(&x.to_lowercase()));
+        list[set] = now.into();
+    }
+    let changed = online::change_list(store, &address, &list)?;
+    println!(
+        "{address} changed: {} member{}, {} sender{}",
+        changed["members"].as_array().map_or(0, Vec::len),
+        if changed["members"].as_array().map_or(0, Vec::len) == 1 {
+            ""
+        } else {
+            "s"
+        },
+        changed["senders"].as_array().map_or(0, Vec::len),
+        if changed["senders"].as_array().map_or(0, Vec::len) == 1 {
+            ""
+        } else {
+            "s"
+        },
+    );
+    Ok(())
+}
+
+/// `lists [--refresh]`: the lists kept, or fetched again.
+fn lists_show(store: &mut Store, args: &Args) -> Result<(), Error> {
+    let lists = if args.has("--refresh") {
+        online::lists(store)?
+    } else {
+        store.lists()
+    };
+    if lists.is_empty() {
+        println!(
+            "no lists name this account{}",
+            if args.has("--refresh") {
+                ""
+            } else {
+                " (--refresh asks the post office)"
+            }
+        );
+    }
+    for l in lists {
+        let roles: Vec<&str> = l["roles"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|r| r.as_str())
+            .collect();
+        let count = l["members"]
+            .as_array()
+            .map(|m| format!(", {} members", m.len()))
+            .unwrap_or_default();
+        println!(
+            "{} ({}): you are {}{count}",
+            l["address"].as_str().unwrap_or(""),
+            l["name"].as_str().unwrap_or(""),
+            roles.join(", ")
+        );
+    }
+    Ok(())
+}
+
 fn forms_command(store: &Store, args: &Args) -> Result<(), Error> {
     let home = store.home();
     let named = |which: &str| -> Result<radiopost::forms::Template, Error> {
@@ -522,7 +660,13 @@ fn answering(
     let original = store.message(&id)?;
     Ok(Some((
         how,
-        compose::answer(&original, me, how, &templates::held(store.home())),
+        compose::answer(
+            &original,
+            me,
+            how,
+            &templates::held(store.home()),
+            &store.list_addresses(),
+        ),
         id.text()[..6].to_owned(),
     )))
 }
@@ -973,6 +1117,7 @@ fn run(words: &[String]) -> Result<(), Error> {
             }
         }
         "backups" => backups_command(&base, &args)?,
+        "lists" => lists_command(&mut store, &args)?,
         "accept" => {
             for entry in online::accept_list(&store, &args.all("--add"), &args.all("--remove"))? {
                 println!("{entry}");

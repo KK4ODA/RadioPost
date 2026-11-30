@@ -2417,6 +2417,8 @@ impl PostOffice {
             .retain(|_, h| !serials.contains(&h.serial));
         self.state.copies.remove(&found);
         self.state.acked.remove(&found);
+        // what it was told of the lists goes with its copies (RP-5 §5.8)
+        self.state.list_placed.remove(&found);
         self.state.last_poll.remove(&found);
         self.state.gateways_seen.remove(&found);
         self.state.gateways_status.remove(&found); // RP-5 §6.4: its report goes with it

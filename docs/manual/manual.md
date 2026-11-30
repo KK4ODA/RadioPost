@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.77.1 |
+| **Version** | 1.78.0 |
 | **Updated** | 2026-11-30 |
 | **Describes** | RadioPost 0.1.0-beta.44 |
 | **Licence** | CC BY 4.0 |
@@ -1818,13 +1818,64 @@ in Setup.
 Deleting is on this computer only. Your post office, gateways and other stations keep what they
 hold.
 
+### Lists
+
+A **list** is an address at your post office whose mail goes to all its members. A group's
+coordinators write to one address, and every member gets the message: an emergency coordinator's
+deployment instructions, for example. Your post office's operator makes a list and names who keeps
+it. A list differs from a group: it is kept at the post office, the same for everyone; its one
+address goes on the air; and only its **senders** may write to it.
+
+![Lists in Addresses: the county's ARES list, and who has the instructions sent to it](screens/client-lists.png)
+
+*Figure 42. A list, and who has its mail.*
+
+**Lists**, under Groups, shows the lists that name you, as your post office last gave them. Click
+**Refresh** to ask it again, over the Internet. **You are** says what you are on each list:
+
+- **member**: its mail comes to you, as any mail does.
+- **sender**: you may write to it. Click its row or its pencil, or type its name in **To** and pick
+  it: the list's address goes in To. A message to a list you are not a sender of is refused,
+  whole, when it reaches your post office or a gateway cut off from it, and the log says why.
+  Send it again without the list.
+- **owner**: you may change it. The people button opens its **Name**, **Members**, **Senders**,
+  **Owners** and **Gateways**, with commas between the addresses or callsigns. Click **Save
+  changes** to send them to your post office. A list keeps at least one owner.
+
+**Gateways** are where the list's mail waits for every member at your post office, as well as at
+each member's usual gateways. Name the gateways your group's members are likely to reach. A member
+who calls any of them finds the message there, even while that gateway is cut off from the
+Internet. A gateway cut off from the Internet also hands a sender's new message to the members who
+have called it in the last 30 days.
+
+**Who has it**, for a sender or an owner, lists each message sent to the list in the last 30 days,
+and each member's state:
+
+- **Picked up**, with when your post office learned it.
+- **Waiting**: not picked up yet. Call those members by voice.
+- **Sent on: not known**: a member at another post office or at an ordinary email address. The
+  message went on to them, and nothing comes back.
+
+A member who picked the message up at a gateway cut off from the Internet shows as **Waiting**
+until that gateway reports to the post office.
+
+A message to a list says so beside its **To**. In one you sent, **Who has it** above the message
+shows the same for that message alone. **Reply all** leaves the list out: you answer the sender
+and the others named, not every member.
+
+**Notify** sets how mail to a list arrives, as for an address. Set your group's list to
+**Time-sensitive**, and its instructions ring even when other mail is quiet.
+
+The lists come from your post office over the Internet. Without it, RadioPost uses the copy it
+kept, and **Who has it** cannot ask.
+
 ## 14. When the Internet is down
 
 RadioPost keeps working when the Internet fails at a gateway.
 
 ![Before: the post office copies your mail to your usual gateway. During: the gateway serves the copies and keeps what you send. After: it reports](fig/cutoff.svg)
 
-*Figure 42. When the Internet is down.*
+*Figure 43. When the Internet is down.*
 
 **Before.** Name your usual gateways in Setup ([section 12](#usual-gateways)). Your post office
 then copies each new message for you to them as it arrives.
@@ -1867,7 +1918,7 @@ licensed operator can run one.
 
 ![Two users call the gateway by radio; the gateway's computer runs RadioPost Gateway and Aether HF and reaches each caller's post office](fig/gateway.svg)
 
-*Figure 43. A gateway station.*
+*Figure 44. A gateway station.*
 
 A gateway is usually left answering with nobody at the radio. It is then under **automatic
 control**, and the rules for that apply ([The rules](#36-the-rules)).
@@ -1903,13 +1954,13 @@ Open RadioPost Gateway. Until it is set up and registered, it says what is missi
 
 ![A new RadioPost Gateway: the notice says it is not set up, with Set up the gateway](screens/gateway-first.png)
 
-*Figure 44. RadioPost Gateway before setup.*
+*Figure 45. RadioPost Gateway before setup.*
 
 Click **Set up the gateway**. Setup has three steps.
 
 ![The gateway's Setup page: the gateway, its registration with two channels, and post offices](screens/gateway-setup.png)
 
-*Figure 45. Setting up the gateway.*
+*Figure 46. Setting up the gateway.*
 
 ### Step 1. The gateway
 
@@ -2053,7 +2104,7 @@ ports, and tell its adapter where.
 
 ![The gateway's computer: RadioPost Gateway reaches Aether directly and Mercury through its adapter; both modems key the radio through rigctld and share its sound card](fig/two-modems.svg)
 
-*Figure 46. Aether and Mercury on one radio.*
+*Figure 47. Aether and Mercury on one radio.*
 
 Both modems hear the radio's receive audio all the time, and only one transmits at a time. Only
 one program can hold the radio's CAT port, so both key the radio through rigctld, Hamlib's radio
@@ -2250,7 +2301,7 @@ Click **Start**, at the top. The gateway claims its callsign at Aether and liste
 
 ![The RadioPost Gateway window with numbered marks on its parts](screens/gateway-window.png)
 
-*Figure 47. The RadioPost Gateway window.*
+*Figure 48. The RadioPost Gateway window.*
 
 1. **The gateway's callsign**, and the account it is registered under. To its left, beside
    *RadioPost Gateway*, is the version you are running.
@@ -2316,7 +2367,7 @@ While a session runs, a box shows who called, the account, since when, and the m
 
 ![The window during a session, with the Session under way box and its Disconnect button](screens/gateway-session.png)
 
-*Figure 48. A session at the gateway.*
+*Figure 49. A session at the gateway.*
 
 **Ending one session.** The box has a button that ends this session only. The gateway goes on
 answering:
@@ -2425,7 +2476,7 @@ text), each session waiting to be reported with its last try, and the last repor
 
 ![The Partners, Callers refused and Copies placed ahead panels, opened](screens/gateway-held.png)
 
-*Figure 49. What the gateway holds, its partners and the callers it refuses.*
+*Figure 50. What the gateway holds, its partners and the callers it refuses.*
 
 ## 22. Partners: forwarding by radio
 
@@ -2545,6 +2596,7 @@ applying: the post office's settings name its operators.
 | **Applications** | Approve, decline or postcard the people asking for an account. | [26](#26-applications) |
 | **Accounts** | See every account and its devices; rename; revoke a lost device. | [27](#27-accounts-and-devices) |
 | **Gateways** | See the gateways registered here and from which account; unregister one. | [27](#gateways-registered-here) |
+| **Lists** | Make a list, name who keeps it; remove one. | [27](#the-post-offices-lists) |
 | **New code** | Make a one-time code for a new account or a new device. | [28](#28-codes) |
 | **Mail out** | See mail sent by radio still waiting to go out by email. | [29](#29-mail-out) |
 | **Post offices** | Know, forget or block other post offices. | [30](#30-other-post-offices) |
@@ -2562,7 +2614,7 @@ on this tab.
 
 ![The Applications tab: one application waiting with its licence check, and the Decided list](screens/desk-applications.png)
 
-*Figure 50. Applications.*
+*Figure 51. Applications.*
 
 Each application shows the person's name, callsign and when they asked, the **Address** they
 want, their **Email now**, and what the post office found of the callsign:
@@ -2606,7 +2658,7 @@ the mailbox was made (*mailbox*, or *no mailbox* in red) and the applicant email
 
 ![The Accounts tab: five accounts with their names, devices and mail waiting](screens/desk-accounts.png)
 
-*Figure 51. Accounts.*
+*Figure 52. Accounts.*
 
 Every account, one a row:
 
@@ -2644,7 +2696,7 @@ Revoking the computer you are using takes the desk away from it: the button says
 
 ![The Gateways tab: two gateways, the account each was registered from, and Unregister](screens/desk-gateways.png)
 
-*Figure 52. Gateways.*
+*Figure 53. Gateways.*
 
 The **Gateways** tab lists each gateway registered with your post office, one a row:
 
@@ -2661,6 +2713,25 @@ mistake, or one whose operator can no longer reach it. Its operator can register
 gateway's operator can also unregister it from RadioPost Gateway
 ([section 18](#unregistering-or-moving-to-another-post-office)).
 
+### The post office's lists
+
+![The Lists tab: the county's ARES list and a net control list, each with its owners, senders and members](screens/desk-lists.png)
+
+*Figure 54. Lists.*
+
+The **Lists** tab makes your post office's lists ([section 13](#lists)). A list is an address here
+whose mail goes to its members; only its senders may write to it.
+
+1. Type the list's address, at your post office's domain and no account's; its name; and its first
+   owners, with commas between them.
+2. Click **Make list**.
+
+Its owners then keep it from their RadioPost, under **Addresses**: its members, senders and
+gateways. The table shows each list with its owners, its senders, how many members it has and the
+gateways that hold its mail. **Remove**, clicked twice, takes a list away: no more mail goes to it,
+and what it delivered stays in the mailboxes. A list's address cannot become an account: the post
+office makes no code for it and approves no application for it.
+
 ## 28. Codes
 
 A code lets someone enroll without applying: for a new account, or for a new device of an account
@@ -2668,7 +2739,7 @@ that exists. Use it for someone you know holds the callsign.
 
 ![The New code tab: an address, a callsign and a name filled in, the licence checked, and the code made](screens/desk-code.png)
 
-*Figure 53. Making a code.*
+*Figure 55. Making a code.*
 
 1. Open **New code**.
 2. Fill in:
@@ -2718,7 +2789,7 @@ Know only post offices whose operators you trust to check callsigns. At first no
 
 ![The Post offices tab: one post office known, one seen, none blocked](screens/desk-others.png)
 
-*Figure 54. Other post offices.*
+*Figure 56. Other post offices.*
 
 - **Known**: the post offices you know, who runs each, when its records were last fetched, and
   whether DNSSEC signed them. They are fetched again every six hours. **Forget** stops knowing one;
@@ -2739,7 +2810,7 @@ when a check turns red, and again when all pass.
 
 ![The Health tab: eleven checks passed and one amber line about backups](screens/desk-health.png)
 
-*Figure 55. Health.*
+*Figure 57. Health.*
 
 Each line is one check:
 
@@ -2767,7 +2838,7 @@ The **Server** tab lets you look after the server without logging in to it.
 
 ![The Server tab: the jobs, one with its output open, and When you need more](screens/desk-server.png)
 
-*Figure 56. Jobs and a terminal.*
+*Figure 58. Jobs and a terminal.*
 
 **Jobs** are a fixed list of tasks the server's administrator account runs for you:
 
@@ -2802,7 +2873,7 @@ says the one command to run on the server, once.
 
 ![The Backups and DKIM keys boxes on the Server tab](screens/desk-backups.png)
 
-*Figure 57. Backups and DKIM keys.*
+*Figure 59. Backups and DKIM keys.*
 
 ### Backups
 
@@ -2859,7 +2930,7 @@ when they are older than 180 days.
 
 ![The Settings tab: applications, licence lookups, mailboxes and this post office](screens/desk-settings.png)
 
-*Figure 58. Settings.*
+*Figure 60. Settings.*
 
 ### Applications
 
@@ -3096,6 +3167,7 @@ Aether's **Send files…** on its Log tab. It sends Aether's recording with both
 | Held attachment | A file too large for the radio, kept at your post office until you ask for it. |
 | Job | A task on the post office's server that the desk asks for, from a fixed list. |
 | Level | How something arrives: Silent, Normal, Important or Time-sensitive. |
+| List | An address at your post office whose mail goes to all its members. Only its senders may write to it; its owners change it. |
 | Known post office | Another post office whose word your post office takes that its users are licensed. |
 | Link budget | What reaches a radio: the power, less the losses on the way, plus the antennas' gains. The margin is what is left over what the modem needs. |
 | Listen for P2P | A switch. While it is in, reading **Listening for P2P**, other clients can call you directly, station to station; after each session RadioPost listens again, until you click it again. Meanwhile you write, change and delete messages as usual. A gateway on your station goes on answering its own callsign. |
@@ -3298,3 +3370,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.76.0 | 2026-11-30 | Section 9.1, *Reports map*: **Fit** shows at least 10 degrees of longitude across (about 925 km at Atlanta's latitude), where coasts and the named Maidenhead squares show. It had zoomed in to about 5 km, where the map was one flat grey with often no grid line. **+** and the mouse wheel still zoom in to about 2 km. A square or subsquare cut by the map's edge is named at the edge, so the one in the middle is always named. Section 10: the map of the stations heard has **Fit**, **+** and **−**; it fits to 10 degrees at the least (it had stopped at 20) and zooms in to about 2 km (it had stopped at about 370 km). A station's details have **Show on the map** when its beacon gave a position: the map opens on that station, 2 degrees across, its dot picked. Figures 24, 30 and 31 retaken. |
 | 1.77.0 | 2026-11-30 | A report to one station is answered (RP-8 0.5.0, the author's decision). Section 10.5, *Send a report*: the station named in **To** says *heard* by itself as soon as the report arrives, as for an alert, unless **Answer by itself** is unticked there; RadioPost then says *N3CALL has heard your report*. A report to everyone in the circle is still not answered. Section 9.1: a report you sent by broadcast reads *To* and the station, and one sent to one station says *heard* and the time, *not heard yet*, *waiting for the modem* or *not sent*, in the list and under the map. Sections 10.2 and 36: **Answer by itself** answers such a report too. Figure 24 retaken. |
 | 1.77.1 | 2026-11-30 | Figure 25, *Station to station*: station B's box says **Listen for P2P** answers every call until switched off. It still said the switch answered one call and then stopped, as it did before 2026-11-18; section 10's steps were already right. |
+| 1.78.0 | 2026-11-30 | Lists (RP-5 1.9.0 §6.9; wishlist W60): §13 *Lists*, an address at the post office whose mail goes to its members, written to by its senders and kept by its owners; **Refresh**, writing to one from **To**, an owner's changes, its gateways, **Who has it** under Addresses and above a message sent to it, **Reply all** leaving a list out, and **Notify** for mail to a list (new Figure 42). §25, §27 *The post office's lists*: the desk's **Lists** tab, **Make list** and **Remove** (new Figure 54; later figures renumbered). §39: *List*. |

@@ -350,9 +350,9 @@ sees who has picked it up.
 | Effort | Large: the post office's lists, delivery and who has it; `list` items and the gateway's expansion; the client's **Lists**, **To**, the reader, **Sent** and the desk's tab. |
 | Priority | **High.** It is what an emergency group's plan asks the coordinator to do, and Winlink has no way to do it. |
 | Recommendation | **Accept**, as [lists, for instructions to a group](08-lists.md) designs it, in four steps: lists at the post office, list gateways, lists at a cut-off gateway, who has it. |
-| Status | Implemented (2026-11-30): RP-5 1.9.0 and RP-7 0.13.0 with `vectors/lists.json`; the post office, the gateway's expansion, the client's **Lists** and **Who has it**, the desk's **Lists** tab (manual 1.73.0). Not built: email to a list (the design's §9). |
+| Status | Implemented (2026-11-30): RP-5 1.9.0 and RP-7 0.13.0 with `vectors/lists.json`; the post office, the gateway's expansion, the client's **Lists** and **Who has it**, the desk's **Lists** tab (manual 1.78.0). Not built: email to a list (the design's §9). |
 | Author decision | 2026-11-30 (D54): "write it up and implement it", the four steps as proposed. |
-| Notes | A list's mail costs the same air time a member as mail to each address; what it saves is the addresses on the air (about 25 bytes against 815 for 40) and the coordinator's work. A list message sent once a month keeps every member a local user at every list gateway (RP-7 §4.4). |
+| Notes | A list's mail costs the same air time a member as mail to each address; what it saves is the addresses on the air (about 20 bytes against 815 for 40) and the coordinator's work. A list message sent once a month keeps every member a local user at every list gateway (RP-7 §4.4). |
 
 ---
 

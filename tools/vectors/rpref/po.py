@@ -1557,6 +1557,7 @@ class PostOffice:
         self.tokens = {k: v for k, v in self.tokens.items() if v["body"][2] not in serials}
         self.copies.pop(found, None)
         self.acked.pop(found, None)
+        self.list_placed.pop(found, None)  # what it was told of the lists goes with its copies
         self.last_poll.pop(found, None)
         self.seen.pop(found, None)
         self.status.pop(found, None)  # RP-5 §6.4: its report goes with it
