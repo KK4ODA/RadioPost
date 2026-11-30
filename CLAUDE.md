@@ -569,8 +569,12 @@ HF (`KK4ODA/aether-hf`), but RadioPost is modem-independent.
   (the forms design's step 5) sent and heard, the last 200. `Alerts::report` (the panel's
   **Alerts and reports**, its folded **Send a report**) sends a form once or
   every 10, 15, 30 or 60 minutes, for four hours at most; the panel's `keep_reporting` thread
-  drives `repeat_due`/`repeat_now` with the station's position. Nobody answers a report; the
-  Reports map shows them through `reports::of_circle`; every connection that holds the modem hands it
+  drives `repeat_due`/`repeat_now` with the station's position. A report to one station draws
+  that station's `heard` (RP-8 0.5.0, the author's decision of 2026-11-30: `Heard::answer_at_once`,
+  gated by the circle's **Answer by itself**), and the sender keeps it as the report's `heard_by`
+  and `heard_at`; a report to the whole circle draws none. A frame's tag is its key 7, read from
+  the CBOR (`tag_of_frame`): a report's form sorts after it. The
+  Reports map shows them through `reports::of_circle`, with the `heard`; every connection that holds the modem hands it
   broadcasts (`presence::Carrier::heard`): the connection between calls (`presence`, which now also
   holds a shared non-Aether adapter while circles are kept, and lets go of one that is not
   shared), and a station listening (`session::wait_for_call`, which also sends what waits). To

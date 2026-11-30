@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | **Status** | Draft |
-| **Version** | 0.3.64 |
-| **Updated** | 2026-11-29 |
+| **Version** | 0.3.65 |
+| **Updated** | 2026-11-30 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | **Follows** | [The detailed design](00-detailed-design.md), §9 and §10 |
@@ -1015,7 +1015,7 @@ Send where a station is, for a map or a net.
 | Priority | **Low.** |
 | Recommendation | Defer; application layer first when wanted. |
 | Status | Implemented: [forms for most jobs](06-forms.md), steps 2 and 5. |
-| Author decision | 2026-11-24, with [forms for most jobs](06-forms.md) §9: a report by broadcast is a circle's, tagged with its key; it carries any form with a position; it goes once, or again every few minutes while the operator is at the station; nobody answers it. |
+| Author decision | 2026-11-24, with [forms for most jobs](06-forms.md) §9: a report by broadcast is a circle's, tagged with its key; it carries any form with a position; it goes once, or again every few minutes while the operator is at the station; nobody answers it. 2026-11-30: a report to one station is answered with `heard` by that station, as an alert is, and its sender shows whether it came; a report to the whole circle is still not answered (RP-8 0.5.0). |
 | Notes | Repeats are under the operator's control: the client repeats a report only while its window is open, for four hours at most, and a gateway program sends none (RP-8 §8). |
 
 ### W34. Bulletins
@@ -1362,3 +1362,4 @@ not lost. A wish is reconsidered on new evidence, not on being asked again by th
 | 0.3.62 | 2026-11-28 | W59: Phase 4 built, repeating beacons. |
 | 0.3.63 | 2026-11-28 | W59 built: Phase 5, positions, details, favourites, the map, gateways heard. |
 | 0.3.64 | 2026-11-29 | Statuses brought up to what is built: W33 (position reports, by mail and by broadcast) and W59 implemented in the summary as in their entries; W55 implemented, station profiles built; W56 and W57 implemented with [choosing a gateway](04-gateway-selection.md)'s Phases 2 and 4, W57's check on recorded calls owed; W17 partly implemented, its predictions shown and the order left to W58. |
+| 0.3.65 | 2026-11-30 | W33: the author's decision that a report to one station is answered with `heard` (RP-8 0.5.0). |

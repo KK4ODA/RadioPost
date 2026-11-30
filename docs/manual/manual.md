@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.76.0 |
+| **Version** | 1.77.0 |
 | **Updated** | 2026-11-30 |
 | **Describes** | RadioPost 0.1.0-beta.43 |
 | **Licence** | CC BY 4.0 |
@@ -1007,15 +1007,19 @@ Forms that carry a position show on the **Reports map**: a damage, storm or situ
 check-in or check-out, a position report, an ICS-206's helipads. Click **Reports map** in the list
 on the left. The map shows where each one is, and the list under it each report, the newest first.
 The reports your circles sent by broadcast are there too, and yours: the list says *Position
-Report, in Riverside net*, with the sender's callsign ([10.5](#105-send-a-report)).
+Report, in Riverside net*, with the sender's callsign, or *To* and the station you sent yours to. A
+report you sent to one station says whether that station's RadioPost said *heard*: *heard* and the
+time, or *not heard yet*. Before it is on the air it says *waiting for the modem*, or *not sent* if
+it could not go ([10.5](#105-send-a-report)).
 
 - **Form** shows one form's reports, or all of them.
 - **Written** shows those written in the last day, three days or week, or at any time.
 - **Colour by** colours the marks by one of the form's choices, such as a Damage Report's
   **Damage**: the first choice green, the last red, *Unknown* and *Other* grey. The key above the
   map names the colours.
-- Click a mark or a line to pick it in both. Under the map RadioPost says what and where it is.
-  **Open the message** opens it; a report heard by broadcast has no message to open
+- Click a mark or a line to pick it in both. Under the map RadioPost says what and where it is,
+  and, for a report you sent to one station, when that station said *heard*.
+  **Open the message** opens it; a report sent or heard by broadcast has no message to open
   ([10.5](#105-send-a-report)). **OpenStreetMap** shows the place on openstreetmap.org, with its
   streets, in your web browser; openstreetmap.org then knows the place.
 - **Fit** shows every report shown, and never less than 10 degrees of longitude across (about
@@ -1032,7 +1036,7 @@ Report, in Riverside net*, with the sender's callsign ([10.5](#105-send-a-report
   program such as QGIS, ArcGIS or CalTopo. Both go in your **Downloads** folder, never over a file
   already there.
 
-![The Reports map: damage reports in Atlanta, zoomed in to the Maidenhead subsquares around EM73ts, coloured from None in green to Destroyed in red, one picked, and the list under it](screens/client-reports.png)
+![The Reports map: damage reports in Atlanta, zoomed in to the Maidenhead subsquares around EM73ts, coloured from None in green to Destroyed in red, one picked, and the list under it, where one sent by broadcast to N3CALL says heard](screens/client-reports.png)
 
 *Figure 24. Damage reports, coloured by damage, zoomed in from Fit.*
 
@@ -1378,9 +1382,10 @@ it. Click it, then click **Click again to delete** within four seconds. Its aler
 heard or sent here, and its alerts and reports still waiting for the modem do not go out. The
 other stations keep the circle. To join it again, add it with its keyword.
 
-**Answer by itself**, ticked, sends *heard* as soon as an alert for you arrives, even when nobody
-is at the radio. That is an automatic transmission: untick it where your rules allow those only in
-some segments ([section 36](#36-the-rules)).
+**Answer by itself**, ticked, sends *heard* as soon as an alert for you arrives, or a report sent
+to you alone ([10.5](#105-send-a-report)), even when nobody is at the radio. That is an automatic
+transmission: untick it where your rules allow those only in some segments
+([section 36](#36-the-rules)).
 
 **Keep your radio on the watch dial.** Alerts to the whole circle go there. If your radio is on
 another dial, a red line at the top of **Alerts and reports** says so. If your station also runs
@@ -1446,18 +1451,18 @@ the rest are shown quietly.
 ### 10.5 Send a report
 
 A circle can also share reports by broadcast: a Position Report, a Storm Report or any form with a
-position, for the circle's map, with no call. Only stations that know the circle's keyword show it,
-and nobody answers it. Anyone listening can read it.
+position, for the circle's map, with no call. Only stations that know the circle's keyword show it.
+Anyone listening can read it.
 
 1. In **Alerts and reports**, open **Send a report**.
 2. Choose the **Circle**. Leave **To** empty for everyone in it, or type one station's callsign,
-   such as net control's.
+   such as net control's. A station you name answers *heard* when the report arrives.
 3. **Dial** is where it goes, as for an alert: the circle's watch dial, or where the radio is.
 4. Choose the **Form**. Only forms with a position are offered. Fill it in as in a message
-   ([7](#7-writing-a-message)). The position is filled with where your station is each time you
-   open **Send a report**, and when you come back to **Alerts** with it open. A position you typed
-   stays; an empty box is filled again. If the GPS has no fix yet, the box stays empty: fold the
-   card and open it again once the GPS has one.
+   ([7](#7-writing-a-message)). The position is filled with where your station is each time you open
+   **Send a report**, and when you come back to **Alerts and reports** with it open. A position you
+   typed stays; an empty box is filled again. If the GPS has no fix yet, the box stays empty: fold
+   the card and open it again once the GPS has one.
 5. **Send** says how often: **Once**, or **Every 10 min**, **15**, **30** or **60**.
 6. Click **Send report**.
 
@@ -1470,10 +1475,22 @@ time, a position that was your station's own (not one you typed) is brought up t
 sees you move. The line under the button says when it goes next. **Stop** stops it, and so does
 sending another report.
 
+**A report to one station is answered.** That station's RadioPost says *heard* as soon as the report
+arrives, as it does for an alert, unless **Answer by itself** is unticked there
+([10.2](#102-set-up-a-circle)). The answer takes about 11 seconds on the air. When it comes,
+RadioPost says so, such as *N3CALL has heard your report*, and the **Reports map** shows *heard* and
+the time beside the report ([9.1](#91-reports-map)). Until then the report says *not heard yet*.
+RadioPost does not send a report again because no *heard* came: send it again yourself, or send it
+as mail.
+
+**A report to everyone in the circle is not answered.** Every station's *heard* would go on the
+air for each report, every 10 minutes when it repeats. To be sure such a report arrived, send it
+to one station, or as mail.
+
 Keep reports short: every 33 bytes is about five seconds more on the air with Aether. A Position
 Report with its position and status is about 16 seconds. RadioPost refuses one over 512 bytes,
 about 86 seconds. Reports you send and hear show on the **Reports map**
-([9.1](#91-reports-map)). To be sure a report arrived, send it as mail.
+([9.1](#91-reports-map)).
 
 ## 11. Working several callsigns
 
@@ -2942,8 +2959,9 @@ These notes follow the US rules (Part 97). Check your own country's.
 - **No encryption.** RadioPost signs messages to prove who sent them. It never encrypts them.
   Anyone can read every message. An alert's check proves it came from your circle; its text stays
   plain, and the keyword never goes on the air.
-- **Alerts answered by themselves.** **Answer by itself** sends *heard* with nobody at the radio:
-  automatic control. Untick it where the rules allow that only in some segments.
+- **Alerts and reports answered by themselves.** **Answer by itself** sends *heard* to an alert,
+  or to a report sent to you alone, with nobody at the radio: automatic control. Untick it where
+  the rules allow that only in some segments.
 - **Third-party traffic.** Email between you and someone who is not a licensed amateur is
   third-party traffic. In the United States it may go between US stations. The post office marks
   such mail, and a gateway hands it over only where its country allows.
@@ -3278,3 +3296,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.74.2 | 2026-11-30 | Section 10.5, *Send a report*: the position is filled with where your station is each time you open the card, and when you come back to **Alerts** with it open; a position you typed stays, and an empty box is filled again. It had been asked once, when **Alerts** was first shown, so a GPS with no fix then left the box empty until another form was chosen. |
 | 1.75.0 | 2026-11-30 | Three names in the client change. The folder **Alerts** is **Alerts and reports**, since it also sends reports to a circle (§6, §10.2, §10.5, Figure 32). **Reports** is the **Reports map** (§6; §9.1, now *Reports map*; §10.5). **Send reports**, under the Station box, is **Send session reports**, since the window now has two kinds of report (§10, Figure 25, the short guide). §6: the left column is never narrower than 220 pixels, so each folder's name and count stay on one line. Figures 5, 6, 7, 9, 10, 11, 12, 13, 14, 21, 22, 23, 24, 32 and 33 retaken with the new names. |
 | 1.76.0 | 2026-11-30 | Section 9.1, *Reports map*: **Fit** shows at least 10 degrees of longitude across (about 925 km at Atlanta's latitude), where coasts and the named Maidenhead squares show. It had zoomed in to about 5 km, where the map was one flat grey with often no grid line. **+** and the mouse wheel still zoom in to about 2 km. A square or subsquare cut by the map's edge is named at the edge, so the one in the middle is always named. Section 10: the map of the stations heard has **Fit**, **+** and **−**; it fits to 10 degrees at the least (it had stopped at 20) and zooms in to about 2 km (it had stopped at about 370 km). A station's details have **Show on the map** when its beacon gave a position: the map opens on that station, 2 degrees across, its dot picked. Figures 24, 30 and 31 retaken. |
+| 1.77.0 | 2026-11-30 | A report to one station is answered (RP-8 0.5.0, the author's decision). Section 10.5, *Send a report*: the station named in **To** says *heard* by itself as soon as the report arrives, as for an alert, unless **Answer by itself** is unticked there; RadioPost then says *N3CALL has heard your report*. A report to everyone in the circle is still not answered. Section 9.1: a report you sent by broadcast reads *To* and the station, and one sent to one station says *heard* and the time, *not heard yet*, *waiting for the modem* or *not sent*, in the list and under the map. Sections 10.2 and 36: **Answer by itself** answers such a report too. Figure 24 retaken. |

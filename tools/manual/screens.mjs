@@ -638,6 +638,13 @@ const REPORTS = [
    places: [placeOf(33.8037, -84.3721, "Position")], choices: {"5": 0}},
 ]);
 
+// a Damage Report Ana broadcast to her net's control alone, whose station said heard (RP-8 §5):
+// the second line of the list
+REPORTS.splice(1, 0, {id: "c4d2e19a7b30f566", folder: "circle", out: true, state: "sent",
+  from: "N0CALL", to: ["N3CALL"], date: T - 900, subject: "Riverside net",
+  template: fpOf("damage-report"), form: "Damage Report", places: [placeOf(33.7702, -84.3950)],
+  choices: {"5": 1, "4": 0}, heard_by: "N3CALL", heard_at: T - 880});
+
 // a Position Report sent to a circle every 15 minutes (/api/alerts' `repeat`)
 const REPEATING = {circle: "Riverside net", to: null, template: fpOf("position-report"), every_s: 900,
                    next_at: T + 600, until: T + 4 * 3600 - 300};

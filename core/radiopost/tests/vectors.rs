@@ -799,14 +799,15 @@ fn alert_circles_of(file: &Json) -> HashMap<String, radiopost::alert::Circle> {
         .collect()
 }
 
-/// RP-8 §3, §5: each frame decodes, and made again from what it says gives the same bytes.
+/// RP-8 §3, §5: each frame decodes, and made again from what it says gives the same bytes; an
+/// answer is made from the alert or the report it answers.
 #[test]
 fn alert_frames() {
     use radiopost::alert::{self, Draft, Heard, Kind};
     use std::collections::HashSet;
     let file = vectors("alerts.json");
     let circles = alert_circles_of(&file);
-    let mut alerts: Vec<alert::Frame> = Vec::new();
+    let mut answerable: Vec<alert::Frame> = Vec::new();
     for f in file["frames"].as_array().expect("frames") {
         let raw = bytes(f, "hex");
         let circle = &circles[text(f, "circle")];
@@ -836,7 +837,10 @@ fn alert_frames() {
         assert_eq!(hex(&frame.tag), text(f, "tag_hex"));
         let again = match frame.re {
             Some(re) => {
-                let answered = alerts.iter().find(|a| a.tag == re).expect("its alert");
+                let answered = answerable
+                    .iter()
+                    .find(|a| a.tag == re)
+                    .expect("its alert or report");
                 alert::answer(
                     circle,
                     answered,
@@ -872,13 +876,13 @@ fn alert_frames() {
             "{}",
             text(f, "name")
         );
-        if frame.kind == Kind::Alert {
-            alerts.push(frame);
+        if matches!(frame.kind, Kind::Alert | Kind::Report) {
+            answerable.push(frame);
         }
     }
 }
 
-/// RP-8 §4: what each station makes of each broadcast.
+/// RP-8 §4, §5: what each station makes of each broadcast, and what it sends at once by itself.
 #[test]
 fn alert_hearing() {
     use radiopost::alert::{self, Circle};
@@ -908,5 +912,10 @@ fn alert_hearing() {
         let now = h["now"].as_u64().expect("now");
         let got = alert::hear(&bytes(h, "hex"), &mine, &known, now, &heard);
         assert_eq!(got.verdict(), text(h, "expect"), "{what}");
+        assert_eq!(
+            got.answer_at_once().map(alert::Kind::name),
+            h["answer"].as_str(),
+            "{what}: answered at once"
+        );
     }
 }

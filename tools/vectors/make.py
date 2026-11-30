@@ -9643,7 +9643,8 @@ ALERT_CIRCLES = {
 def alert_frames() -> dict[str, tuple[str, bytes]]:
     """RP-8 §3 and §5: Facundo (KK4ODA) alerts Ana (N0CALL); her station hears it, she sees it and
     replies; Facundo alerts the whole family circle; and he reports his position to Shelter 3's
-    circle and a storm to its net control (N3CALL). Each frame with its circle's name."""
+    circle and a storm to its net control (N3CALL), whose station says it has heard it. Each frame
+    with its circle's name."""
     family = alert.circle_key(ALERT_CIRCLES["family"])
     cid = alert.circle_id(family)
     to_ana = alert.frame_map(
@@ -9676,7 +9677,8 @@ def alert_frames() -> dict[str, tuple[str, bytes]]:
 
 
 def report_frames() -> dict[str, tuple[str, bytes]]:
-    """RP-8 §3: Facundo's reports to Shelter 3's circle, each a form's values (RP-2 §8.2)."""
+    """RP-8 §3 and §5: Facundo's reports to Shelter 3's circle, each a form's values (RP-2 §8.2),
+    and net control's `heard` to the one sent to it alone; the one to the circle draws none."""
     shelter = alert.circle_key(ALERT_CIRCLES["shelter"])
     position = forms.fingerprint(form_template("position-report"))
     storm = forms.fingerprint(form_template("storm-report"))
@@ -9687,14 +9689,17 @@ def report_frames() -> dict[str, tuple[str, bytes]]:
         1: storm,
         2: {1: [337812300, -843876500], 2: T_ALERT // 60 - 5, 3: 1 << 3, 5: 125, 14: "KK4ODA"},
     }
+    to_net_control = alert.report(shelter, "KK4ODA", T_ALERT + 60, hail, to="N3CALL")
     return {
         "Facundo reports his position to Shelter 3's circle": (
             "shelter",
             alert.report(shelter, "KK4ODA", T_ALERT, where),
         ),
-        "Facundo reports hail to its net control": (
+        "Facundo reports hail to its net control": ("shelter", to_net_control),
+        # heard by net control at T_ALERT + 70, and answered at once, by itself (RP-8 §5)
+        "Net control's station has heard the hail report": (
             "shelter",
-            alert.report(shelter, "KK4ODA", T_ALERT + 60, hail, to="N3CALL"),
+            alert.answer(shelter, cbor.decode(to_net_control), alert.HEARD, "N3CALL", T_ALERT + 72),
         ),
     }
 
@@ -9757,6 +9762,20 @@ def make_alerts() -> dict[str, Any]:
                 "tag_hex": m[alert.K_TAG].hex(),
             }
         )
+    # RP-8 §5, as written: each answer is to the frame it answers, `re` its tag and `to` its `from`
+    answers = {
+        "Ana's station has heard it": "Facundo alerts Ana",
+        "Ana has seen it": "Facundo alerts Ana",
+        "Ana replies": "Facundo alerts Ana",
+        "Net control's station has heard the hail report": (
+            "Facundo reports hail to its net control"
+        ),
+    }
+    assert set(answers) == {n for n, (_, raw) in made.items() if alert.K_RE in cbor.decode(raw)}
+    for name, of in answers.items():
+        m, answered = cbor.decode(made[name][1]), cbor.decode(made[of][1])
+        assert m[alert.K_RE] == answered[alert.K_TAG], f"{name}: re"
+        assert m[alert.K_TO] == answered[alert.K_FROM], f"{name}: to"
     to_ana = made["Facundo alerts Ana"][1]
     tag1 = cbor.decode(to_ana)[alert.K_TAG]
     family, shelter = keys["family"], keys["shelter"]
@@ -9778,6 +9797,8 @@ def make_alerts() -> dict[str, Any]:
     where = made["Facundo reports his position to Shelter 3's circle"][1]
     hail = made["Facundo reports hail to its net control"][1]
     where_tag = cbor.decode(where)[alert.K_TAG]
+    hail_tag = cbor.decode(hail)[alert.K_TAG]
+    hail_heard = made["Net control's station has heard the hail report"][1]
 
     def report_with(changes: dict[int, Any], drop: tuple[int, ...] = ()) -> bytes:
         """Facundo's position report with its keys changed, tagged again with the shelter's key."""
@@ -9948,6 +9969,32 @@ def make_alerts() -> dict[str, Any]:
         ("net control hears the hail report", n3, ["shelter"], T_ALERT + 70, [], hail),
         ("at another SSID of net control's", ["N3CALL-5"], ["shelter"], T_ALERT + 70, [], hail),
         ("the hail report heard by another member", ana, ["shelter"], T_ALERT + 70, [], hail),
+        ("net control hears the position report", n3, ["shelter"], T_ALERT + 20, [], where),
+        (
+            "net control hears the hail report again",
+            n3,
+            ["shelter"],
+            T_ALERT + 130,
+            [hail_tag],
+            hail,
+        ),
+        (
+            "Facundo hears that net control heard the hail report",
+            ["KK4ODA"],
+            ["shelter"],
+            T_ALERT + 84,
+            [],
+            hail_heard,
+        ),
+        ("net control's heard by another member", ana, ["shelter"], T_ALERT + 84, [], hail_heard),
+        (
+            "Facundo hears net control's heard again",
+            ["KK4ODA"],
+            ["shelter"],
+            T_ALERT + 150,
+            [cbor.decode(hail_heard)[alert.K_TAG]],
+            hail_heard,
+        ),
         ("a report with no form", ana, ["shelter"], T_ALERT + 20, [], report_with({}, (8,))),
         ("a report with text", ana, ["shelter"], T_ALERT + 20, [], report_with({5: "OK"})),
         (
@@ -10003,7 +10050,8 @@ def make_alerts() -> dict[str, Any]:
     ]
     hearing = []
     for what, mine, known, now, heard, data in cases_in:
-        verdict, _ = alert.hear(data, mine, {ids[c]: keys[c] for c in known}, now, set(heard))
+        verdict, m = alert.hear(data, mine, {ids[c]: keys[c] for c in known}, now, set(heard))
+        at_once = alert.answer_at_once(verdict, m)
         hearing.append(
             {
                 "what": what,
@@ -10013,6 +10061,7 @@ def make_alerts() -> dict[str, Any]:
                 "heard": [t.hex() for t in heard],
                 "hex": data.hex(),
                 "expect": verdict,
+                "answer": None if at_once is None else alert.TYPES[at_once],
             }
         )
     confirm(  # RP-8 §4, as written: the checks in its order, the first that fails decides
@@ -10054,6 +10103,11 @@ def make_alerts() -> dict[str, Any]:
             "net control hears the hail report": "a report for this station",
             "at another SSID of net control's": "a report for this station",
             "the hail report heard by another member": "for another station",
+            "net control hears the position report": "a report for the circle",
+            "net control hears the hail report again": "heard again",
+            "Facundo hears that net control heard the hail report": "heard",
+            "net control's heard by another member": "for another station",
+            "Facundo hears net control's heard again": "heard again",
             "a report with no form": "malformed",
             "a report with text": "malformed",
             "a report that answers an alert": "malformed",
@@ -10065,6 +10119,27 @@ def make_alerts() -> dict[str, Any]:
             "a report of 512 bytes": "a report for the circle",
             "a report of 513 bytes": "malformed",
         },
+    )
+    # RP-8 §5, as written: what a station that answers by itself, with nothing of its own still to
+    # go, sends at once. `heard` to an alert for it or for the circle and to a report for it, also
+    # when heard again; nothing to an answer, to a frame it refused or that is not for it, or to a
+    # report for the whole circle, net control's own station among the circle.
+    answered_at_once = {
+        "Ana hears Facundo's alert",
+        "at another SSID of hers",
+        "at the edge of the window",
+        "heard a second time",
+        "the alert to the circle",
+        "text of 100 bytes",
+        "a key the specification does not know",
+        "net control hears the hail report",
+        "at another SSID of net control's",
+        "net control hears the hail report again",
+    }
+    confirm(
+        hearing,
+        {c["what"]: "heard" if c["what"] in answered_at_once else None for c in hearing},
+        verdict=lambda c: c["answer"],
     )
     out = header(
         "Alerts and reports: circles' keys, frames, answers, and what a station makes of them",
@@ -10078,7 +10153,8 @@ def make_alerts() -> dict[str, Any]:
         "Each frame is exactly `hex`, tagged with its circle's key; its answers are made from it "
         "(§5). Each hearing case is a station with the callsigns `station` and the circles named, "
         "at `now`, having heard the tags in `heard`, given the broadcast data `hex`: it decides "
-        "`expect` (§4)."
+        "`expect` (§4), and sends `answer` at once, by itself (§5): `heard`, or nothing (null). "
+        "Each station answers by itself, and none has an answer of its own still to go."
     )
     out["circles"] = circles
     out["keywords"] = keywords

@@ -5679,6 +5679,7 @@ async function checkMail(fromSession) {
 
 let alertsSeq = -1;
 let alertsKnown = null;  // each alert's state and answers when last read, to tell what is new
+let reportsHeard = null;  // the reports sent to one station whose heard had come when last read
 let alertsLog = [];
 let alertCircles = [];
 let alertDials = {radio: null, scanned: []};  // the radio's dial, and the dials this station's gateway scans
@@ -5701,6 +5702,18 @@ async function syncAlerts(summary, force = false) {
   alertsKnown = new Map(data.log.map((e) => [e.tag, {state: e.state, answers: e.answers.length}]));
   if (before) {
     for (const e of data.log) told(e, before.get(e.tag));
+  }
+  // a report sent to one station that its station has heard (RP-8 §5): said once
+  const heardBefore = reportsHeard;
+  const reports = data.reports || [];
+  reportsHeard = new Set(reports.filter((r) => r.out && r.heard_by).map((r) => r.tag));
+  if (heardBefore) {
+    const fresh = reports.filter((r) => r.out && r.heard_by && !heardBefore.has(r.tag));
+    for (const r of fresh) {
+      play("answered");
+      toast(`${r.heard_by} has heard your report`);
+    }
+    if (fresh.length && !$("reports-view").hidden) reloadReports();
   }
   $("n-alerts").textContent = data.log.filter((e) => !e.out && e.state === "new").length || "";
   showAlarm();
@@ -5813,6 +5826,41 @@ async function openReports() {
   renderReports(true);
 }
 
+// the reports read again where they are shown, the one picked kept: a heard has come
+async function reloadReports() {
+  try {
+    reportList = await api("reports");
+  } catch (e) {
+    return;
+  }
+  renderReports();
+  if (pickedReport) pickReportAt(pickedReport, "list");
+}
+
+// a report this station broadcast to one station (RP-8 §5): whether that station's heard came,
+// and when; nothing for mail, for a report heard, or for one to the whole circle, which nobody
+// answers
+function reportHeard(r) {
+  if (r.folder !== "circle" || !r.out || !r.to.length) return null;
+  const station = r.to.join(", ");
+  if (r.state === "waiting") {
+    return {tag: "busy", text: "waiting for the modem", line: "It waits for the modem.",
+            title: "Not on the air yet: it goes between calls"};
+  }
+  if (r.state === "failed") {
+    return {tag: "bad", text: "not sent", line: "It was not sent.",
+            title: "It did not go out: the station was busy, or the modem carries no broadcasts"};
+  }
+  if (r.heard_by) {
+    const utc = new Date(r.heard_at * 1000).toISOString().slice(11, 16);
+    return {tag: "ok", text: `heard ${when(r.heard_at)}`,
+            line: `${r.heard_by}'s station said heard at ${utc} UTC: the report arrived.`,
+            title: `${r.heard_by}'s station said heard at ${new Date(r.heard_at * 1000).toLocaleString()}: the report arrived`};
+  }
+  return {tag: "busy", text: "not heard yet", line: `${station}'s station has not said heard yet.`,
+          title: `No heard from ${station}'s station yet. A report is not sent again for want of one: send it again, or as mail, to be sure it arrives`};
+}
+
 // the forms the reports are of, by name, "All forms" first; the one chosen kept
 function fillReportForms() {
   const select = $("report-form");
@@ -5857,6 +5905,13 @@ function shownReports() {
   return reportList.filter((r) => (!fp || r.template === fp) && r.date >= since);
 }
 
+// who a report is from, or to whom this station sent it: by mail, or broadcast to a circle
+function reportWho(r, to, from) {
+  const sent = r.folder === "sent" || (r.folder === "circle" && r.out);
+  if (!sent) return from ? `${from} ${r.from}` : r.from;
+  return `${to} ${r.to.length ? r.to.join(", ") : "everyone"}`;
+}
+
 function renderReports(fit = false) {
   const shown = shownReports();
   const t = templates.find((x) => x.template === $("report-form").value);
@@ -5870,10 +5925,12 @@ function renderReports(fit = false) {
     el("span", {}, el("span", {class: "swatch", style: `background: ${colours[i]}`}), c)) : []));
   reportsMap.showReports(shown.flatMap((r) => r.places.map((p, n) => ({
     id: `${r.id}:${n}`, lat: p.lat, lon: p.lon, colour: colourOf(r),
-    title: `${r.form}, ${r.folder === "sent" ? `to ${r.to.join(", ")}` : `from ${r.from}`}: ${p.label} ${p.text}`,
+    title: `${r.form}, ${reportWho(r, "to", "from")}: ${p.label} ${p.text}`,
   }))));
   $("report-rows").replaceChildren(...shown.map((r) => {
-    const who = r.folder === "sent" ? `To ${r.to.join(", ")}` : r.from;
+    const who = el("td", {text: reportWho(r, "To", "")});
+    const heard = reportHeard(r);
+    if (heard) who.append(" ", el("span", {class: `tag ${heard.tag}`, text: heard.text, title: heard.title}));
     const what = r.folder === "circle" ? `${r.form}, in ${r.subject}`
       : r.subject ? `${r.form}: ${r.subject}` : r.form;
     const where = r.places.length > 1
@@ -5881,7 +5938,7 @@ function renderReports(fit = false) {
     const tr = el("tr", {"data-report": r.id},
       el("td", {}, el("span", {class: "swatch", style: `background: ${colourOf(r)}`})),
       el("td", {class: "date", text: when(r.date)}),
-      el("td", {text: who}),
+      who,
       el("td", {text: what, title: r.folder === "circle" ? "By broadcast to a circle" : ""}),
       el("td", {class: "where", text: where}));
     tr.title = new Date(r.date * 1000).toUTCString();
@@ -5908,8 +5965,10 @@ function pickReportAt(key, from) {
   $("report-picked").hidden = !r;
   if (!r) return;
   const p = r.places[Number(n)];
-  $("report-picked-text").textContent = `${r.form}, ${r.folder === "sent" ? `to ${r.to.join(", ")}` : `from ${r.from}`}, `
-    + `${new Date(r.date * 1000).toISOString().slice(0, 16).replace("T", " ")} UTC. ${p.label}: ${p.text}`;
+  const heard = reportHeard(r);
+  $("report-picked-text").textContent = `${r.form}, ${reportWho(r, "to", "from")}, `
+    + `${new Date(r.date * 1000).toISOString().slice(0, 16).replace("T", " ")} UTC. ${p.label}: ${p.text}`
+    + (heard ? `. ${heard.line}` : "");
   $("report-open").hidden = r.folder === "circle";
   $("report-open").onclick = () => openMessage(r.id, {folder: r.folder});
   const osm = $("report-osm");
@@ -6109,7 +6168,7 @@ function renderAlerts() {
       api("circles", {set: {name: c.name, watch_hz: hz}})
         .then(() => syncAlerts(null, true)).catch((e) => toast(e.message, true));
     });
-    const answer = el("input", {type: "checkbox", title: "Say heard by itself when an alert for this station arrives"});
+    const answer = el("input", {type: "checkbox", title: "Say heard by itself when an alert, or a report for this station alone, arrives"});
     answer.checked = c.answer;
     answer.addEventListener("change", () => api("circles", {set: {name: c.name, answer: answer.checked}})
       .then(() => syncAlerts(null, true)).catch((e) => toast(e.message, true)));

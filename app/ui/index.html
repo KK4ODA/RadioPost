@@ -347,7 +347,7 @@
           </div>
         </div>
         <table class="list" aria-label="Reports">
-          <thead><tr><th title="The colour of its mark"></th><th title="When it was written">Written</th><th title="Who sent it, or to whom you sent it">From, to</th><th title="The form, and the message's subject">Form</th><th title="Its position, and how far off it may be">Where</th></tr></thead>
+          <thead><tr><th title="The colour of its mark"></th><th title="When it was written">Written</th><th title="Who sent it, or to whom you sent it. A report you broadcast to one station says whether its station said heard, and when">From, to</th><th title="The form, and the message's subject">Form</th><th title="Its position, and how far off it may be">Where</th></tr></thead>
           <tbody id="report-rows"></tbody>
         </table>
         <p class="empty" id="reports-empty" hidden></p>
@@ -380,13 +380,13 @@
           </div>
         </form>
         <details class="card" id="crep-card">
-          <summary title="RP-8: a form sent by broadcast to a circle, for its map. Only the circle's stations show it, and nobody answers it">Send a report</summary>
+          <summary title="RP-8: a form sent by broadcast to a circle, for its map. Only the circle's stations show it. A report to one station is answered heard by that station; one to everyone is not answered">Send a report</summary>
           <form id="crep-form">
           <div class="grid2">
             <label title="The circle it goes to: only stations that typed its keyword map it">Circle
               <select id="crep-circle"></select>
             </label>
-            <label title="One station, such as net control, by callsign; left empty, every station in the circle">To
+            <label title="One station, such as net control, by callsign: its station says heard by itself, and the Reports map shows when. Left empty, every station in the circle, and nobody answers">To
               <input id="crep-to" placeholder="Everyone in the circle" spellcheck="false" autocomplete="off">
             </label>
             <label title="Where the report goes on the air, as for an alert: the circle's watch dial, or wherever the radio is">Dial
@@ -447,7 +447,7 @@
           <div class="row"><button type="submit" id="circle-add" title="Keep the circle on this computer, its keyword with it, hidden until you ask to see it">Add the circle</button></div>
         </form>
         <table class="list" aria-label="Circles">
-          <thead><tr><th title="Its name here">Circle</th><th title="Read it to the others: the same check means the same keyword">Check</th><th title="Hidden until you click Show, to tell it to someone joining in person">Keyword</th><th title="The dial its stations keep their radios on; alerts to the whole circle go there">Watch dial, MHz</th><th title="How its alerts arrive here">When an alert arrives</th><th title="This station says heard by itself when an alert for it arrives: an automatic transmission">Answer by itself</th><th class="acts"></th></tr></thead>
+          <thead><tr><th title="Its name here">Circle</th><th title="Read it to the others: the same check means the same keyword">Check</th><th title="Hidden until you click Show, to tell it to someone joining in person">Keyword</th><th title="The dial its stations keep their radios on; alerts to the whole circle go there">Watch dial, MHz</th><th title="How its alerts arrive here">When an alert arrives</th><th title="This station says heard by itself when an alert, or a report for it alone, arrives: an automatic transmission">Answer by itself</th><th class="acts"></th></tr></thead>
           <tbody id="circle-rows"></tbody>
         </table>
         <p class="empty" id="circles-empty" hidden></p>

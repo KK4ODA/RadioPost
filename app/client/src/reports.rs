@@ -38,6 +38,16 @@ pub struct Report {
     pub choices: Vec<(u64, u64)>,
     /// Each field shown, but a heading: its label and its value as text (RP-2 §8.4).
     pub fields: Vec<(String, String)>,
+    /// This station sent it: a message in Sent, or a report it broadcast.
+    pub out: bool,
+    /// A report by broadcast: `waiting`, `sent` or `failed` when sent, `heard` when heard. `None`
+    /// for mail.
+    pub state: Option<&'static str>,
+    /// A report this station broadcast to one station: the callsign whose `heard` came, and when
+    /// (RP-8 §5).
+    pub heard_by: Option<String>,
+    /// When that `heard` came, by this station's clock.
+    pub heard_at: Option<u64>,
 }
 
 /// The reports among the Inbox and Sent, newest first: the forms whose template this computer
@@ -106,13 +116,18 @@ pub fn report(m: &Message, folder: &'static str, templates: &[Template]) -> Opti
         places,
         choices,
         fields,
+        out: folder == "sent",
+        state: None,
+        heard_by: None,
+        heard_at: None,
     })
 }
 
 /// A report sent to a circle or heard from one (RP-8 §3, §7), as a report: its tag is its ID, its
 /// folder `circle`, its subject the circle's name, its date its own time; the sender's and the
-/// station's callsigns stand for addresses. A form whose template this computer does not hold, or
-/// whose values do not fill it, or that has no position, is no report, as for mail.
+/// station's callsigns stand for addresses. One this station sent to one station carries whether
+/// that station's `heard` came, and when (§5). A form whose template this computer does not hold,
+/// or whose values do not fill it, or that has no position, is no report, as for mail.
 #[must_use]
 pub fn of_circle(r: &crate::alerts::CircleReport, templates: &[Template]) -> Option<Report> {
     let map = Cbor::int_map(vec![
@@ -127,6 +142,10 @@ pub fn of_circle(r: &crate::alerts::CircleReport, templates: &[Template]) -> Opt
     let m = Message::from_map(&map).ok()?;
     let mut report = report(&m, "circle", templates)?;
     report.id = radiopost::cbor::hex(&r.tag);
+    report.out = r.out;
+    report.state = Some(r.state);
+    report.heard_by.clone_from(&r.heard_by);
+    report.heard_at = r.heard_at;
     Some(report)
 }
 
@@ -188,7 +207,8 @@ fn degrees(e7: i128) -> f64 {
 
 impl Report {
     /// The report for the Reports view: its message, form, places (with their text and map
-    /// links) and the choices made, by field number.
+    /// links) and the choices made, by field number; whether this station sent it, a broadcast
+    /// report's state, and the `heard` to one it sent to one station.
     #[must_use]
     pub fn json(&self) -> Value {
         let places: Vec<Value> = self
@@ -209,7 +229,8 @@ impl Report {
         json!({"id": self.id, "folder": self.folder, "from": self.from, "to": self.to,
                "date": self.date, "subject": self.subject,
                "template": radiopost::cbor::hex(&self.template), "form": self.form,
-               "places": places, "choices": choices})
+               "places": places, "choices": choices, "out": self.out, "state": self.state,
+               "heard_by": self.heard_by, "heard_at": self.heard_at})
     }
 }
 
@@ -346,6 +367,53 @@ mod tests {
             .to_owned();
         let bytes = crate::store::unhex(&hex).expect("hex");
         radiopost::message::Message::from_canonical(&bytes).expect("canonical")
+    }
+
+    /// RP-8 §5: a report broadcast to one station says whether its `heard` came, and when; mail
+    /// says nothing of it.
+    #[test]
+    fn a_report_sent_to_one_station_says_whether_its_heard_came() {
+        use radiopost::cbor::Value;
+        let templates = Template::published();
+        let position = templates
+            .iter()
+            .find(|t| t.name == "Position Report")
+            .expect("published");
+        let sent = crate::alerts::CircleReport {
+            tag: [9; 8],
+            out: true,
+            circle: "Net".into(),
+            from: "KK4ODA".into(),
+            to: Some("N3CALL".into()),
+            time: 1_794_667_260,
+            at: 1_794_667_260,
+            form: radiopost::forms::Form {
+                template: position.fingerprint(),
+                values: vec![(
+                    1,
+                    Value::Array(vec![Value::int(337_812_300), Value::int(-843_876_500)]),
+                )],
+            },
+            state: "sent",
+            dial_hz: None,
+            heard_by: Some("N3CALL".into()),
+            heard_at: Some(1_794_667_290),
+        };
+        let v = super::of_circle(&sent, &templates)
+            .expect("a report")
+            .json();
+        assert_eq!(v["folder"], "circle");
+        assert_eq!(
+            (v["out"].as_bool(), v["state"].as_str()),
+            (Some(true), Some("sent"))
+        );
+        assert_eq!(v["to"], serde_json::json!(["N3CALL"]));
+        assert_eq!(v["heard_by"], "N3CALL");
+        assert_eq!(v["heard_at"], 1_794_667_290);
+        let mail = report(&message("shelter3-storm"), "inbox", &templates).expect("a report");
+        let v = mail.json();
+        assert_eq!(v["out"], false);
+        assert!(v["state"].is_null() && v["heard_by"].is_null() && v["heard_at"].is_null());
     }
 
     #[test]

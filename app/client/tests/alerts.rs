@@ -3,6 +3,7 @@
 //! loopback adapter shared as Aether is (RP-4 §1.1): Facundo alerts Ana; her station says heard by
 //! itself; she acknowledges and replies; each answer reaches him. The alert goes on a dial, the
 //! radio tuned there, and her answers name the dial she heard it on (RP-8 0.2.0, RP-4 1.5.0). A
+//! report to her alone draws her station's heard, and one to the whole circle none (RP-8 0.5.0). A
 //! modem that serves one program at a time is let go at once.
 
 mod common;
@@ -299,6 +300,102 @@ fn a_position_report_crosses_between_two_panels_unanswered() {
     thread::sleep(Duration::from_millis(500));
     assert_eq!(facundo.json()["log"], serde_json::json!([]));
     assert_eq!(facundo.reports().len(), 1);
+    f_presence.stop();
+    a_presence.stop();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// RP-8 0.5.0 §5: a report to one station draws that station's `heard`, at once and by itself,
+/// and its sender keeps who heard it and when; a report to the whole circle draws none.
+#[test]
+fn a_report_to_one_station_draws_its_heard_and_one_to_the_circle_none() {
+    let dir = scratch("alerts-report-heard");
+    let (f_home, a_home) = (dir.join("facundo"), dir.join("ana"));
+    store_for(&f_home, "device:facundo", "facundo");
+    store_for(&a_home, "device:ana", "ana");
+    let (_server, at_f, at_a) = shared_loopback();
+    let lends = Lends::default();
+    let (f_presence, facundo) = carrying(&f_home, &at_f, &lends);
+    let (a_presence, ana) = carrying(&a_home, &at_a, &lends);
+    facundo
+        .add_circle("Net", KEYWORD, Level::Normal)
+        .expect("kept");
+    ana.add_circle("Net", KEYWORD, Level::Normal).expect("kept");
+    thread::sleep(Duration::from_millis(600));
+    let t = radiopost::forms::Template::published()
+        .into_iter()
+        .find(|t| t.name == "Position Report")
+        .expect("published");
+    let form = |lat: i64| radiopost::forms::Form {
+        template: t.fingerprint(),
+        values: vec![(
+            1,
+            radiopost::cbor::Value::Array(vec![
+                radiopost::cbor::Value::int(lat),
+                radiopost::cbor::Value::int(-843_876_500),
+            ]),
+        )],
+    };
+    let how = Sending {
+        dial_hz: Some(DIAL),
+        outlast_s: None,
+    };
+    let sent_at = unix_now();
+    facundo
+        .report(
+            "Net",
+            Some("N0CALL"),
+            form(337_812_300),
+            "KK4ODA",
+            sent_at,
+            how,
+            None,
+            vec![1],
+        )
+        .expect("written");
+    let end = Instant::now() + Duration::from_secs(10);
+    while facundo.reports()[0].heard_by.is_none() {
+        assert!(
+            Instant::now() < end,
+            "no heard in time: {:?}",
+            facundo.reports()
+        );
+        thread::sleep(Duration::from_millis(50));
+    }
+    let answered = &facundo.reports()[0];
+    assert_eq!(answered.heard_by.as_deref(), Some("N0CALL"));
+    assert!(answered.heard_at.is_some_and(|at| at >= sent_at));
+    assert_eq!(ana.reports()[0].to.as_deref(), Some("N0CALL"));
+    lends.settled();
+
+    // to the whole circle: Ana keeps it, and nothing comes back
+    facundo
+        .report(
+            "Net",
+            None,
+            form(337_900_000),
+            "KK4ODA",
+            unix_now(),
+            how,
+            None,
+            vec![1],
+        )
+        .expect("written");
+    let end = Instant::now() + Duration::from_secs(10);
+    while ana.reports().len() < 2 {
+        assert!(Instant::now() < end, "not heard in time");
+        thread::sleep(Duration::from_millis(50));
+    }
+    assert!(!ana.wants(unix_now() + 60), "no heard waits at Ana's");
+    lends.settled();
+    thread::sleep(Duration::from_millis(1500));
+    let to_all = &facundo.reports()[0];
+    assert_eq!((to_all.to.as_deref(), to_all.state), (None, "sent"));
+    assert_eq!(
+        to_all.heard_by, None,
+        "nobody answers a report to the circle"
+    );
+    assert_eq!(facundo.json()["log"], serde_json::json!([]));
     f_presence.stop();
     a_presence.stop();
     let _ = std::fs::remove_dir_all(&dir);

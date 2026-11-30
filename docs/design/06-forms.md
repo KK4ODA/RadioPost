@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | **Status** | Accepted, built |
-| **Version** | 0.5.0 |
-| **Updated** | 2026-11-24 |
+| **Version** | 0.6.0 |
+| **Updated** | 2026-11-30 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | **Follows** | [The wishlist](02-wishlist.md), W32, W33 and W55; [RP-2](../../spec/rp-0002-messages.md) §8 |
@@ -148,7 +148,12 @@ net's or an agency's address. Step 5 sends any form with a position as a **broad
 * **Once, or again every 10, 15, 30 or 60 minutes** (§9), each time with the station's position as
   it is then in the fields that held the station's own, while the window is open and the operator
   at it (local control), for four hours at most. A gateway program sends none.
-* **Not answered** (§9): the next report carries the news. To be sure it arrived, send it as mail.
+* **Answered only when it is to one station** (§9, decisions 8 and 9): the station a report is for
+  sends `heard` at once, by itself, as it does to an alert for it, unless its operator has turned
+  that off for the circle; the sender shows, beside the report, whether that `heard` came, and
+  when. A report to the whole circle is not answered: every member's `heard` would go on the air
+  for each report, every 10 minutes when it repeats. No report draws `seen` or a reply, and none is
+  sent again for want of an answer: the next report carries the news.
 
 ---
 
@@ -296,9 +301,22 @@ heard in `circle-reports.json`, the last 200; the Alerts view's **Send a report*
 reports in **Reports** (`reports::of_circle`). `tests/alerts.rs` carries a report between two
 panels' connections over the loopback modem.
 
+**What decision 9 built** (2026-11-30). RP-8 0.5.0 §5: a report to one station draws its `heard`;
+RP-0 1.6.1 words §9.5's type 2 to match. `alerts.json`: net control's `heard` to the Storm Report,
+byte for byte, five more hearing cases, and what each station sends at once by itself, every one
+written out by hand and each check shown to fail on a planted fault. `radiopost::alert`: `answer`
+takes a report for one station, for `heard` alone, and `Heard::answer_at_once` is §5's rule. The
+client answers a report for its station unless the circle's **Answer by itself** is off, keeps a
+`heard` to a report it sent (`heard_by` and `heard_at` in `circle-reports.json`), and **Reports**
+shows it in the list and under the map, with a toast when it comes. Writing it found that the
+client took a report's tag from the frame's last 8 bytes, which are its form's: a `heard` could not
+have found the report it answered.
+
 ---
 
-## 9. The author's decisions (2026-11-24)
+## 9. The author's decisions
+
+Decisions 1 to 8 were taken on 2026-11-24, decision 9 on 2026-11-30.
 
 1. **A post office serves templates by their fingerprint** (§6). Built in step 4.
 2. **The ARRL's and the Red Cross's forms wait for their permission**, which the author asks for
@@ -308,7 +326,11 @@ panels' connections over the loopback modem.
 5. **A report by broadcast is a circle's** (§4.5): tagged with its key, like an alert.
 6. **It carries any form with a position** (§4.5), not only the Position Report.
 7. **It goes once, or again every few minutes** while the operator is at the station (§4.5).
-8. **Nobody answers it** (§4.5).
+8. **Nobody answers it** (§4.5). Decision 9 keeps this for a report to the whole circle only.
+9. **A report to one station is answered with `heard`** (§4.5): by that station, at
+   once and by itself, as an alert for it is, so the sender of a Damage Report to net control
+   knows it arrived. One `heard` is 51 bytes, 10.7 s on the air. A report to the whole circle stays
+   unanswered (RP-8 0.5.0).
 
 ---
 
@@ -321,3 +343,4 @@ panels' connections over the loopback modem.
 | 0.3.0 | 2026-11-24 | Step 3 built (§8): the Reports view and map links in email (RP-6 1.3.0), with the author's fourth answer (§9). §4.3: the view, not the template, chooses the field that colours the markers. |
 | 0.4.0 | 2026-11-24 | Step 4 built (§8): templates by fingerprint (RP-5 1.8.0, RP-2 1.5.0). §6: post offices do not fetch from each other, the client asks the sender's; templates by radio wait for a group to ask. |
 | 0.5.0 | 2026-11-24 | Step 5 built (§8): reports by broadcast to a circle (RP-8 0.3.0), with the author's four answers (§9, decisions 5 to 8). Every step is built. |
+| 0.6.0 | 2026-11-30 | §4.5, §9 decision 9 (the author): a report to one station is answered with `heard` by that station, and its sender shows whether it came; a report to the whole circle is still not answered (RP-8 0.5.0). |

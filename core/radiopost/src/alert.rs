@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! Alerts and reports (RP-8): a circle's key from its keyword (§2), a frame and its tag (§3), what
 //! a station makes of a broadcast it hears (§4), and the answers to an alert (§5). A report is a
-//! form (RP-2 §8.2) sent to a circle, and is never answered.
+//! form (RP-2 §8.2) sent to a circle or to one station in it: the station it is for answers
+//! `heard`, and a report to the whole circle draws no answer.
 //!
 //! Sans-IO: the clock, the circles a station knows and the tags it has heard come in as arguments,
 //! so `tests/vectors.rs` replays `vectors/alerts.json` exactly.
@@ -47,13 +48,13 @@ mod key {
 pub enum Kind {
     /// An alert.
     Alert,
-    /// The station alerted has heard it.
+    /// The station an alert or a report is for has heard it.
     Heard,
     /// Its operator has seen it.
     Seen,
     /// Its operator's line in answer.
     Reply,
-    /// A form, to the circle or to one station; never answered.
+    /// A form, to the circle or to one station; one to a station draws its `heard` alone.
     Report,
 }
 
@@ -200,7 +201,7 @@ pub struct Frame {
     pub time: u64,
     /// An alert's or a reply's line.
     pub text: Option<String>,
-    /// The tag of the alert an answer answers.
+    /// The tag of the alert or the report an answer answers.
     pub re: Option<[u8; 8]>,
     /// A report's form (RP-2 §8.2).
     pub form: Option<Form>,
@@ -221,7 +222,7 @@ pub struct Draft<'a> {
     pub time: u64,
     /// An alert's or a reply's line.
     pub text: Option<&'a str>,
-    /// The alert an answer answers.
+    /// The alert or the report an answer answers.
     pub re: Option<[u8; 8]>,
     /// A report's form (RP-2 §8.2).
     pub form: Option<&'a Form>,
@@ -297,13 +298,15 @@ pub fn report(
     )
 }
 
-/// An answer to an alert (RP-8 §5): `heard`, `seen` or a `reply`, from `me` at `now`.
+/// An answer to an alert (RP-8 §5), `heard`, `seen` or a `reply`, or the `heard` to a report for
+/// one station: from `me` at `now`, to the frame's sender, its `re` the frame's tag.
 ///
 /// # Errors
-/// An alert for nobody in particular cannot be answered; a reply needs a line.
+/// Only an alert or a report is answered; a report draws `heard` alone, and only when it was for
+/// one station; a reply needs a line.
 pub fn answer(
     circle: &Circle,
-    alert: &Frame,
+    heard: &Frame,
     kind: Kind,
     me: &str,
     now: u64,
@@ -312,18 +315,26 @@ pub fn answer(
     if matches!(kind, Kind::Alert | Kind::Report) {
         return Err("an answer is heard, seen or a reply".into());
     }
-    if alert.kind != Kind::Alert {
-        return Err("only an alert is answered (RP-8 §5)".into());
+    match heard.kind {
+        Kind::Alert => {}
+        Kind::Report if kind == Kind::Heard && heard.to.is_some() => {}
+        Kind::Report => {
+            return Err(
+                "a report for one station draws heard alone, one for the circle nothing (RP-8 §5)"
+                    .into(),
+            );
+        }
+        _ => return Err("only an alert or a report is answered (RP-8 §5)".into()),
     }
     make(
         circle,
         &Draft {
             kind,
             from: me,
-            to: Some(&alert.from),
+            to: Some(&heard.from),
             time: now,
             text,
-            re: Some(alert.tag),
+            re: Some(heard.tag),
             form: None,
         },
     )
@@ -448,7 +459,8 @@ pub enum Heard {
     ForAnotherStation(Frame),
     /// Its tag was heard in the last [`REMEMBER_S`].
     HeardAgain(Frame),
-    /// An alert, a receipt or a reply for this station, or an alert for the circle.
+    /// An alert, a report, a receipt or a reply for this station, or an alert or a report for the
+    /// circle.
     New(Frame),
 }
 
@@ -471,6 +483,22 @@ impl Heard {
                 (Kind::Report, Some(_)) => "a report for this station",
                 (kind, _) => kind.name(),
             },
+        }
+    }
+
+    /// What a station that answers by itself sends at once (RP-8 §5), when nothing of its own to
+    /// this frame is still to go: `heard` to an alert for it or for the circle and to a report for
+    /// it alone, new or heard again. Nothing to an answer, to a report for the whole circle, or to
+    /// a frame refused or for another station.
+    #[must_use]
+    pub fn answer_at_once(&self) -> Option<Kind> {
+        let (Heard::New(frame) | Heard::HeardAgain(frame)) = self else {
+            return None;
+        };
+        match frame.kind {
+            Kind::Alert => Some(Kind::Heard),
+            Kind::Report if frame.to.is_some() => Some(Kind::Heard),
+            _ => None,
         }
     }
 }
@@ -545,7 +573,9 @@ fn same_in_constant_time(a: [u8; 8], b: [u8; 8]) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{Circle, Draft, Heard, Kind, hear, make, normalise_keyword};
+    use super::{Circle, Draft, Heard, Kind, answer, hear, make, normalise_keyword, report};
+    use crate::cbor::Value;
+    use crate::forms::Form;
     use std::collections::HashSet;
 
     #[test]
@@ -590,5 +620,58 @@ mod tests {
             ..draft
         };
         assert!(make(&circle, &bad).is_err());
+    }
+
+    /// RP-8 §5: a report for one station draws its `heard` and nothing more; one for the whole
+    /// circle draws nothing.
+    #[test]
+    fn a_report_for_one_station_draws_heard_alone() {
+        let circle = Circle::from_key([7; 32]);
+        let form = Form {
+            template: [1; 8],
+            values: vec![(1, Value::text("hail"))],
+        };
+        let mine = vec!["N3CALL".to_owned()];
+        let heard = |raw: &[u8]| {
+            hear(
+                raw,
+                &mine,
+                std::slice::from_ref(&circle),
+                1000,
+                &HashSet::new(),
+            )
+        };
+        let to_one = report(&circle, "KK4ODA", Some("N3CALL"), 1000, &form).expect("made");
+        let got = heard(&to_one);
+        assert_eq!(got.answer_at_once(), Some(Kind::Heard));
+        let Heard::New(frame) = got else {
+            panic!("new")
+        };
+        let raw = answer(&circle, &frame, Kind::Heard, "N3CALL", 1002, None).expect("heard");
+        let Heard::New(receipt) = hear(
+            &raw,
+            &["KK4ODA".to_owned()],
+            std::slice::from_ref(&circle),
+            1010,
+            &HashSet::new(),
+        ) else {
+            panic!("the sender hears it")
+        };
+        assert_eq!((receipt.kind, receipt.re), (Kind::Heard, Some(frame.tag)));
+        assert_eq!(receipt.to.as_deref(), Some("KK4ODA"));
+        assert!(answer(&circle, &frame, Kind::Seen, "N3CALL", 1002, None).is_err());
+        assert!(answer(&circle, &frame, Kind::Reply, "N3CALL", 1002, Some("ok")).is_err());
+        let to_all = report(&circle, "KK4ODA", None, 1000, &form).expect("made");
+        let got = heard(&to_all);
+        assert_eq!(got.answer_at_once(), None);
+        let Heard::New(frame) = got else {
+            panic!("new")
+        };
+        assert!(answer(&circle, &frame, Kind::Heard, "N3CALL", 1002, None).is_err());
+        assert_eq!(
+            heard(&raw).answer_at_once(),
+            None,
+            "an answer is not answered"
+        );
     }
 }

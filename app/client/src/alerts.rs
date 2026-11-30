@@ -19,8 +19,10 @@
 //!   window to come forward.
 //! * **Reports** (RP-8 0.3.0, the forms design's step 5): a form sent to a circle by broadcast,
 //!   once or again every few minutes ([`Alerts::report`], [`Alerts::repeat_due`]), and the reports
-//!   sent and heard, the last [`KEPT`], in [`REPORTS`] beside the log, for the Reports view. Nobody
-//!   answers a report.
+//!   sent and heard, the last [`KEPT`], in [`REPORTS`] beside the log, for the Reports view. A
+//!   report for this station is answered with `heard`, as an alert is, and the `heard` to a report
+//!   it sent to one station is kept with that report (RP-8 0.5.0). A report to the whole circle is
+//!   not answered.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -325,6 +327,10 @@ pub struct CircleReport {
     pub state: &'static str,
     /// The dial it was sent or heard on.
     pub dial_hz: Option<u64>,
+    /// Sent to one station: the callsign whose `heard` came first (RP-8 §5).
+    pub heard_by: Option<String>,
+    /// Sent to one station: when that `heard` came, by this station's clock.
+    pub heard_at: Option<u64>,
 }
 
 impl CircleReport {
@@ -332,7 +338,8 @@ impl CircleReport {
         json!({"tag": hex(&self.tag), "out": self.out, "circle": self.circle, "from": self.from,
                "to": self.to, "time": self.time, "at": self.at, "state": self.state,
                "form": hex(&self.form.to_cbor().encode().unwrap_or_default()),
-               "template": hex(&self.form.template), "dial_hz": self.dial_hz})
+               "template": hex(&self.form.template), "dial_hz": self.dial_hz,
+               "heard_by": self.heard_by, "heard_at": self.heard_at})
     }
 
     fn from_json(v: &Value) -> Option<CircleReport> {
@@ -351,6 +358,8 @@ impl CircleReport {
             form: radiopost::forms::Form::from_value(&form)?,
             state,
             dial_hz: v["dial_hz"].as_u64().filter(|&hz| hz > 0),
+            heard_by: v["heard_by"].as_str().map(str::to_owned),
+            heard_at: v["heard_at"].as_u64(),
         })
     }
 }
@@ -1039,17 +1048,19 @@ impl Alerts {
             .collect();
         let circles: Vec<Circle> = s.circles.iter().map(|c| c.circle.clone()).collect();
         let verdict = alert::hear(data, mine, &circles, now, &window);
+        // RP-8 §5: `heard` to an alert, or to a report for this station alone
+        let at_once = verdict.answer_at_once();
         match verdict {
             Heard::New(frame) => {
                 s.heard.insert(frame.tag, now);
-                s.take(frame, mine, now, dial_hz)
+                s.take(frame, at_once, mine, (now, dial_hz))
             }
             Heard::HeardAgain(frame) => {
                 let last = s.heard.insert(frame.tag, now);
                 if last.is_some_and(|t| now.saturating_sub(t) < SAME_TRANSMISSION_S) {
                     return None;
                 }
-                s.again(&frame, mine, now, dial_hz)
+                s.again(&frame, at_once, mine, (now, dial_hz))
             }
             Heard::ForAnotherStation(_) | Heard::NotAnAlert => None,
             other => {
@@ -1233,12 +1244,17 @@ impl Alerts {
     }
 }
 
-/// The tag a frame made by [`alert::make`] carries: its last 8 bytes, since key 7 sorts last of
-/// the keys RP-8 writes.
+/// The tag a frame made by [`alert::make`] carries, its key 7. A report's key 8, its form, sorts
+/// after the tag, so the tag is not always the frame's last 8 bytes.
 fn tag_of_frame(frame: &[u8]) -> [u8; 8] {
-    let mut tag = [0u8; 8];
-    tag.copy_from_slice(&frame[frame.len() - 8..]);
-    tag
+    radiopost::cbor::decode(frame)
+        .ok()
+        .and_then(|m| {
+            m.get(7)
+                .and_then(radiopost::cbor::Value::as_bytes)
+                .and_then(|b| b.try_into().ok())
+        })
+        .unwrap_or_default()
 }
 
 /// The callsign a station answers an alert as: the one it was sent to, else its first.
@@ -1320,6 +1336,8 @@ impl State {
             form: form.clone(),
             state: "waiting",
             dial_hz: how.dial_hz,
+            heard_by: None,
+            heard_at: None,
         });
         self.queue.push_back(Outgoing {
             frame,
@@ -1400,24 +1418,31 @@ impl State {
         });
     }
 
-    /// Whether an answer to the alert `tag` is still to go out: queued, or with the modem.
+    /// Whether an answer to the alert or report `tag` is still to go out: queued, or with the
+    /// modem.
     fn answer_pending(&self, tag: [u8; 8]) -> bool {
         self.queue.iter().any(|o| o.answers == Some(tag))
             || self.flying.iter().any(|f| f.outgoing.answers == Some(tag))
     }
 
-    /// A new frame for this station: an alert kept and answered, or an answer to one of its own.
+    /// A new frame for this station: an alert or a report kept, and answered by itself when
+    /// `at_once` says so and the circle's `answer` is on; or an answer to one of its own.
     fn take(
         &mut self,
         frame: Frame,
+        at_once: Option<Kind>,
         mine: &[String],
-        now: u64,
-        dial_hz: Option<u64>,
+        (now, dial_hz): (u64, Option<u64>),
     ) -> Option<String> {
         let kept = self.circle_named_for(frame.circle)?.clone();
+        let answers = kept.answer && at_once == Some(Kind::Heard);
         if frame.kind == Kind::Report {
-            // kept for the map, and never answered (RP-8 §5)
+            // kept for the map; one for this station alone is answered at once (RP-8 §5)
             let form = frame.form.clone()?;
+            if answers {
+                let me = answering_as(mine, &frame);
+                self.queue_answer(&kept.circle, &frame, Kind::Heard, (&me, dial_hz), now);
+            }
             self.reports.push(CircleReport {
                 tag: frame.tag,
                 out: false,
@@ -1429,6 +1454,8 @@ impl State {
                 form,
                 state: "heard",
                 dial_hz,
+                heard_by: None,
+                heard_at: None,
             });
             self.changed();
             return Some(format!("report from {} in {}", frame.from, kept.name));
@@ -1443,7 +1470,7 @@ impl State {
                 .count();
             let quiet = loud_lately >= LOUD_AT_MOST || kept.level == Level::Silent;
             let me = answering_as(mine, &frame);
-            if kept.answer {
+            if answers {
                 self.queue_answer(&kept.circle, &frame, Kind::Heard, (&me, dial_hz), now);
             }
             let line = format!(
@@ -1479,7 +1506,20 @@ impl State {
             self.changed();
             return Some(line);
         }
+        self.answered(frame, now)
+    }
+
+    /// An answer to one of this station's own: to a report sent to one station, its `heard`
+    /// kept; to an alert, its copies stopped and the answer kept.
+    fn answered(&mut self, frame: Frame, now: u64) -> Option<String> {
         let re = frame.re?;
+        if let Some(r) = self.reports.iter_mut().find(|r| r.out && r.tag == re) {
+            return Self::report_heard(r, &frame, now).then(|| {
+                let line = format!("report heard by {}", frame.from);
+                self.changed();
+                line
+            });
+        }
         // an answer has come: no more copies of the alert (RP-8 §5)
         self.queue.retain(|o| o.alert != Some(re));
         let e = self.entries.iter_mut().find(|e| e.out && e.tag == re)?;
@@ -1518,22 +1558,57 @@ impl State {
         Some(line)
     }
 
-    /// An alert heard again: the sender is still sending, a copy or a try, so it has not heard
-    /// the answers that went out (RP-8 §5). Answered again, unless the last answer is still to go:
-    /// the copies a sender sends to outlast a scan come while it waits for the channel.
+    /// A `heard` to a report this station sent (RP-8 §5): kept when the report was for one station
+    /// and the `heard` is from that station; the first one counts. Whether it was kept.
+    fn report_heard(r: &mut CircleReport, frame: &Frame, now: u64) -> bool {
+        let Some(to) = &r.to else {
+            return false;
+        };
+        if frame.kind != Kind::Heard
+            || r.heard_by.is_some()
+            || !radiopost::callsign::same_base(&frame.from, to)
+        {
+            return false;
+        }
+        if r.state == "waiting" {
+            r.state = "sent";
+        }
+        r.heard_by = Some(frame.from.clone());
+        r.heard_at = Some(now);
+        true
+    }
+
+    /// An alert, or a report for this station, heard again: the sender is still sending, a copy
+    /// or a try, or has sent it again, so it has not heard the answers that went out (RP-8 §5).
+    /// Answered again, unless the last answer is still to go: the copies a sender sends to outlast
+    /// a scan come while it waits for the channel.
     fn again(
         &mut self,
         frame: &Frame,
+        at_once: Option<Kind>,
         mine: &[String],
-        now: u64,
-        dial_hz: Option<u64>,
+        (now, dial_hz): (u64, Option<u64>),
     ) -> Option<String> {
-        if frame.kind != Kind::Alert {
+        if at_once != Some(Kind::Heard) {
             return None;
         }
         let kept = self.circle_named_for(frame.circle)?.clone();
         if !kept.answer || self.answer_pending(frame.tag) {
             return None;
+        }
+        if frame.kind == Kind::Report {
+            let was_on = self
+                .reports
+                .iter()
+                .find(|r| !r.out && r.tag == frame.tag)
+                .and_then(|r| r.dial_hz);
+            let me = answering_as(mine, frame);
+            let on = (me.as_str(), dial_hz.or(was_on));
+            self.queue_answer(&kept.circle, frame, Kind::Heard, on, now);
+            return Some(format!(
+                "report from {} heard again: answered again",
+                frame.from
+            ));
         }
         let (state, was_on) = self
             .entries
@@ -1643,10 +1718,10 @@ mod tests {
         }
     }
 
-    /// RP-8 §3, §5, §7: a report reaches a station of the circle, which keeps it and answers
-    /// nothing; one outside the circle keeps nothing; the sender's own is kept too.
+    /// RP-8 §3, §5, §7: a report to the whole circle reaches a station of the circle, which keeps
+    /// it and answers nothing; one outside the circle keeps nothing; the sender's own is kept too.
     #[test]
-    fn a_report_crosses_and_nobody_answers() {
+    fn a_report_to_the_circle_crosses_and_nobody_answers() {
         let (a, b, c) = (scratch("rep-a"), scratch("rep-b"), scratch("rep-c"));
         let facundo = Alerts::open(&a);
         let ana = Alerts::open(&b);
@@ -1694,6 +1769,120 @@ mod tests {
         assert_eq!(facundo.reports()[0].state, "sent");
         // kept through a restart
         assert_eq!(Alerts::open(&b).reports(), ana.reports());
+        let _ = [a, b, c].map(std::fs::remove_dir_all);
+    }
+
+    /// RP-8 0.5.0 §5, §7: a report to net control alone draws its station's `heard`, at once and
+    /// on the dial heard; another member keeps nothing and answers nothing; the sender keeps who
+    /// heard it and when, through a restart. Heard again, it is answered again unless the `heard`
+    /// is still to go; a `seen` to a report means nothing; a circle that does not answer by
+    /// itself sends no `heard`.
+    #[test]
+    fn a_report_to_one_station_draws_its_heard() {
+        let (a, b, c) = (scratch("ack-a"), scratch("ack-b"), scratch("ack-c"));
+        let facundo = Alerts::open(&a);
+        let net = Alerts::open(&b);
+        let ana = Alerts::open(&c);
+        for station in [&facundo, &net, &ana] {
+            station
+                .add_circle("Net", KEYWORD, Level::Normal)
+                .expect("kept");
+        }
+        let mine_f = vec!["KK4ODA".to_owned()];
+        let mine_n = vec!["N3CALL-5".to_owned()];
+        let how = Sending {
+            dial_hz: Some(DIAL),
+            outlast_s: None,
+        };
+        facundo
+            .report(
+                "Net",
+                Some("n3call"),
+                position_report(337_812_300),
+                "KK4ODA",
+                T,
+                how,
+                None,
+                vec![1],
+            )
+            .expect("written");
+        let report = facundo.due_with(T).expect("due");
+        facundo.went(&report.reference, true, None, T + 16);
+        // another member keeps nothing of it, and answers nothing
+        assert!(
+            ana.heard_on(&report.frame, &["N0CALL".to_owned()], T + 17, Some(DIAL))
+                .is_none()
+        );
+        assert!(ana.due_with(T + 30).is_none());
+        assert_eq!(ana.reports(), Vec::new());
+        // net control's station keeps it and says heard at once, on the dial it heard it on
+        net.heard_on(&report.frame, &mine_n, T + 17, Some(DIAL))
+            .expect("heard");
+        assert_eq!(net.reports()[0].to.as_deref(), Some("N3CALL"));
+        let heard = net.due_with(T + 17).expect("heard, at once");
+        assert_eq!((heard.dial_hz, heard.tune), (Some(DIAL), false));
+        let receipt = radiopost::cbor::decode(&heard.frame).expect("CBOR");
+        assert_eq!(receipt.get(2).and_then(|v| v.as_text()), Some("N3CALL-5"));
+        // heard again while its heard waits: not doubled
+        assert!(
+            net.heard_on(&report.frame, &mine_n, T + 25, Some(DIAL))
+                .is_none()
+        );
+        assert!(net.due_with(T + 25).is_none(), "answered twice");
+        net.went(&heard.reference, true, None, T + 28);
+        // the sender keeps who heard it and when
+        let line = facundo.heard(&heard.frame, &mine_f, T + 29).expect("told");
+        assert_eq!(line, "report heard by N3CALL-5");
+        let r = &facundo.reports()[0];
+        assert_eq!(
+            (r.heard_by.as_deref(), r.heard_at, r.state),
+            (Some("N3CALL-5"), Some(T + 29), "sent")
+        );
+        assert_eq!(facundo.json()["reports"][0]["heard_by"], "N3CALL-5");
+        assert_eq!(facundo.json()["log"], serde_json::json!([]), "no alert");
+        let kept = Alerts::open(&a).reports();
+        assert_eq!(kept[0].heard_at, Some(T + 29), "kept through a restart");
+        // heard again after its heard went: answered again
+        net.heard_on(&report.frame, &mine_n, T + 90, None)
+            .expect("answered again");
+        let again = net.due_with(T + 90).expect("again");
+        assert_eq!(again.dial_hz, Some(DIAL), "the dial it was first heard on");
+        // a seen to the report is made by nobody, and means nothing to its sender
+        let shelter = radiopost::alert::Circle::from_keyword(KEYWORD).expect("circle");
+        let seen = radiopost::alert::make(
+            &shelter,
+            &radiopost::alert::Draft {
+                kind: radiopost::alert::Kind::Seen,
+                from: "N3CALL",
+                to: Some("KK4ODA"),
+                time: T + 95,
+                text: None,
+                re: Some(facundo.reports()[0].tag),
+                form: None,
+            },
+        )
+        .expect("made by hand");
+        assert!(facundo.heard(&seen, &mine_f, T + 96).is_none());
+        assert_eq!(facundo.reports()[0].heard_at, Some(T + 29));
+        // a circle whose station does not say heard by itself keeps the report and says nothing
+        net.set_circle("Net", None, Some(false), None).expect("set");
+        facundo
+            .report(
+                "Net",
+                Some("N3CALL"),
+                position_report(337_900_000),
+                "KK4ODA",
+                T + 200,
+                how,
+                None,
+                vec![1],
+            )
+            .expect("written");
+        let quiet = facundo.due_with(T + 200).expect("due");
+        net.heard_on(&quiet.frame, &mine_n, T + 216, Some(DIAL))
+            .expect("kept");
+        assert!(net.due_with(T + 230).is_none(), "heard turned off");
+        assert_eq!(net.reports().len(), 2);
         let _ = [a, b, c].map(std::fs::remove_dir_all);
     }
 

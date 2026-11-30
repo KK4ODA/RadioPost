@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-"""Alerts and reports (RP-8): a circle's key from its keyword, a frame and its tag, and what a
-station that hears a broadcast makes of it.
+"""Alerts and reports (RP-8): a circle's key from its keyword, a frame and its tag, what a
+station that hears a broadcast makes of it, and what it answers.
 
 As plainly as the specification says it, for the vectors: no clock, no store, no modem. The
 receiver's situation (its callsigns, the circles it knows, the time, the tags it has heard) comes
@@ -245,10 +245,33 @@ def report(
 
 
 def answer(
-    key: bytes, alert: dict[int, Any], kind: int, me: str, now: int, *, text: str | None = None
+    key: bytes, heard: dict[int, Any], kind: int, me: str, now: int, *, text: str | None = None
 ) -> bytes:
-    """RP-8 §5: a receipt (`heard`, `seen`) or a reply to an alert, from `me`."""
+    """RP-8 §5: a receipt (`heard`, `seen`) or a reply to an alert, or the `heard` to a report for
+    one station, from `me`. A report draws no `seen` and no `reply`, and one to the whole circle
+    draws nothing."""
+    if kind not in {HEARD, SEEN, REPLY}:
+        raise ValueError("an answer is heard, seen or a reply")
+    if heard[K_TYPE] == REPORT and (kind != HEARD or K_TO not in heard):
+        raise ValueError("a report for one station draws heard alone, one for the circle nothing")
+    if heard[K_TYPE] not in {ALERT, REPORT}:
+        raise ValueError("only an alert or a report is answered")
     return make(
         key,
-        frame_map(kind, alert[K_CIRCLE], me, now, to=alert[K_FROM], text=text, re_tag=alert[K_TAG]),
+        frame_map(kind, heard[K_CIRCLE], me, now, to=heard[K_FROM], text=text, re_tag=heard[K_TAG]),
     )
+
+
+def answer_at_once(verdict: str, m: dict[int, Any] | None) -> int | None:
+    """RP-8 §5: what a station that answers by itself sends at once for what it made of a
+    broadcast (§4), nothing of its own still to go: `heard` to an alert for it or for the circle,
+    and to a report for it, and again when it hears one of those again. Never an answer to an
+    answer, and never one to a report for the whole circle."""
+    new = {"an alert for this station", "an alert for the circle", "a report for this station"}
+    if verdict in new:
+        return HEARD
+    if verdict != "heard again" or m is None:
+        return None
+    if m[K_TYPE] == ALERT or (m[K_TYPE] == REPORT and K_TO in m):
+        return HEARD  # an alert, for it or for the circle, or a report for it alone
+    return None

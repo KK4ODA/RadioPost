@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | **Status** | Stable |
-| **Version** | 1.6.0 |
-| **Updated** | 2026-11-24 |
+| **Version** | 1.6.1 |
+| **Updated** | 2026-11-30 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 
@@ -385,7 +385,7 @@ added after it was written.
 | Key 0 | Kind | Defined in |
 |---|---|---|
 | 1 | An alert | RP-8 §3 |
-| 2 | An alert heard | RP-8 §5 |
+| 2 | An alert, or a report for one station, heard | RP-8 §5 |
 | 3 | An alert seen | RP-8 §5 |
 | 4 | A reply to an alert | RP-8 §5 |
 | 5 | A report: a form, such as a position report (wishlist W33) | RP-8 §3 |
@@ -456,3 +456,4 @@ after the program was written is not an error.
 | 1.4.0 | 2026-11-21 | §9.7: the problems a gateway's status report may name (RP-5 1.6.0 §5.9): `modem-away`, `outside-segment`, `setup-error`; a name a program does not know is a problem all the same. For radiopost.org's gateway directory, which could say only that a gateway was registered (D45). MINOR, announced (§8.4): nothing for an implementation to do. |
 | 1.5.0 | 2026-11-24 | §6.2: an address is written in lowercase, both parts: a program lowercases the ASCII letters of an address where it enters (typed, imported, read from an email, given in a setting or a request) and before it stores, signs or sends it, and shows addresses as it keeps them. Only the domain had been sent in lowercase, and a client kept `Ana@…` and `ana@…` as two addresses. A receiver keeps what it received and refuses nothing for its capitals. MINOR, announced (§8.4): nothing a conforming program sends is refused; implementations should lowercase addresses where they enter. |
 | 1.6.0 | 2026-11-24 | §9.5: broadcast type 5, a report (RP-8 0.3.0 §3), for position reports and other forms sent to a circle. MINOR, announced (§8.4): a program that does not know it drops it without a word, as before. |
+| 1.6.1 | 2026-11-30 | §9.5: type 2 is the `heard` to a report for one station too (RP-8 0.5.0 §5). PATCH, announced (§8.4): no number added, nothing for an implementation of RP-0 to do. |

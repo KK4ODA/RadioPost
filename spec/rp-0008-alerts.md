@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | **Status** | Draft |
-| **Version** | 0.4.0 |
-| **Updated** | 2026-11-28 |
+| **Version** | 0.5.0 |
+| **Updated** | 2026-11-30 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | **Depends on** | RP-0, RP-2, RP-4, RP-5 |
@@ -20,8 +20,9 @@ can read every alert, and only the stations that know the keyword can make one t
 will sound for (RP-0 §7).
 
 A **report** goes the same way: a form (RP-2 §8), such as a Position Report or a Storm Report, from
-one station to its circle, for the circle's map. Only the circle's stations show it, and nobody
-answers it (§5).
+one station to its circle or to one station in it, for the circle's map. Only the circle's stations
+show it. The station a report is for answers **heard**; a report to the whole circle is not
+answered (§5).
 
 ---
 
@@ -35,7 +36,8 @@ answers it (§5).
 * The station alerted answers it (§5): **heard** at once, by itself; **seen** when its operator
   acknowledges it; and a **reply**, a line of text, if the operator writes one.
 * A **report** is a form from one station's operator, to the whole circle or to one station: its
-  values only, as in a message (RP-2 §8.2), with the time and a tag. It is not answered.
+  values only, as in a message (RP-2 §8.2), with the time and a tag. The station it is for answers
+  **heard** at once, by itself, as to an alert (§5). A report to the whole circle is not answered.
 * A station that hears a broadcast checks it (§4). A frame that is not one of these, that names a
   circle the station does not know, or whose tag does not check, is dropped without a sound.
 
@@ -87,7 +89,7 @@ An alert, each answer to it, and a report is one CBOR map (RP-0 §4.1), sent as 
 | `t` | Kind | What it is |
 |---|---|---|
 | 1 | alert | An alert (§1). |
-| 2 | heard | The station alerted has heard the alert (§5). |
+| 2 | heard | The station an alert or a report is for has heard it (§5). |
 | 3 | seen | Its operator has seen it (§5). |
 | 4 | reply | Its operator's line of text in answer (§5). |
 | 5 | report | A form, to the circle or to one station (§1). |
@@ -97,10 +99,10 @@ An alert, each answer to it, and a report is one CBOR map (RP-0 §4.1), sent as 
 | 0 | `t` | uint | all | The kind, above. |
 | 1 | `circle` | bstr (4) | all | The circle's ID (§2). |
 | 2 | `from` | tstr | all | The sender's callsign (RP-0 §6.1), in upper case. |
-| 3 | `to` | tstr | all; an alert and a report may leave it out | The station the frame is for. An alert or a report without it is for every station in the circle. An answer is for the alert's `from`. |
+| 3 | `to` | tstr | all; an alert and a report may leave it out | The station the frame is for. An alert or a report without it is for every station in the circle. An answer is for the `from` of the frame it answers. |
 | 4 | `time` | uint | all | When it was sent, Unix seconds (RP-0 §4.4). |
 | 5 | `text` | tstr | alert and reply only | One line: 1 to 100 bytes of UTF-8, in NFC, with no control characters (U+0000 to U+001F, U+007F to U+009F). |
-| 6 | `re` | bstr (8) | heard, seen and reply only | The tag of the alert it answers. |
+| 6 | `re` | bstr (8) | heard, seen and reply only | The tag of the alert or the report it answers. |
 | 7 | `tag` | bstr (8) | all | The tag, below. |
 | 8 | `form` | map | report only | The form: RP-2 §8.2's map, key 1 the template's fingerprint (8 bytes) and key 2 its values by field number, 1 to 255, at least one. |
 
@@ -117,8 +119,8 @@ The **tag** is the first 8 bytes of HMAC-SHA256 under the circle's key of the co
 `RadioPost-alert-v1`, one zero byte, and the map's deterministic encoding without key 7
 (RP-0 §5). The frame is then the map with key 7 added, deterministically encoded.
 
-The tag names the alert too: an answer's `re` is it, and a station that hears the same tag twice has
-heard the same frame twice (§4).
+The tag names the frame too: an answer's `re` is the tag of the frame it answers, and a station
+that hears the same tag twice has heard the same frame twice (§4).
 
 Facundo (KK4ODA) alerts Ana (N0CALL) in his family's circle; 72 bytes:
 
@@ -150,6 +152,15 @@ Facundo (KK4ODA) reports his position to Shelter 3's circle with a Position Repo
 ```
 
 A report of 512 bytes, the most, takes sixteen frames, 85.8 s: keep reports short.
+
+Facundo also reports hail to the circle's net control alone (N3CALL), with a Storm Report of 86
+bytes whose tag is `3dddbef1799051bc`. Net control's station answers it at once. Its `heard` is 51
+bytes, two frames, 10.7 s, as to an alert:
+
+```
+{0: 2, 1: h'8aec0d0e', 2: "N3CALL", 3: "KK4ODA", 4: 1794667272,
+ 6: h'3dddbef1799051bc', 7: h'c7cfa7a729e3f20d'}
+```
 
 Test vectors: `vectors/alerts.json`, `frames`.
 
@@ -201,19 +212,29 @@ Test vectors: `vectors/alerts.json`, `hearing`.
 * **Seen.** When the operator acknowledges the alert, the station sends `seen`.
 * **Reply.** The operator may answer with a line of text: a `reply`.
 
-An answer goes in the alert's circle, tagged with its key: `to` is the alert's `from`, `re` the
-alert's tag, `from` the answering station's callsign, `time` its own clock. A station never answers
-a `heard`, a `seen` or a `reply`, and never an alert that was not for it.
+An answer goes in the circle of the frame it answers, tagged with its key: `to` is that frame's
+`from`, `re` its tag, `from` the answering station's callsign, `time` its own clock. A station never
+answers a `heard`, a `seen` or a `reply`, never an alert or a report that was not for it, and never
+a report for the whole circle.
 
-**A report is never answered**, and its sender never sends it again for want of an answer: the
-next report carries the news. A report gets no copies to outlast a scan either; a station that
-scans may miss one, and hear the next.
+**A report for one station** is answered as an alert for it is. The station it is for sends
+`heard` at once, by itself, its `re` the report's tag. It sends it again when it hears the same
+report again, unless that `heard` has not gone out yet. A report draws no `seen` and no `reply`: a
+station sends neither, and the report's sender makes nothing of one. The sender takes a `heard`
+whose `re` is its report's tag as word that the report arrived, and shows it (§7).
 
-**The dial.** An answer goes on the dial the alert was heard on, which the modem says (RP-4 §6's
-`dial_hz`): the `heard` at once, and `seen` or a reply whenever the operator acts, though a
-station that scans its channels has moved on by then. The answer's `broadcast` names that dial, and
-a modem that scans takes its scan there to send it. A modem that says no dial sends it where the
-radio is.
+**A report for the whole circle is never answered.** Every member that heard it would answer, each
+`heard` 10.7 s on the air (§3), and again every few minutes when the report is sent again.
+
+A report's sender never sends it again for want of an answer: the next report carries the news.
+A report gets no copies to outlast a scan either; a station that scans may miss one, and hear the
+next.
+
+**The dial.** An answer goes on the dial the alert or the report was heard on, which the modem
+says (RP-4 §6's `dial_hz`): the `heard` at once, and `seen` or a reply whenever the operator acts,
+though a station that scans its channels has moved on by then. The answer's `broadcast` names that
+dial, and a modem that scans takes its scan there to send it. A modem that says no dial sends it
+where the radio is.
 
 **The sender.** A station that sent an alert to one station and has not heard its `heard` within 60
 seconds of the broadcast going out (`broadcast-sent`, RP-4 §6) sends the same frame once more. An
@@ -289,9 +310,12 @@ A gateway program does not alert and does not answer alerts: nobody is there to 
   sees a moving station move. Repeats go only while the program's window is open, stop after four
   hours unless the operator starts them again, and stop at once on **Stop**;
 * shows each report heard on its map of reports, by the circle's name and the sender's callsign,
-  as a form in a message is shown, and keeps the last 200.
+  as a form in a message is shown, and keeps the last 200;
+* answers a report for its station with `heard` at once, as it answers an alert, unless its
+  operator has turned `heard` off for the circle (§8);
+* shows, beside each report it sent to one station, whether that station's `heard` came, and when.
 
-A gateway program neither sends nor shows reports.
+A gateway program sends, shows and answers no reports.
 
 ---
 
@@ -300,11 +324,11 @@ A gateway program neither sends nor shows reports.
 * **Nothing is encrypted** (§97.113(a)(4); RP-0 §7). The frame is published CBOR; the text is
   plain. The tag hides nothing: it is a check anyone can see and nobody outside the circle can
   make. The keyword never goes on the air.
-* **Answers by themselves are automatic transmissions.** A `heard` goes whether or not the
-  operator is at the station. Where the rules limit automatic control to some segments (in the US,
-  §97.221), a station whose operator is away should not answer outside them: a program offers to
-  turn `heard` off, and a modem that checks the band rules (`caps.regulatory`, RP-4 §8) refuses
-  what they do not allow.
+* **Answers by themselves are automatic transmissions.** A `heard`, to an alert or to a report,
+  goes whether or not the operator is at the station. Where the rules limit automatic control to
+  some segments (in the US, §97.221), a station whose operator is away should not answer outside
+  them: a program offers to turn `heard` off, and a modem that checks the band rules
+  (`caps.regulatory`, RP-4 §8) refuses what they do not allow.
 * **Identification** is the modem's (RP-4 §8): Aether's datagrams carry the station's callsign in
   the signal itself.
 * **Reports sent again are the operator's.** A report repeated every few minutes is sent under the
@@ -321,10 +345,10 @@ A gateway program neither sends nor shows reports.
 * `circles`: two circles' keywords, normalised, with their keys, IDs and checks (§2);
 * `keywords`: five keywords as typed, normalised, kept or refused;
 * `frames`: Facundo's alert to Ana, her station's `heard`, her `seen` and her reply, his alert to
-  the whole circle, his Position Report to Shelter 3's circle and his Storm Report to its net
-  control, byte for byte (§3, §5);
+  the whole circle, his Position Report to Shelter 3's circle, his Storm Report to its net control
+  and net control's `heard` to it, byte for byte (§3, §5);
 * `hearing`: broadcasts heard by stations with given callsigns, circles and clock, each with its
-  verdict from §4, the reports' among them.
+  verdict from §4, the reports' among them, and what the station sends at once by itself (§5).
 
 ---
 
@@ -336,3 +360,4 @@ A gateway program neither sends nor shows reports.
 | 0.2.0 | 2026-11-21 | An alert to a station whose gateway scans (D46): §5, answers go on the dial the alert was heard on; copies sent for the gateway's `scan_s`, stopped by a `heard`; a `heard` sent again unless the last has not gone out. §6, the dial (RP-4 1.5.0). §7, the dial an alert goes on and a circle's watch dial. No frame or check changes, and the test vectors stand. |
 | 0.3.0 | 2026-11-24 | Reports ([the forms design](../docs/design/06-forms.md), step 5; wishlist W33): §3, kind 5 `report` and key 8 `form`, RP-2 §8.2's map; a frame of any kind at most 512 bytes; §4, a report's verdicts; §5, a report is never answered, nor sent again for want of an answer; §7, sending one once or again every few minutes, its positions brought up to date; §8, repeats under the operator's control. Title *Alerts and reports*. Test vectors: the reports' frames and their hearing. |
 | 0.4.0 | 2026-11-28 | §2: a program may keep a circle's keyword, shown only when its operator asks and sent nowhere, so the operator can tell it to someone joining. §7: the client keeps it hidden behind **Show**, and deleting a circle stops what was still to go for it. No frame or check changes, and the test vectors stand. |
+| 0.5.0 | 2026-11-30 | A report to one station is answered (the author's decision): §5, the station it is for sends `heard` at once, by itself, as to an alert for it, its `re` the report's tag, and again when it hears the report again unless that `heard` has not gone out. A report to the whole circle is still not answered, and no report draws `seen` or `reply` or is sent again for want of an answer. §1, §3 (`to`, `re`, kind 2, net control's `heard` to the Storm Report), §7 (the client answers, and shows the sender whether the `heard` came) and §8 to match. §4 unchanged: a `heard` to a report passes the checks a `heard` to an alert does. Test vectors: net control's `heard`, and what each station sends at once by itself. |
