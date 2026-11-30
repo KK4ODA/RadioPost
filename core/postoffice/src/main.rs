@@ -46,7 +46,8 @@ usage: radiopost-po --dir DIR COMMAND
                      account, its mailbox is made too and its password shown once
   mailbox --address A
                      make an account's mailbox in the mail server now, for one that has none;
-                     its password is shown once: give it on off the air
+                     its password is shown once: give it on off the air. For a list, the
+                     mailbox its email needs (RP-6 §2.7), which keeps nothing
   password --address A
                      a new password for an account's mailbox, for a user who lost theirs; the
                      old one stops working, the new one is shown once: give it on off the air
@@ -270,6 +271,20 @@ fn code(files: &Files, a: &Args) -> Result<(), String> {
 /// What became of an account's mailbox (`crate::aftercare`): made, with its password, which is
 /// never kept, or why not.
 fn say_mailbox(mailbox: &Json) {
+    // RP-6 §2.7: a list's mailbox only lets its email in; nobody signs in to it
+    if mailbox["list"] == true {
+        match mailbox["error"].as_str() {
+            Some(e) => println!(
+                "no mailbox made: {e}\n\
+                 email to the list is refused until it has one: `mailbox --address` makes it"
+            ),
+            None => println!(
+                "mailbox made for {}: email to the list comes in, and nothing is kept there",
+                mailbox["address"].as_str().unwrap_or("the list")
+            ),
+        }
+        return;
+    }
     match (mailbox["password"].as_str(), mailbox["error"].as_str()) {
         (Some(pw), _) => println!(
             "mailbox made for {}: its password for mail programs is {pw}\n\
@@ -1152,6 +1167,9 @@ fn lists(files: &Files, a: &Args, command: &str) -> Result<(), String> {
             made["address"].as_str().unwrap_or_default(),
             made["owners"]
         );
+        if made["mailbox"].is_object() {
+            say_mailbox(&made["mailbox"]);
+        }
         return Ok(());
     }
     let answer = admin(files, "GET", "/lists", &Json::Null)?;

@@ -258,6 +258,7 @@ fn door(office: &PostOffice, smtp: &Json, what: &str) {
             known_post_offices: &known,
             max_email_bytes: 10_485_760,
             sent: &none,
+            lists: &std::collections::BTreeMap::new(),
         },
     );
     assert_eq!(rcpt, smtp["expect"]["rcpt"], "{what}: RCPT TO");

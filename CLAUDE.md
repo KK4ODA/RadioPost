@@ -574,7 +574,22 @@ HF (`KK4ODA/aether-hf`), but RadioPost is modem-independent.
   The page: Addresses' **Lists** (Refresh, the owner's form, **Who has it**), lists in **To**, the
   reader's list note and **Who has it**, `list:` levels, the desk's **Lists** tab.
   `vectors/lists.json` (story, twenty cases, eight `local` cases) is replayed by the post office,
-  the core library and the gateway. Not built: email to a list (Stalwart has no mailbox for it).
+  the core library and the gateway. **Email to a list** (D55, RP-6 1.5.0 §2.7, design §9): a list
+  gets a Stalwart mailbox when made (`mailbox_for` takes a list's address; no password shown;
+  `list --make`, the desk's **Lists** tab's **Mailbox** and **Make mailbox**, Health's
+  `lists_line`), which keeps nothing: the hook's answer at `DATA` is `hook_taking` (Stalwart's
+  `deleteRecipient`, or `discard` when only lists remain; the draft's `delete` of
+  `/envelope/to/<i>`, last first), read in Stalwart's `crates/smtp/src/inbound/hooks/`. `Door.lists`
+  (senders by list, `PostOffice::door_lists`, also in the backup's `Snapshot`): `RCPT TO` needs
+  the envelope sender a sender, `DATA` the `From:` a sender with DMARC `pass` or DKIM for its
+  domain (`list_data_why`); `submitted_why` takes `lists`, the login and the domains
+  (`signed_in_as`). `email.rs`'s `file_list_email` makes one message within the smallest
+  `attach_bytes` of `lists::email_reach`'s accounts, `PostOffice::list_email_arrived` delivers it
+  and queues `mail::list_copy` (From: the list, the sender in `Reply-To:`, `List-Id:`, signatures
+  dropped) as an `Outgoing` with `email` and `envelope_from` `postmaster@`, sent as it is
+  (`send_copy`); `Outgoing::shown` keeps the copy off the desk. Vectors: `email-door.json`'s
+  `lists` and `list_submissions`, `lists.json`'s `email`; `tests/list_email.rs` runs the hook.
+  Not built: taking RP-6 §4's part out of a list's copy.
   Alerts (W52, RP-8 Draft, D42; the author's ask of 2026-11-18) and sounds (W51):
   `radiopost::alert` is RP-8 sans clock (a circle's key by PBKDF2-HMAC-SHA256, 600 000
   iterations, its ID and check, the frame and its 8-byte HMAC tag, `hear` in RP-8 §4's order,

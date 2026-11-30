@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.78.0 |
+| **Version** | 1.79.0 |
 | **Updated** | 2026-11-30 |
 | **Describes** | RadioPost 0.1.0-beta.45 |
 | **Licence** | CC BY 4.0 |
@@ -1866,6 +1866,20 @@ and the others named, not every member.
 **Notify** sets how mail to a list arrives, as for an address. Set your group's list to
 **Time-sensitive**, and its instructions ring even when other mail is quiet.
 
+**By email.** A sender can also write to the list from an ordinary mail program, over the
+Internet: from a phone's mail app, Gmail or Outlook, or from a mail program signed in to your post
+office. Write to the list's address, from your own address as the list names it. The post office
+takes the email only when it shows that it is yours: your mail provider signs it (Gmail, Outlook
+and Yahoo do), or you signed in to your post office as that address. Otherwise the email comes
+back, refused, with the words *is a list: only its senders may write to it, each from their own
+address*. An email to a list reaches the members as a message by radio does. **Who has it** shows
+it too.
+
+Members who read their mail by email get the list's copy, from the list's address: *Maria
+Alvarez via DeKalb ARES*. **Reply** answers the sender. **Reply all** in an ordinary mail program
+includes the list. Unless you are one of its senders, the list refuses the reply: answer the
+sender alone.
+
 The lists come from your post office over the Internet. Without it, RadioPost uses the copy it
 kept, and **Who has it** cannot ask.
 
@@ -2596,7 +2610,7 @@ applying: the post office's settings name its operators.
 | **Applications** | Approve, decline or postcard the people asking for an account. | [26](#26-applications) |
 | **Accounts** | See every account and its devices; rename; revoke a lost device. | [27](#27-accounts-and-devices) |
 | **Gateways** | See the gateways registered here and from which account; unregister one. | [27](#gateways-registered-here) |
-| **Lists** | Make a list, name who keeps it; remove one. | [27](#the-post-offices-lists) |
+| **Lists** | Make a list, name who keeps it, make its mailbox; remove one. | [27](#the-post-offices-lists) |
 | **New code** | Make a one-time code for a new account or a new device. | [28](#28-codes) |
 | **Mail out** | See mail sent by radio still waiting to go out by email. | [29](#29-mail-out) |
 | **Post offices** | Know, forget or block other post offices. | [30](#30-other-post-offices) |
@@ -2715,7 +2729,7 @@ gateway's operator can also unregister it from RadioPost Gateway
 
 ### The post office's lists
 
-![The Lists tab: the county's ARES list and a net control list, each with its owners, senders and members](screens/desk-lists.png)
+![The Lists tab: the county's ARES list and a net control list, each with its owners, senders, members and mailbox at the mail server](screens/desk-lists.png)
 
 *Figure 54. Lists.*
 
@@ -2731,6 +2745,12 @@ gateways. The table shows each list with its owners, its senders, how many membe
 gateways that hold its mail. **Remove**, clicked twice, takes a list away: no more mail goes to it,
 and what it delivered stays in the mailboxes. A list's address cannot become an account: the post
 office makes no code for it and approves no application for it.
+
+Making a list also makes its mailbox at the mail server, so that email to the list comes in. The
+mailbox keeps nothing: the post office delivers the email to the members itself. Nobody signs in
+to it, so no password is shown. **Mailbox** says whether the mail server has it. If it says
+**none**, email to the list is refused: click **Make mailbox**. A red line says why when it cannot
+be made.
 
 ## 28. Codes
 
@@ -3371,3 +3391,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.77.0 | 2026-11-30 | A report to one station is answered (RP-8 0.5.0, the author's decision). Section 10.5, *Send a report*: the station named in **To** says *heard* by itself as soon as the report arrives, as for an alert, unless **Answer by itself** is unticked there; RadioPost then says *N3CALL has heard your report*. A report to everyone in the circle is still not answered. Section 9.1: a report you sent by broadcast reads *To* and the station, and one sent to one station says *heard* and the time, *not heard yet*, *waiting for the modem* or *not sent*, in the list and under the map. Sections 10.2 and 36: **Answer by itself** answers such a report too. Figure 24 retaken. |
 | 1.77.1 | 2026-11-30 | Figure 25, *Station to station*: station B's box says **Listen for P2P** answers every call until switched off. It still said the switch answered one call and then stopped, as it did before 2026-11-18; section 10's steps were already right. |
 | 1.78.0 | 2026-11-30 | Lists (RP-5 1.9.0 §6.9; wishlist W60): §13 *Lists*, an address at the post office whose mail goes to its members, written to by its senders and kept by its owners; **Refresh**, writing to one from **To**, an owner's changes, its gateways, **Who has it** under Addresses and above a message sent to it, **Reply all** leaving a list out, and **Notify** for mail to a list (new Figure 42). §25, §27 *The post office's lists*: the desk's **Lists** tab, **Make list** and **Remove** (new Figure 54; later figures renumbered). §39: *List*. |
+| 1.79.0 | 2026-11-30 | Email to a list (RP-6 1.5.0 §2.7): §13 *Lists*, a sender writing from an ordinary mail program, what the post office asks of the email, the refusal's words, and the list's copy a member reads by email. §25, §27 *The post office's lists*: a list's mailbox at the mail server, the **Mailbox** column and **Make mailbox** (Figure 54 retaken). |

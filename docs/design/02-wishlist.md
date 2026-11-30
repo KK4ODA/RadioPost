@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Draft |
-| **Version** | 0.3.66 |
+| **Version** | 0.3.67 |
 | **Updated** | 2026-11-30 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
@@ -350,8 +350,8 @@ sees who has picked it up.
 | Effort | Large: the post office's lists, delivery and who has it; `list` items and the gateway's expansion; the client's **Lists**, **To**, the reader, **Sent** and the desk's tab. |
 | Priority | **High.** It is what an emergency group's plan asks the coordinator to do, and Winlink has no way to do it. |
 | Recommendation | **Accept**, as [lists, for instructions to a group](08-lists.md) designs it, in four steps: lists at the post office, list gateways, lists at a cut-off gateway, who has it. |
-| Status | Implemented (2026-11-30): RP-5 1.9.0 and RP-7 0.13.0 with `vectors/lists.json`; the post office, the gateway's expansion, the client's **Lists** and **Who has it**, the desk's **Lists** tab (manual 1.78.0). Not built: email to a list (the design's §9). |
-| Author decision | 2026-11-30 (D54): "write it up and implement it", the four steps as proposed. |
+| Status | Implemented (2026-11-30): RP-5 1.9.0 and RP-7 0.13.0 with `vectors/lists.json`; the post office, the gateway's expansion, the client's **Lists** and **Who has it**, the desk's **Lists** tab (manual 1.78.0). Email to a list the same day (the design's §9, D55, RP-6 1.5.0 §2.7; manual 1.79.0, server guide 1.7.0). |
+| Author decision | 2026-11-30 (D54): "write it up and implement it", the four steps as proposed. Email to a list (D55): "ok, build it". |
 | Notes | A list's mail costs the same air time a member as mail to each address; what it saves is the addresses on the air (about 20 bytes against 815 for 40) and the coordinator's work. A list message sent once a month keeps every member a local user at every list gateway (RP-7 §4.4). |
 
 ---
@@ -1385,3 +1385,4 @@ not lost. A wish is reconsidered on new evidence, not on being asked again by th
 | 0.3.64 | 2026-11-29 | Statuses brought up to what is built: W33 (position reports, by mail and by broadcast) and W59 implemented in the summary as in their entries; W55 implemented, station profiles built; W56 and W57 implemented with [choosing a gateway](04-gateway-selection.md)'s Phases 2 and 4, W57's check on recorded calls owed; W17 partly implemented, its predictions shown and the order left to W58. |
 | 0.3.65 | 2026-11-30 | W33: the author's decision that a report to one station is answered with `heard` (RP-8 0.5.0). |
 | 0.3.66 | 2026-11-30 | W60, lists: instructions to a group, and who has them, accepted and implemented ([lists, for instructions to a group](08-lists.md), D54). W2's note and W34's coverage point to it. |
+| 0.3.67 | 2026-11-30 | W60: email to a list built too (D55, RP-6 1.5.0 §2.7). |

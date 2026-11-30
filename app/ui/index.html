@@ -651,7 +651,7 @@
         </div>
 
         <div class="o-pane" id="o-lists" hidden>
-          <p class="note">A list is an address here whose mail goes to its members, for a group whose coordinators send instructions to everyone during an event. Only its senders may write to it. Its members get its mail at their usual gateways and at the gateways the list names. Make it with its first owners; they keep it from their RadioPost, under Addresses.</p>
+          <p class="note">A list is an address here whose mail goes to its members, for a group whose coordinators send instructions to everyone during an event. Only its senders may write to it, by radio or by email. Its members get its mail at their usual gateways and at the gateways the list names. Make it with its first owners; they keep it from their RadioPost, under Addresses. Making it makes its mailbox at the mail server, which only lets its email in: nothing is kept there.</p>
           <form class="row" id="o-list-form">
             <input name="address" class="short" placeholder="ares@radiopost.org" spellcheck="false" autocapitalize="none" autocomplete="off" title="The list's address, at this post office: not an account's" required>
             <input name="name" class="short" placeholder="County ARES" autocomplete="off" title="What RadioPost shows for it">
@@ -660,7 +660,7 @@
           </form>
           <p class="empty" id="o-lists-none">No lists yet.</p>
           <div class="scroll"><table class="list" aria-label="Lists">
-            <thead><tr><th title="The list's name and address">List</th><th title="Who keeps it">Owners</th><th title="Who may write to it">Senders</th><th title="How many members its mail goes to, and the gateways that hold it for them">Members</th><th class="acts"></th></tr></thead>
+            <thead><tr><th title="The list's name and address">List</th><th title="Who keeps it">Owners</th><th title="Who may write to it">Senders</th><th title="How many members its mail goes to, and the gateways that hold it for them">Members</th><th title="Whether the mail server has its mailbox, without which email to the list is refused">Mailbox</th><th class="acts"></th></tr></thead>
             <tbody id="o-list-rows"></tbody>
           </table></div>
         </div>

@@ -79,6 +79,10 @@ pub struct Snapshot {
     pub known_post_offices: Vec<String>,
     /// The `Message-ID`s of the emails it sent from RadioPost, with their angle brackets.
     pub sent: BTreeSet<String>,
+    /// Its lists' senders, by the list's address in lowercase (RP-6 §2.7); none in a snapshot
+    /// from before lists took email.
+    #[serde(default)]
+    pub lists: BTreeMap<String, Vec<String>>,
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -281,7 +285,10 @@ pub fn decide(
     if hook.login.is_some() {
         return email::hook_answer(hook.draft, ok, "");
     }
-    let account = |r: &String| snapshot.accounts.contains_key(&r.to_lowercase());
+    let account = |r: &String| {
+        let r = r.to_lowercase();
+        snapshot.accounts.contains_key(&r) || snapshot.lists.contains_key(&r)
+    };
     let ours: Vec<String> = hook
         .recipients
         .iter()
@@ -307,6 +314,7 @@ pub fn decide(
         known_post_offices: &snapshot.known_post_offices,
         max_email_bytes: max,
         sent: &sent,
+        lists: &snapshot.lists,
     };
     if let Some(((reply, why), recipient)) = email::first_refusal(&hook, &door, &account, &ours) {
         log(
@@ -319,7 +327,12 @@ pub fn decide(
         return email::hook_answer(
             hook.draft,
             reply,
-            &email::refusal_text(reply, &recipient, max),
+            &if reply == mail::NOT_LISTED && snapshot.lists.contains_key(&recipient.to_lowercase())
+            {
+                email::list_refusal_text(&recipient.to_lowercase())
+            } else {
+                email::refusal_text(reply, &recipient, max)
+            },
         );
     }
     if hook.stage == "data"

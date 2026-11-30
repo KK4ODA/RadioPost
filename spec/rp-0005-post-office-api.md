@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Stable |
-| **Version** | 1.9.0 |
+| **Version** | 1.9.1 |
 | **Updated** | 2026-11-30 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
@@ -957,8 +957,9 @@ number (RP-2 §8.4).
 ### 6.9 Lists
 
 A post office MAY hold **lists**: addresses at its domains whose mail goes to their members. A
-list is no account: it holds no credential and no mailbox. Its operators make and remove lists
-(§7.8); a list's owners keep it. Each list has:
+list is no account: it holds no credential and no mailbox here, and its address at the mail
+server keeps nothing (RP-6 §2.7). Its operators make and remove lists (§7.8); a list's owners keep
+it. Each list has:
 
 | Member | Type | Meaning |
 |---|---|---|
@@ -978,7 +979,8 @@ each.
 mailbox of each member that is one of its accounts, with a serial there of its own (RP-3 §6.2),
 and on to each other member as it sends mail on (RP-6 §3). Each member gets it once, however many
 of its addresses and lists name them, and the sender gets no copy. The list's own address takes
-nothing. A message from anyone else that names the list is refused (§5.4).
+nothing. A message from anyone else that names the list is refused (§5.4). Email to a list, from
+the Internet or from a mail program, is RP-6 §2.7's.
 
 **`GET /lists`** answers the lists that name the token's account in any of their sets, in the order
 of their addresses:
@@ -1283,3 +1285,4 @@ read from the home's and every post office it knows) and `vectors/api.json` (the
 | 1.7.0 | 2026-11-24 | §5.4: a message's `from` is the statement's address as RP-0 §6.2 compares them, so a client writing `from` in lowercase (RP-0 1.5.0) is not refused under a credential issued with capitals. §7.5: a code's address is written in lowercase, and so is the credential issued with it (a post office had kept an operator's capitals, filed the account's mail under the lowercase address, and looked for it under the other). MINOR, announced (RP-0 §8.4): a post office should compare `from` so and lowercase codes' addresses; nothing taken before is refused. |
 | 1.8.0 | 2026-11-24 | Templates by fingerprint ([the forms design](../docs/design/06-forms.md), step 4): §4.7 `GET /forms/{fingerprint}`, public and unsigned, the fingerprint being the proof; §6.8 `PUT /forms/{fingerprint}`, a client handing in a template its forms use; §1's `404` covers a template not held. Test vectors: `api-account.json`'s `forms` and `forms_cases`. MINOR, announced (RP-0 §8.4): new endpoints; a post office that offers neither answers `404`, and its email shows a form it lacks by number as before. Post offices should serve and take templates, clients should hand theirs in. |
 | 1.9.0 | 2026-11-30 | Lists ([lists, for instructions to a group](../docs/design/08-lists.md), D54; wishlist W60): §6.9, addresses whose mail goes to their members, written to by their senders, kept by their owners (`GET /lists`, `PUT /lists/{address}`, `GET /lists/{address}/messages`, who has each message); §7.8, the operators' `/office/lists`; §5.4, a message naming a list its sender may not write to is refused whole, `not-authorized`; §5.8, list mail is placed at the list's gateways too, `list` items tell the gateways in a list's reach who is on it, `placing` counts a list's gateways, and a gateway ignores an item of a kind it does not know; §6.6, the same refusal for station-to-station mail; §6.7, §7.3 and §7.5, a list's address is taken, `already-have`. From DeKalb County ARES's contact plan, which has the emergency coordinator send instructions to every member. Test vectors: `lists.json`. MINOR, announced (RP-0 §8.4): a post office that holds no lists, a gateway that ignores `list` items and a client that knows nothing of them work as before. |
+| 1.9.1 | 2026-11-30 | §6.9: a list's email is RP-6 1.5.0 §2.7's, and its address at the mail server keeps nothing; §6.9 had said a list holds no mailbox, which still holds for this post office's mailboxes. |

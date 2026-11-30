@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | **Status** | Stable |
-| **Version** | 1.4.0 |
-| **Updated** | 2026-11-26 |
+| **Version** | 1.5.0 |
+| **Updated** | 2026-11-30 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | **Depends on** | RP-0, RP-1, RP-2, RP-5 |
@@ -40,10 +40,10 @@ A post office decides during the SMTP conversation, never after it. A message is
 refused with an SMTP reply the sending server passes back to its sender. A post office MUST NOT
 accept a message and send a refusal later: that sends bounces to forged senders (*backscatter*).
 
-The door judges the recipients that are accounts of the post office. Any other address at its
-domains (`postmaster@`, which RFC 5321 §4.5.1 requires, `abuse@`, the operator's own) is not
-RadioPost's to judge: the door lets the mail server have it, and the mail server delivers it to a
-mailbox of its own or refuses it as unknown.
+The door judges the recipients that are accounts of the post office, and its lists by §2.7. Any
+other address at its domains (`postmaster@`, which RFC 5321 §4.5.1 requires, `abuse@`, the
+operator's own) is not RadioPost's to judge: the door lets the mail server have it, and the mail
+server delivers it to a mailbox of its own or refuses it as unknown.
 
 It makes the checks below in order, and the first that fails gives the refusal. They rest on the
 DMARC result for the message's `From:` domain and on which domains a DKIM signature passes for:
@@ -187,8 +187,8 @@ ordinary mail programs read (RP-5 §4.1 `mail`). Mail that reaches either reache
   §2.1 finds encrypted, or carrying an executable attachment, is refused at `DATA` with
   `554 5.7.1` and §2.3's text. SMTP gives one reply to `DATA`, so the refusal is for every
   recipient, as at the door: the user's mail program shows it, and the user can send the message
-  to the others alone. A submission with no recipient who is an account here is the mail
-  server's to send: none of it goes on the air from here, and another RadioPost post office
+  to the others alone. A submission to a list here is judged by §2.7 as well. A submission with
+  no recipient who is an account or a list here is the mail server's to send: none of it goes on the air from here, and another RadioPost post office
   judges it at its own door. A message made of a submission is third-party mail by §5.1, as
   every message made from an email is. When the user who signed in is an account here, the
   recipients of a submission taken join their accept list (RP-5 §6.5). A mail server that names
@@ -220,6 +220,80 @@ changes what the radio offers.
 
 What the post office itself submits to its mail server (the email of mail sent by radio, its
 notices) is not made a RadioPost message again.
+
+### 2.7 Lists
+
+A list (RP-5 §6.9) takes email from its senders as it takes RadioPost messages from them (RP-5
+§5.4), and the post office delivers it to the members.
+
+**An address at the mail server.** A mail server refuses an address it does not know, so the
+post office gives each list one there, a mailbox or an alias, when the list is made. Nothing is
+kept at it: when the door takes a message for a list, it SHOULD tell the mail server to leave
+the list's address out of its delivery, since the post office delivers the message. Stalwart's
+MTA hooks take a `deleteRecipient` modification for that, or the action `discard` when every
+recipient was a list; the MTA Hooks draft takes a `delete` of the recipient's place in
+`/envelope/to`, or the action `discard`.
+
+**At the door.** A recipient that is one of the post office's lists is judged by §2.1's table,
+with these rows in the place of its first three:
+
+| When | Check | Refusal |
+|---|---|---|
+| `RCPT TO` | The envelope sender is one of the list's `senders` (RP-5 §6.9), compared as RP-0 §6.2 says. The null sender is not. | `550 5.7.1` |
+| `DATA` | The `From:` address is one of the list's senders, and the message passes DMARC for the `From:` domain, or a DKIM signature on it passes for that domain. | `550 5.7.1` |
+
+The size, encryption and executable rows apply as they stand, and a refusal for one recipient is
+a refusal for all, as §2.1 says. A list writes to every member, so the email must prove its
+sender: an account's accept list takes a `From:` it names unless DMARC fails, a list only when
+DMARC or DKIM passes. A known RadioPost post office's user (RP-1 §7.5) writes to a list here
+only as one of its senders. The refusal text names the list:
+
+```
+550 5.7.1 <ares@radiopost.org> is a list: only its senders may write to it, each
+550 5.7.1 from their own address.
+```
+
+**Mail a user submits** (§2.6) to a list is taken when its `From:` address is one of the list's
+senders and is the address the user signed in as. Otherwise it is refused at `DATA` with
+`550 5.7.1`, for every recipient. A list counts as a recipient here for §2.6's encryption and
+executable checks, since its mail goes on the air.
+
+**The message.** An email taken for one or more lists becomes one RadioPost message (§2.4), with
+one content ID, for every recipient here: the accounts the envelope names, then each list's
+members who are accounts here, each once, the sender left out. Its attachments are carried within
+the smallest `attach_bytes` among them (§2.4 step 5). The post office delivers it as it delivers
+a RadioPost message to the list (RP-5 §6.9): into each of their mailboxes with a serial of its
+own, its copies placed at the list's gateways too (RP-5 §5.8), and kept for who has it. It is
+third-party mail (§5.1) unless it came with §4's part and that part was used. A list the envelope
+names is delivered to whether or not `To:` or `Cc:` names it, as when it was in `Bcc:`.
+
+**The list's copy.** Each member who did not have the email itself gets the list's copy: every
+member but the sender and those the envelope, `To:` or `Cc:` names. A member here gets it in
+their mail-server mailbox (§2.6), and a member elsewhere by email. A member of two of the lists
+gets one copy, from the first list in the envelope's order. The copy is the email as it came,
+its header fields in their order, with these changes:
+
+* `From:` becomes the list's address, its display name the sender's (or the sender's address
+  when there is none), ` via ` and the list's name (or its address when it has none):
+  `From: Maria Alvarez via DeKalb ARES <ares@radiopost.org>`. The post office's mail server signs
+  mail from its own domains only, and a copy that kept the sender's `From:` would fail DMARC at
+  the member's provider.
+* `Reply-To:` is the sender's address, unless the sender wrote one, which stays: a reply reaches
+  the sender, not the list.
+* `List-Id:` (RFC 2919) names the list, its address with `.` for `@`:
+  `List-Id: DeKalb ARES <ares.radiopost.org>`. A `List-Id:` that came with the email goes.
+* The sender's `Sender:`, `Return-Path:` and `DKIM-Signature:` fields go: the change breaks the
+  signatures, and the mail server signs the copy for the list's domain.
+
+The new fields come first (`From:`, `Reply-To:` when written, `List-Id:`), then the email's own,
+then its body as it came. The `Message-ID` is kept, so §2.6 finds the copy in a member's mailbox
+here. The copy's envelope sender is `postmaster@` the list's domain, so failure reports reach the
+operators, not the sender. A copy of mail that came with §4's part keeps the part: a RadioPost
+post office that receives the copy converts the email, since §4's check of the recipient against
+the message's `to` and `cc` fails for a member.
+
+Test vectors: `vectors/email-door.json`'s `lists` and `list_submissions`; `vectors/lists.json`'s
+`email`.
 
 ---
 
@@ -437,8 +511,8 @@ and the session files.
 
 * **Business.** The refusal text and the footer say amateur radio carries no business; operators
   stop traffic that breaks the rules once they know of it (§97.219(c)).
-* **Encryption** is refused wherever an email becomes a RadioPost message: at the door (§2.1),
-  and in mail a user submits to an account here (§2.6). So no email puts anything encrypted on
+* **Encryption** is refused wherever an email becomes a RadioPost message: at the door (§2.1,
+  §2.7), and in mail a user submits to an account or a list here (§2.6). So no email puts anything encrypted on
   the air (§97.113(a)(4)).
 
 ---
@@ -465,3 +539,4 @@ and the session files.
 | 1.2.0 | 2026-11-24 | §2.4: the message made of an email has its addresses in lowercase, both parts (RP-0 1.5.0 §6.2); only the domains had been. §4: the message's `from` is the statement's address as RP-0 §6.2 compares them. Test vectors: `jorge-outlook` in `email-in.json` writes its addresses in capitals. MINOR, announced (RP-0 §8.4): a post office should lowercase the addresses it takes from an email; nothing a receiver takes changes. |
 | 1.3.0 | 2026-11-24 | §3.1: a form's positions get a map link each in the email, an OpenStreetMap link and a `geo:` URI (RFC 5870) under `Maps:` after the form's lines ([the forms design](../docs/design/06-forms.md), step 3; the author's choice of both links). Test vectors: `shelter3-storm` and `shelter3-206` and the zooms (`map_zooms`) in `email-out.json`. MINOR, announced (RP-0 §8.4): a SHOULD; a post office that writes no maps still sends the form's text. Post offices should add them. |
 | 1.4.0 | 2026-11-26 | §2.6: mail a user submits from a mail program is refused at `DATA` (`554 5.7.1`) when a recipient is an account here and §2.1 finds it encrypted or carrying an executable attachment; a submission with no recipient here is the mail server's alone. §5.2 names both places. Such mail had become a RadioPost message unjudged, so a user could put encrypted mail on the air, against §97.113(a)(4). Test vectors: `submissions` in `email-door.json`. MINOR, announced (RP-0 §8.4): nothing another program sends or reads changes; a post office that makes messages of submitted mail should add the refusal. |
+| 1.5.0 | 2026-11-30 | §2.7, email to a list ([lists](../docs/design/08-lists.md) §9, D55): a list has an address at the mail server, which keeps nothing; the door takes a list's mail from its senders alone, shown by DMARC or DKIM for the `From:` domain, and a submission from a sender signed in as its `From:` address; the post office makes one RadioPost message for every account here and delivers it as list mail by radio; each member who did not have the email gets the list's copy, from the list's address with the sender in `Reply-To:` and a `List-Id:`. §2.1, §2.6 and §5.2 name lists. Email to a list had been refused at the mail server, so a coordinator with the Internet and no radio could not write to one, and a member's reply to all by email lost the list. Test vectors: `email-door.json`'s `lists` and `list_submissions`, `lists.json`'s `email`. MINOR, announced (RP-0 §8.4): a post office that holds no lists does nothing new; one that holds them should take their email. |

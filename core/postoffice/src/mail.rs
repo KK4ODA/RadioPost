@@ -50,6 +50,14 @@ pub struct Door<'a> {
     pub max_email_bytes: u64,
     /// The `Message-ID`s of the emails it sent from RadioPost (§3.1), with their angle brackets.
     pub sent: &'a dyn Fn(&str) -> bool,
+    /// Its lists' senders, by the list's address in lowercase (§2.7, RP-5 §6.9).
+    pub lists: &'a BTreeMap<String, Vec<String>>,
+}
+
+/// Whether `address` is one of a list's `senders`, compared as RP-0 §6.2 says.
+#[must_use]
+pub fn is_sender(address: &str, senders: &[String]) -> bool {
+    senders.iter().any(|s| radiopost::address::same(s, address))
 }
 
 /// The mail server's verdicts on an email.
@@ -211,6 +219,19 @@ pub fn rcpt(sender: &str, recipient: &str, door: &Door<'_>) -> &'static str {
 /// `rcpt`, and why, in a few words for the operator's log.
 #[must_use]
 pub fn rcpt_why(sender: &str, recipient: &str, door: &Door<'_>) -> (&'static str, &'static str) {
+    if let Some(senders) = door.lists.get(&recipient.to_lowercase()) {
+        // §2.7: a list takes mail from its senders alone, never from the null sender
+        return if sender.is_empty() {
+            (NOT_LISTED, "the null sender, to a list")
+        } else if is_sender(sender, senders) {
+            (OK_RCPT, "the envelope sender is one of the list's senders")
+        } else {
+            (
+                NOT_LISTED,
+                "the envelope sender is not one of the list's senders",
+            )
+        };
+    }
     let Some(accept) = door.accounts.get(&recipient.to_lowercase()) else {
         return (OK_RCPT, "no account here: the mail server's");
     };
@@ -250,6 +271,9 @@ pub fn data_why(
     verdicts: &Verdicts<'_>,
     door: &Door<'_>,
 ) -> (&'static str, &'static str) {
+    if let Some(senders) = door.lists.get(&recipient.to_lowercase()) {
+        return list_data_why(raw, senders, verdicts, door);
+    }
     let Some(accept) = door.accounts.get(&recipient.to_lowercase()) else {
         return (OK_DATA, "no account here: the mail server's");
     };
@@ -281,16 +305,55 @@ pub fn data_why(
             return (NOT_LISTED, "the From: address is not on the accept list");
         }
     }
+    carried(raw, &email, door)
+}
+
+/// §2.1's last rows, for a sender already taken: the size, then what the radio may not carry.
+fn carried(raw: &[u8], email: &Email<'_>, door: &Door<'_>) -> (&'static str, &'static str) {
     if raw.len() as u64 > door.max_email_bytes {
         return (TOO_LARGE, "larger than max_email_bytes");
     }
-    if encrypted(&email) {
+    if encrypted(email) {
         return (NOT_ALLOWED, "encrypted");
     }
-    if executable(&email) {
+    if executable(email) {
         return (NOT_ALLOWED, "an executable attachment");
     }
     (OK_DATA, "taken")
+}
+
+/// §2.7 at `DATA` for a list: its `From:` is one of the list's senders, shown by DMARC or by a
+/// DKIM signature for the `From:` domain, since a list writes to every member; then §2.1's
+/// size, encryption and executable checks.
+fn list_data_why(
+    raw: &[u8],
+    senders: &[String],
+    verdicts: &Verdicts<'_>,
+    door: &Door<'_>,
+) -> (&'static str, &'static str) {
+    let Some(email) = parse(raw) else {
+        return (NOT_LISTED, "not readable as an email");
+    };
+    let header_from = first_address(&email).unwrap_or_default();
+    if !is_sender(&header_from, senders) {
+        return (
+            NOT_LISTED,
+            "the From: address is not one of the list's senders",
+        );
+    }
+    let domain = domain_of(&header_from);
+    let shown = verdicts.dmarc.eq_ignore_ascii_case("pass")
+        || verdicts
+            .dkim_pass
+            .iter()
+            .any(|d| d.to_lowercase() == domain);
+    if !shown {
+        return (
+            NOT_LISTED,
+            "neither DMARC nor DKIM passes for the From: domain",
+        );
+    }
+    carried(raw, &email, door)
 }
 
 /// The door's two answers, `RCPT TO` and then `DATA` (`None` when the recipient was refused).
@@ -314,15 +377,44 @@ pub fn door(
 /// judged. But each recipient here gets a RadioPost message that goes on the air, so with any
 /// recipient here §2.1's encryption and executable checks refuse it, for every recipient: SMTP
 /// gives one reply to `DATA`.
+///
+/// A list among the recipients (§2.7) takes it only when its `From:` address is one of the
+/// list's senders and the address `login` signed in as (`signed_in_as`, with the post office's
+/// `domains`); otherwise it is refused, for every recipient. A list counts as a recipient here.
 #[must_use]
 pub fn submitted_why(
     recipients: &[String],
     raw: &[u8],
     accounts: &BTreeMap<String, Vec<String>>,
+    lists: &BTreeMap<String, Vec<String>>,
+    login: &str,
+    domains: &[String],
 ) -> (&'static str, &'static str) {
-    if !recipients
+    let named: Vec<&Vec<String>> = recipients
         .iter()
-        .any(|r| accounts.contains_key(&r.to_lowercase()))
+        .filter_map(|r| lists.get(&r.to_lowercase()))
+        .collect();
+    if !named.is_empty() {
+        let header_from = parse(raw)
+            .and_then(|e| first_address(&e))
+            .unwrap_or_default();
+        if !named.iter().all(|senders| is_sender(&header_from, senders)) {
+            return (
+                NOT_LISTED,
+                "the From: address is not one of the list's senders",
+            );
+        }
+        if !signed_in_as(login, &header_from, domains) {
+            return (
+                NOT_LISTED,
+                "the From: address is not the address signed in as",
+            );
+        }
+    }
+    if named.is_empty()
+        && !recipients
+            .iter()
+            .any(|r| accounts.contains_key(&r.to_lowercase()))
     {
         return (OK_DATA, "no account here: the mail server's");
     }
@@ -337,6 +429,130 @@ pub fn submitted_why(
         return (NOT_ALLOWED, "an executable attachment");
     }
     (OK_DATA, "taken")
+}
+
+/// An email's `From:` address and the addresses of its `To:` and `Cc:`, in lowercase (RP-0
+/// §6.2); `None` when it has no `From:` address.
+#[must_use]
+pub fn sender_and_named(raw: &[u8]) -> Option<(String, Vec<String>)> {
+    let email = parse(raw)?;
+    let sender = address(&first_address(&email)?);
+    let mut named = addresses(email.to());
+    named.extend(addresses(email.cc()));
+    Some((sender, named))
+}
+
+/// Whether a mail server's `login` names `address`: the address itself, or, for a login without
+/// a domain, its local part at one of the post office's `domains`, as a mail server may name an
+/// account either way (RP-0 §6.2's comparison).
+#[must_use]
+pub fn signed_in_as(login: &str, address: &str, domains: &[String]) -> bool {
+    if login.contains('@') {
+        return radiopost::address::same(login, address);
+    }
+    let Some((local, domain)) = address.rsplit_once('@') else {
+        return false;
+    };
+    local.eq_ignore_ascii_case(login) && domains.iter().any(|d| d.eq_ignore_ascii_case(domain))
+}
+
+// -- §2.7: email to a list -----------------------------------------------------------------------
+
+/// The fields the list's copy leaves out of the email as it came (§2.7): those it writes anew,
+/// the sender's `Sender:` and `Return-Path:`, and the signatures its change of `From:` breaks.
+const LIST_COPY_DROPS: [&str; 5] = ["from", "sender", "list-id", "dkim-signature", "return-path"];
+
+/// A header block's fields, each with its folded lines and its line ends.
+fn header_fields<'a>(head: &'a [u8], eol: &[u8]) -> Vec<Vec<&'a [u8]>> {
+    let mut fields: Vec<Vec<&[u8]>> = Vec::new();
+    let mut rest = head;
+    loop {
+        let (line, more) = match rest.windows(eol.len()).position(|w| w == eol) {
+            Some(i) => (&rest[..i], Some(&rest[i + eol.len()..])),
+            None => (rest, None),
+        };
+        let folded = matches!(line.first(), Some(b' ' | b'\t'));
+        match fields.last_mut() {
+            Some(field) if folded => field.push(line),
+            _ => fields.push(vec![line]),
+        }
+        match more {
+            Some(m) => rest = m,
+            None => return fields,
+        }
+    }
+}
+
+/// A field's name, in lowercase.
+fn field_name(field: &[&[u8]]) -> String {
+    let first = field.first().copied().unwrap_or_default();
+    let name = first.split(|b| *b == b':').next().unwrap_or_default();
+    String::from_utf8_lossy(name).trim().to_ascii_lowercase()
+}
+
+/// §2.7: the list's copy of an email it took. `From:` becomes the list's address, named for the
+/// sender and the list; `Reply-To:` the sender's address, unless the sender wrote one;
+/// `List-Id:` (RFC 2919) names the list; the sender's `Sender:`, `DKIM-Signature:` and
+/// `Return-Path:` go. The rest is as it came, in its order. `None` for an email with no `From:`
+/// address.
+#[must_use]
+pub fn list_copy(raw: &[u8], list_address: &str, list_name: &str) -> Option<Vec<u8>> {
+    let email = parse(raw)?;
+    let author = email.from()?.first()?;
+    let sender = address(author.address.as_deref()?);
+    let who = author
+        .name
+        .as_deref()
+        .filter(|n| !n.is_empty())
+        .map_or_else(|| sender.clone(), str::to_owned);
+    let eol: &[u8] = if raw.windows(4).any(|w| w == b"\r\n\r\n") {
+        b"\r\n"
+    } else {
+        b"\n"
+    };
+    let blank = [eol, eol].concat();
+    let split = raw
+        .windows(blank.len())
+        .position(|w| w == blank.as_slice())?;
+    let (head, body) = (&raw[..split], &raw[split + blank.len()..]);
+    let called = if list_name.is_empty() {
+        list_address
+    } else {
+        list_name
+    };
+    let (local, domain) = list_address.rsplit_once('@')?;
+    let ident = format!("{local}.{domain}");
+    let list_id = if list_name.is_empty() {
+        format!("<{ident}>")
+    } else {
+        display(list_name, &ident)
+    };
+    let fields = header_fields(head, eol);
+    let mut written = vec![format!(
+        "From: {}",
+        display(&format!("{who} via {called}"), list_address)
+    )];
+    if !fields.iter().any(|f| field_name(f) == "reply-to") {
+        written.push(format!("Reply-To: {sender}"));
+    }
+    written.push(format!("List-Id: {list_id}"));
+    let mut out = Vec::with_capacity(raw.len() + 256);
+    for line in &written {
+        out.extend_from_slice(line.as_bytes());
+        out.extend_from_slice(eol);
+    }
+    for field in fields
+        .iter()
+        .filter(|f| !LIST_COPY_DROPS.contains(&field_name(f).as_str()))
+    {
+        for line in field {
+            out.extend_from_slice(line);
+            out.extend_from_slice(eol);
+        }
+    }
+    out.extend_from_slice(eol);
+    out.extend_from_slice(body);
+    Some(out)
 }
 
 // -- §2.4: email to message ----------------------------------------------------------------------

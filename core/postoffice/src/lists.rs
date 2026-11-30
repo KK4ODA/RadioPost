@@ -5,15 +5,21 @@
 //! placed at its gateways as well as each member's usual ones, and `list` items in the copies
 //! stream tell the gateways in its reach who is on it (RP-5 §5.8), for local delivery while cut
 //! off (RP-7 §4.4).
+//!
+//! Email to a list (RP-6 §2.7): the door judges it by the list's senders (`crate::mail`), the
+//! post office makes one RadioPost message for every account here ([`email_reach`]) and delivers
+//! it as list mail ([`PostOffice::list_email_arrived`]), and each member who did not have the
+//! email gets the list's copy (`crate::mail::list_copy`) through `outgoing`, from
+//! `postmaster@`.
 
 use std::collections::BTreeMap;
 
 use radiopost::message::{Message, key};
-use radiopost::{ErrorCode, address, callsign, cbor};
+use radiopost::{ErrorCode, address, base64url, callsign, cbor};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value as Json, json};
 
-use crate::office::{PostOffice, Response, is_entry, problem};
+use crate::office::{Outgoing, PostOffice, Response, is_entry, problem};
 
 /// RP-5 §6.9: a list's members, at most.
 pub const MEMBERS_MAX: usize = 1000;
@@ -210,6 +216,62 @@ pub fn checked(body: &Json) -> Result<MailList, ErrorCode> {
     })
 }
 
+/// RP-6 §2.7: who an email taken for lists reaches.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct EmailReach {
+    /// The accounts here that get its one RadioPost message, in order.
+    pub radio: Vec<String>,
+    /// Each list's copy, in the envelope's order: the list's address and where its copy goes.
+    pub copies: Vec<(String, Vec<String>)>,
+}
+
+/// RP-6 §2.7: who an email reaches whose envelope names lists. `envelope` is its recipients
+/// here (accounts and lists, in lowercase), `sender` its `From:` address, `named` the addresses
+/// of its `To:` and `Cc:`. The RadioPost message goes to the accounts the envelope names, then to
+/// each list's members who are accounts here, each once, the sender left out. Each list's copy
+/// goes to its members but the sender and those the envelope, `To:` or `Cc:` names, who have the
+/// email itself, a member once, from the first list that has them.
+#[must_use]
+pub fn email_reach(
+    envelope: &[String],
+    sender: &str,
+    named: &[String],
+    lists: &BTreeMap<String, MailList>,
+    is_account: &dyn Fn(&str) -> bool,
+) -> EmailReach {
+    let mut radio: Vec<String> = envelope.iter().filter(|r| is_account(r)).cloned().collect();
+    for list in envelope.iter().filter_map(|r| lists.get(r)) {
+        for m in &list.members {
+            if is_account(m) && !address::same(m, sender) && !radio.contains(m) {
+                radio.push(m.clone());
+            }
+        }
+    }
+    let had = |m: &str| {
+        address::same(m, sender)
+            || envelope.iter().any(|r| address::same(r, m))
+            || named.iter().any(|r| address::same(r, m))
+    };
+    let mut given: Vec<String> = Vec::new();
+    let mut copies = Vec::new();
+    for r in envelope {
+        let Some(list) = lists.get(r) else {
+            continue;
+        };
+        let to: Vec<String> = list
+            .members
+            .iter()
+            .filter(|m| !had(m) && !given.contains(m))
+            .cloned()
+            .collect();
+        given.extend(to.iter().cloned());
+        if !to.is_empty() {
+            copies.push((r.clone(), to));
+        }
+    }
+    EmailReach { radio, copies }
+}
+
 /// The message's `to` and `cc` in lowercase, in its order (RP-0 §6.2).
 fn written(message: &Message) -> Vec<String> {
     message
@@ -274,6 +336,13 @@ impl PostOffice {
     /// RP-5 §6.9: each list a message named keeps it, with the members it went to, for who has
     /// it; what is older than [`KEPT_S`] goes.
     pub(crate) fn lists_took(&mut self, message: &Message) {
+        let named = self.named_lists(message);
+        self.lists_took_by(&named, message);
+    }
+
+    /// [`PostOffice::lists_took`] for the lists `named`, as an email's envelope names them (RP-6
+    /// §2.7).
+    fn lists_took_by(&mut self, named: &[String], message: &Message) {
         let from = message.from().unwrap_or("").to_owned();
         let subject = message
             .map()
@@ -282,15 +351,15 @@ impl PostOffice {
             .unwrap_or("")
             .to_owned();
         let now = self.now();
-        for name in self.named_lists(message) {
-            let members = self.state.lists[&name]
+        for name in named.iter().filter(|n| self.state.lists.contains_key(*n)) {
+            let members = self.state.lists[name]
                 .members
                 .iter()
                 .filter(|m| !address::same(m, &from))
                 .cloned()
                 .collect();
             self.state.list_messages.push(ListMessage {
-                list: name,
+                list: name.clone(),
                 id: message.content_id().text(),
                 from: from.clone(),
                 subject: subject.clone(),
@@ -301,6 +370,117 @@ impl PostOffice {
         self.state
             .list_messages
             .retain(|m| now.saturating_sub(m.taken) < KEPT_S);
+    }
+
+    /// Each list's senders, by its address, for the door (RP-6 §2.7).
+    #[must_use]
+    pub fn door_lists(&self) -> BTreeMap<String, Vec<String>> {
+        self.state
+            .lists
+            .iter()
+            .map(|(at, l)| (at.clone(), l.senders.clone()))
+            .collect()
+    }
+
+    /// RP-6 §2.7: who an email reaches whose envelope names lists here (`envelope`: its
+    /// recipients that are accounts or lists here, in lowercase); `None` when it has no
+    /// `From:` address.
+    #[must_use]
+    pub fn email_reach(&self, envelope: &[String], raw: &[u8]) -> Option<EmailReach> {
+        let (sender, named) = crate::mail::sender_and_named(raw)?;
+        let envelope: Vec<String> = envelope.iter().map(|r| address::lowercase(r)).collect();
+        Some(email_reach(
+            &envelope,
+            &sender,
+            &named,
+            &self.state.lists,
+            &|a| self.is_account(a),
+        ))
+    }
+
+    /// RP-6 §2.7: an email taken for `lists`, made into `message`, arrives: each of `reach`'s
+    /// accounts gets it once with a serial of its own, its copies at the lists' gateways too (RP-5
+    /// §5.8); the lists keep it for who has it; and each list's copy of `raw` waits in `outgoing`,
+    /// from `postmaster@` the list's domain. The email's `Message-ID` is kept, as for any email.
+    pub fn list_email_arrived(
+        &mut self,
+        reach: &EmailReach,
+        lists: &[String],
+        message: &Message,
+        third_party: bool,
+        message_id: Option<&str>,
+        raw: &[u8],
+    ) {
+        let air = crate::air_form(message, self.config.compress);
+        let field = |k| message.map().get(k);
+        let subject = field(key::SUBJECT)
+            .and_then(cbor::Value::as_text)
+            .unwrap_or("")
+            .to_owned();
+        let priority = field(key::PRIORITY)
+            .and_then(cbor::Value::as_u64)
+            .unwrap_or(0);
+        let from = message.from().unwrap_or("").to_owned();
+        let id = message.content_id().text();
+        let mut gateways: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for list in lists.iter().filter_map(|l| self.state.lists.get(l)) {
+            for m in &list.members {
+                let held = gateways.entry(m.clone()).or_default();
+                for g in &list.gateways {
+                    if !held.contains(g) {
+                        held.push(g.clone());
+                    }
+                }
+            }
+        }
+        for a in &reach.radio {
+            let has_it = self
+                .state
+                .mailboxes
+                .get(a)
+                .is_some_and(|b| b.iter().any(|w| w.id == id));
+            if has_it {
+                continue;
+            }
+            let serial = self.next_mailbox_serial(a);
+            let also = gateways.get(a).cloned().unwrap_or_default();
+            self.deliver_placing(
+                a,
+                serial,
+                &air,
+                &from,
+                &subject,
+                priority,
+                third_party,
+                &also,
+            );
+        }
+        if let Some(mid) = message_id {
+            self.state
+                .email_ids
+                .insert(cbor::hex(&message.content_id().0), mid.to_owned());
+        }
+        self.lists_took_by(lists, message);
+        for (list, to) in &reach.copies {
+            let name = self
+                .state
+                .lists
+                .get(list)
+                .map(|l| l.name.clone())
+                .unwrap_or_default();
+            let Some(copy) = crate::mail::list_copy(raw, list, &name) else {
+                continue;
+            };
+            self.state.outgoing.push(Outgoing {
+                id: id.clone(),
+                air: base64url::encode(&crate::air_form(message, self.config.compress)),
+                to: to.clone(),
+                route: None,
+                queued: self.now(),
+                email: Some(base64url::encode(&copy)),
+                envelope_from: Some(format!("postmaster@{}", crate::office::domain_of(list))),
+            });
+        }
     }
 
     /// RP-5 §5.8: the gateways a list's members are told to: its own `gateways`, then its

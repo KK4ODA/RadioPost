@@ -205,8 +205,11 @@ def reported_message_id(message: EmailMessage) -> str | None:
 
 
 def door(envelope: dict[str, Any], raw: bytes, ctx: dict[str, Any]) -> dict[str, str | None]:
-    """§2.1, in the table's order: the reply to RCPT TO, then to DATA (None if not reached)."""
+    """§2.1, in the table's order: the reply to RCPT TO, then to DATA (None if not reached). A
+    list's address is judged by §2.7."""
     sender, recipient = envelope["mail_from"], envelope["rcpt_to"]
+    if rp.address(recipient) in ctx.get("lists", {}):
+        return list_door(sender, rp.address(recipient), raw, ctx)
     accounts = ctx["accounts"]
     known = [d.lower() for d in ctx["known_post_offices"]]
     if recipient.lower() not in accounts:
@@ -235,16 +238,140 @@ def door(envelope: dict[str, Any], raw: bytes, ctx: dict[str, Any]) -> dict[str,
     return {"rcpt": OK_RCPT, "data": OK_DATA}
 
 
+def is_sender(addr: str, senders: list[str]) -> bool:
+    """RP-5 §6.9: whether `addr` is one of a list's senders, compared as RP-0 §6.2 says."""
+    return rp.among(addr, senders)
+
+
+def list_door(
+    sender: str, recipient: str, raw: bytes, ctx: dict[str, Any]
+) -> dict[str, str | None]:
+    """§2.7: a list's address, judged with its senders in the place of an accept list. A list
+    writes to every member, so the email must prove its sender: DMARC passes for the `From:`
+    domain, or a DKIM signature passes for that domain."""
+    senders = ctx["lists"][recipient]
+    if not sender or not is_sender(sender, senders):
+        return {"rcpt": NOT_LISTED, "data": None}
+    message = parse(raw)
+    header_from = message["From"].addresses[0].addr_spec
+    dkim = [d.lower() for d in ctx["dkim_pass"]]
+    shown = ctx["dmarc"] == "pass" or domain_of(header_from) in dkim
+    if not (is_sender(header_from, senders) and shown):
+        return {"rcpt": OK_RCPT, "data": NOT_LISTED}
+    if len(raw) > ctx["max_email_bytes"]:
+        return {"rcpt": OK_RCPT, "data": TOO_LARGE}
+    if encrypted(message) or executable(message):
+        return {"rcpt": OK_RCPT, "data": NOT_ALLOWED}
+    return {"rcpt": OK_RCPT, "data": OK_DATA}
+
+
 def submitted(envelope: dict[str, Any], raw: bytes, ctx: dict[str, Any]) -> dict[str, str]:
     """§2.6: mail a signed-in user submits. Every RCPT TO is taken, whoever signed in; at DATA,
-    with any recipient an account here, §2.1's encryption and executable checks refuse it for
-    all, since its message goes on the air. Sender and size are not judged."""
-    here = [r for r in envelope["rcpt_to"] if r.lower() in ctx["accounts"]]
+    with any recipient an account or a list here, §2.1's encryption and executable checks refuse
+    it for all, since its message goes on the air. Sender and size are not judged, but a list
+    (§2.7) takes it only when its `From:` address is one of the list's senders and the address
+    the user signed in as."""
+    lists = ctx.get("lists", {})
+    rcpts = [rp.address(r) for r in envelope["rcpt_to"]]
+    named = [r for r in rcpts if r in lists]
+    here = [r for r in rcpts if r in ctx["accounts"] or r in lists]
+    if named:
+        header_from = parse(raw)["From"].addresses[0].addr_spec
+        login = envelope.get("login", envelope["mail_from"])
+        senders_all = all(is_sender(header_from, lists[r]) for r in named)
+        if not (senders_all and rp.same_address(header_from, login)):
+            return {"rcpt": OK_RCPT, "data": NOT_LISTED}
     if here:
         message = parse(raw)
         if encrypted(message) or executable(message):
             return {"rcpt": OK_RCPT, "data": NOT_ALLOWED}
     return {"rcpt": OK_RCPT, "data": OK_DATA}
+
+
+# -- §2.7: email to a list -----------------------------------------------------------------------
+
+# The fields a list's copy leaves out of the email as it came: those it writes anew, the sender's
+# `Sender:` and `Return-Path:`, and the signatures its change of `From:` breaks.
+LIST_COPY_DROPS = {"from", "sender", "list-id", "dkim-signature", "return-path"}
+
+
+def header_fields(head: bytes, eol: bytes) -> list[bytes]:
+    """The fields of a header block, each with its folded lines and its line end."""
+    fields: list[bytes] = []
+    for line in head.split(eol):
+        if line[:1] in {b" ", b"\t"} and fields:
+            fields[-1] += line + eol
+        else:
+            fields.append(line + eol)
+    return fields
+
+
+def list_copy(raw: bytes, list_address: str, list_name: str) -> bytes:
+    """§2.7: the list's copy of an email it took. `From:` becomes the list's address, named for
+    the sender and the list; `Reply-To:` the sender's address, unless the sender wrote one;
+    `List-Id:` (RFC 2919) names the list; the sender's `Sender:`, `DKIM-Signature:` and
+    `Return-Path:` go. The rest is as it came, in its order."""
+    eol = b"\r\n" if b"\r\n\r\n" in raw else b"\n"
+    head, _, body = raw.partition(eol + eol)
+    author = parse(raw)["From"].addresses[0]
+    sender = address(author.addr_spec)
+    fields = header_fields(head, eol)
+    called = list_name or list_address
+    written = [f"From: {display(f'{author.display_name or sender} via {called}', list_address)}"]
+    if not any(field_name(f) == "reply-to" for f in fields):
+        written.append(f"Reply-To: {sender}")
+    written.append(f"List-Id: {list_id(list_address, list_name)}")
+    kept = [f for f in fields if field_name(f) not in LIST_COPY_DROPS]
+    new = b"".join(line.encode() + eol for line in written)
+    return new + b"".join(kept) + eol + body
+
+
+def field_name(field: bytes) -> str:
+    """A header field's name, in lowercase."""
+    return field.split(b":", 1)[0].strip().decode("ascii", "replace").lower()
+
+
+def list_id(list_address: str, list_name: str) -> str:
+    """RFC 2919: the list's name and its address with `.` for `@`."""
+    local, _, domain = list_address.partition("@")
+    ident = f"{local}.{domain}"
+    return display(list_name, ident) if list_name else f"<{ident}>"
+
+
+def list_reach(envelope: list[str], raw: bytes, ctx: dict[str, Any]) -> dict[str, Any]:
+    """§2.7: who an email taken for lists reaches. `radio`: the accounts here that get its one
+    RadioPost message, those the envelope names first, then each list's members, each once, its
+    sender left out. `attach_bytes`: the smallest of theirs. `copies`: each list's copy and where
+    it goes, a member once, from the first list in the envelope's order that has them: every
+    member but the sender and those the envelope, `To:` or `Cc:` names, who have the email
+    itself."""
+    lists, accounts = ctx["lists"], ctx["accounts"]
+    message = parse(raw)
+    sender = address(message["From"].addresses[0].addr_spec)
+    named = [
+        address(a.addr_spec)
+        for h in ("To", "Cc")
+        if message[h] is not None
+        for a in message[h].addresses
+    ]
+    here = [address(r) for r in envelope]
+    radio = [r for r in here if r in accounts]
+    for r in here:
+        for m in lists.get(r, {}).get("members", []):
+            if m in accounts and m != sender and m not in radio:
+                radio.append(m)
+    attach = min((accounts[a] for a in radio), default=ctx["max_air_bytes"])
+    left_out = {sender, *here, *named}
+    copies, given = [], set()
+    for r in here:
+        if r not in lists:
+            continue
+        to = [m for m in lists[r]["members"] if m not in left_out and m not in given]
+        given.update(to)
+        if to:
+            email_out = list_copy(raw, r, lists[r]["name"]).decode("utf-8")
+            copies.append({"list": r, "to": to, "email": email_out})
+    return {"radio": radio, "attach_bytes": attach, "copies": copies}
 
 
 # -- §2.4: email to message ----------------------------------------------------------------------

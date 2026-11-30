@@ -2,7 +2,7 @@
   "radiopost_vectors": "Email at the door: taken or refused",
   "format": 1,
   "specs": {
-    "RP-6": "§2.1, §2.2, §2.6"
+    "RP-6": "§2.1, §2.2, §2.6, §2.7"
   },
   "made_by": "tools/vectors/make.py",
   "rule": "A post office with `context`'s accounts, accept lists and known post offices, given the envelope, the email and the mail server's DMARC and DKIM verdicts, answers `RCPT TO` and then `DATA` with `expect` (code and enhanced status; the text is its own). `data` is null when the recipient was refused. A case's `max_email_bytes` replaces the context's.",
@@ -21,6 +21,14 @@
       "hampost.org"
     ],
     "max_email_bytes": 10485760,
+    "lists": {
+      "ares@radiopost.org": [
+        "facundo@radiopost.org",
+        "maria@example.com",
+        "ana@hampost.org",
+        "club@radiopost.org"
+      ]
+    },
     "sent_by_this_post_office": {
       "<kdj2eowb2e7wqq4y5ttq@radiopost.org>": "50d3a23ac1d13f684398ece7"
     }
@@ -388,6 +396,295 @@
         "shelter3@radiopost.org"
       ],
       "email": "From: Club <club@radiopost.org>\r\nTo: shelter3@radiopost.org\r\nSubject: Test\r\nDate: Mon, 09 Nov 2026 14:40:00 +0000\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"x\"\r\n\r\n--x\r\nContent-Type: text/plain\r\n\r\nSee the program.\r\n--x\r\nContent-Type: application/octet-stream\r\nContent-Disposition: attachment; filename=\"Photos.EXE\"\r\nContent-Transfer-Encoding: base64\r\n\r\nTVqQAAMAAAAEAAAA\r\n--x--\r\n",
+      "expect": {
+        "rcpt": "250 2.1.5",
+        "data": "554 5.7.1"
+      }
+    }
+  ],
+  "lists_rule": "RP-6 §2.7: a recipient that is one of `context`'s lists, its senders given by its address. `RCPT TO` is taken when the envelope sender is one of them (never the null sender); `DATA` when the `From:` address is one of them and the mail server's verdicts show it: DMARC `pass`, or a DKIM signature passing for the `From:` domain. Then §2.1's size, encryption and executable checks, as for an account. Read as `cases` are.",
+  "lists": [
+    {
+      "what": "a sender, DMARC pass",
+      "mail_from": "maria@example.com",
+      "rcpt_to": "ares@radiopost.org",
+      "email": "From: Maria Alvarez <maria@example.com>\r\nTo: ares@radiopost.org\r\nSubject: Test\r\nDate: Mon, 09 Nov 2026 14:40:00 +0000\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=\"utf-8\"\r\n\r\nHello.\r\n",
+      "dmarc": "pass",
+      "dkim_pass": [
+        "example.com"
+      ],
+      "expect": {
+        "rcpt": "250 2.1.5",
+        "data": "250 2.0.0"
+      }
+    },
+    {
+      "what": "a sender, a DKIM signature for the `From:` domain, no DMARC",
+      "mail_from": "maria@example.com",
+      "rcpt_to": "ares@radiopost.org",
+      "email": "From: Maria Alvarez <maria@example.com>\r\nTo: ares@radiopost.org\r\nSubject: Test\r\nDate: Mon, 09 Nov 2026 14:40:00 +0000\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=\"utf-8\"\r\n\r\nHello.\r\n",
+      "dmarc": "none",
+      "dkim_pass": [
+        "example.com"
+      ],
+      "expect": {
+        "rcpt": "250 2.1.5",
+        "data": "250 2.0.0"
+      }
+    },
+    {
+      "what": "a sender with other capitals, DMARC pass",
+      "mail_from": "Maria@EXAMPLE.com",
+      "rcpt_to": "ares@radiopost.org",
+      "email": "From: Maria@EXAMPLE.com\r\nTo: ares@radiopost.org\r\nSubject: Test\r\nDate: Mon, 09 Nov 2026 14:40:00 +0000\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=\"utf-8\"\r\n\r\nHello.\r\n",
+      "dmarc": "pass",
+      "dkim_pass": [
+        "example.com"
+      ],
+      "expect": {
+        "rcpt": "250 2.1.5",
+        "data": "250 2.0.0"
+      }
+    },
+    {
+      "what": "a sender, neither DMARC nor DKIM passes",
+      "mail_from": "maria@example.com",
+      "rcpt_to": "ares@radiopost.org",
+      "email": "From: Maria Alvarez <maria@example.com>\r\nTo: ares@radiopost.org\r\nSubject: Test\r\nDate: Mon, 09 Nov 2026 14:40:00 +0000\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=\"utf-8\"\r\n\r\nHello.\r\n",
+      "dmarc": "none",
+      "dkim_pass": [],
+      "expect": {
+        "rcpt": "250 2.1.5",
+        "data": "550 5.7.1"
+      }
+    },
+    {
+      "what": "a sender, DKIM passes for another domain only",
+      "mail_from": "maria@example.com",
+      "rcpt_to": "ares@radiopost.org",
+      "email": "From: Maria Alvarez <maria@example.com>\r\nTo: ares@radiopost.org\r\nSubject: Test\r\nDate: Mon, 09 Nov 2026 14:40:00 +0000\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=\"utf-8\"\r\n\r\nHello.\r\n",
+      "dmarc": "none",
+      "dkim_pass": [
+        "mailer.example.net"
+      ],
+      "expect": {
+        "rcpt": "250 2.1.5",
+        "data": "550 5.7.1"
+      }
+    },
+    {
+      "what": "a sender, DMARC fails",
+      "mail_from": "maria@example.com",
+      "rcpt_to": "ares@radiopost.org",
+      "email": "From: Maria Alvarez <maria@example.com>\r\nTo: ares@radiopost.org\r\nSubject: Test\r\nDate: Mon, 09 Nov 2026 14:40:00 +0000\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=\"utf-8\"\r\n\r\nHello.\r\n",
+      "dmarc": "fail",
+      "dkim_pass": [],
+      "expect": {
+        "rcpt": "250 2.1.5",
+        "data": "550 5.7.1"
+      }
+    },
+    {
+      "what": "not a sender, though on Facundo's accept list",
+      "mail_from": "jorge@redcross.example",
+      "rcpt_to": "ares@radiopost.org",
+      "email": "From: jorge@redcross.example\r\nTo: ares@radiopost.org\r\nSubject: Test\r\nDate: Mon, 09 Nov 2026 14:40:00 +0000\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=\"utf-8\"\r\n\r\nHello.\r\n",
+      "dmarc": "pass",
+      "dkim_pass": [
+        "example.com"
+      ],
+      "expect": {
+        "rcpt": "550 5.7.1",
+        "data": null
+      }
+    },
+    {
+      "what": "the null sender",
+      "mail_from": "",
+      "rcpt_to": "ares@radiopost.org",
+      "email": "From: MAILER-DAEMON@mx.example.com\r\nTo: ares@radiopost.org\r\nSubject: Test\r\nDate: Mon, 09 Nov 2026 14:40:00 +0000\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=\"utf-8\"\r\n\r\nHello.\r\n",
+      "dmarc": "none",
+      "dkim_pass": [],
+      "expect": {
+        "rcpt": "550 5.7.1",
+        "data": null
+      }
+    },
+    {
+      "what": "envelope sender a sender, `From:` not",
+      "mail_from": "maria@example.com",
+      "rcpt_to": "ares@radiopost.org",
+      "email": "From: stranger@example.net\r\nTo: ares@radiopost.org\r\nSubject: Test\r\nDate: Mon, 09 Nov 2026 14:40:00 +0000\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=\"utf-8\"\r\n\r\nHello.\r\n",
+      "dmarc": "pass",
+      "dkim_pass": [
+        "example.com"
+      ],
+      "expect": {
+        "rcpt": "250 2.1.5",
+        "data": "550 5.7.1"
+      }
+    },
+    {
+      "what": "a user of a known post office who is a sender, DKIM pass",
+      "mail_from": "ana@hampost.org",
+      "rcpt_to": "ares@radiopost.org",
+      "email": "From: Ana <ana@hampost.org>\r\nTo: ares@radiopost.org\r\nSubject: Test\r\nDate: Mon, 09 Nov 2026 14:40:00 +0000\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=\"utf-8\"\r\n\r\nHello.\r\n",
+      "dmarc": "pass",
+      "dkim_pass": [
+        "hampost.org"
+      ],
+      "expect": {
+        "rcpt": "250 2.1.5",
+        "data": "250 2.0.0"
+      }
+    },
+    {
+      "what": "a user of a known post office who is not a sender",
+      "mail_from": "luis@hampost.org",
+      "rcpt_to": "ares@radiopost.org",
+      "email": "From: Luis <luis@hampost.org>\r\nTo: ares@radiopost.org\r\nSubject: Test\r\nDate: Mon, 09 Nov 2026 14:40:00 +0000\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=\"utf-8\"\r\n\r\nHello.\r\n",
+      "dmarc": "pass",
+      "dkim_pass": [
+        "hampost.org"
+      ],
+      "expect": {
+        "rcpt": "550 5.7.1",
+        "data": null
+      }
+    },
+    {
+      "what": "a sender, over `max_email_bytes` (here 100)",
+      "mail_from": "maria@example.com",
+      "rcpt_to": "ares@radiopost.org",
+      "email": "From: Maria Alvarez <maria@example.com>\r\nTo: ares@radiopost.org\r\nSubject: Test\r\nDate: Mon, 09 Nov 2026 14:40:00 +0000\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=\"utf-8\"\r\n\r\nHello.\r\n",
+      "dmarc": "pass",
+      "dkim_pass": [
+        "example.com"
+      ],
+      "max_email_bytes": 100,
+      "expect": {
+        "rcpt": "250 2.1.5",
+        "data": "552 5.3.4"
+      }
+    },
+    {
+      "what": "a sender, PGP/MIME",
+      "mail_from": "maria@example.com",
+      "rcpt_to": "ares@radiopost.org",
+      "email": "From: maria@example.com\r\nTo: ares@radiopost.org\r\nSubject: Test\r\nDate: Mon, 09 Nov 2026 14:40:00 +0000\r\nMIME-Version: 1.0\r\nContent-Type: multipart/encrypted; protocol=\"application/pgp-encrypted\"; boundary=\"e\"\r\n\r\n--e\r\nContent-Type: application/pgp-encrypted\r\n\r\nVersion: 1\r\n--e\r\nContent-Type: application/octet-stream\r\n\r\nhQEMA1x\r\n--e--\r\n",
+      "dmarc": "pass",
+      "dkim_pass": [
+        "example.com"
+      ],
+      "expect": {
+        "rcpt": "250 2.1.5",
+        "data": "554 5.7.1"
+      }
+    },
+    {
+      "what": "a sender, an executable attachment",
+      "mail_from": "maria@example.com",
+      "rcpt_to": "ares@radiopost.org",
+      "email": "From: maria@example.com\r\nTo: ares@radiopost.org\r\nSubject: Test\r\nDate: Mon, 09 Nov 2026 14:40:00 +0000\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"x\"\r\n\r\n--x\r\nContent-Type: text/plain\r\n\r\nSee the program.\r\n--x\r\nContent-Type: application/octet-stream\r\nContent-Disposition: attachment; filename=\"Photos.EXE\"\r\nContent-Transfer-Encoding: base64\r\n\r\nTVqQAAMAAAAEAAAA\r\n--x--\r\n",
+      "dmarc": "pass",
+      "dkim_pass": [
+        "example.com"
+      ],
+      "expect": {
+        "rcpt": "250 2.1.5",
+        "data": "554 5.7.1"
+      }
+    }
+  ],
+  "list_submissions_rule": "RP-6 §2.6 and §2.7: a submission naming a list is refused at `DATA` with `550 5.7.1` unless its `From:` address is one of each list's senders and is the address the user signed in as (`login`); a list counts as a recipient here for the encryption and executable checks. Read as `submissions` are.",
+  "list_submissions": [
+    {
+      "what": "Facundo, a sender, as himself",
+      "login": "facundo@radiopost.org",
+      "mail_from": "facundo@radiopost.org",
+      "rcpt_to": [
+        "ares@radiopost.org"
+      ],
+      "email": "From: Facundo <facundo@radiopost.org>\r\nTo: ares@radiopost.org\r\nSubject: Test\r\nDate: Mon, 09 Nov 2026 14:40:00 +0000\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=\"utf-8\"\r\n\r\nHello.\r\n",
+      "expect": {
+        "rcpt": "250 2.1.5",
+        "data": "250 2.0.0"
+      }
+    },
+    {
+      "what": "Facundo, a sender, to the list and Shelter 3",
+      "login": "facundo@radiopost.org",
+      "mail_from": "facundo@radiopost.org",
+      "rcpt_to": [
+        "ares@radiopost.org",
+        "shelter3@radiopost.org"
+      ],
+      "email": "From: Facundo <facundo@radiopost.org>\r\nTo: ares@radiopost.org, shelter3@radiopost.org\r\nSubject: Test\r\nDate: Mon, 09 Nov 2026 14:40:00 +0000\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=\"utf-8\"\r\n\r\nHello.\r\n",
+      "expect": {
+        "rcpt": "250 2.1.5",
+        "data": "250 2.0.0"
+      }
+    },
+    {
+      "what": "Shelter 3, not a sender",
+      "login": "shelter3@radiopost.org",
+      "mail_from": "shelter3@radiopost.org",
+      "rcpt_to": [
+        "ares@radiopost.org"
+      ],
+      "email": "From: Shelter 3 <shelter3@radiopost.org>\r\nTo: ares@radiopost.org\r\nSubject: Test\r\nDate: Mon, 09 Nov 2026 14:40:00 +0000\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=\"utf-8\"\r\n\r\nHello.\r\n",
+      "expect": {
+        "rcpt": "250 2.1.5",
+        "data": "550 5.7.1"
+      }
+    },
+    {
+      "what": "Facundo, signed in, writing as Maria, a sender",
+      "login": "facundo@radiopost.org",
+      "mail_from": "facundo@radiopost.org",
+      "rcpt_to": [
+        "ares@radiopost.org"
+      ],
+      "email": "From: Maria Alvarez <maria@example.com>\r\nTo: ares@radiopost.org\r\nSubject: Test\r\nDate: Mon, 09 Nov 2026 14:40:00 +0000\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=\"utf-8\"\r\n\r\nHello.\r\n",
+      "expect": {
+        "rcpt": "250 2.1.5",
+        "data": "550 5.7.1"
+      }
+    },
+    {
+      "what": "an email-only member who is a sender",
+      "login": "club@radiopost.org",
+      "mail_from": "club@radiopost.org",
+      "rcpt_to": [
+        "ares@radiopost.org"
+      ],
+      "email": "From: Club <club@radiopost.org>\r\nTo: ares@radiopost.org\r\nSubject: Test\r\nDate: Mon, 09 Nov 2026 14:40:00 +0000\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=\"utf-8\"\r\n\r\nHello.\r\n",
+      "expect": {
+        "rcpt": "250 2.1.5",
+        "data": "250 2.0.0"
+      }
+    },
+    {
+      "what": "Facundo, a sender, PGP/MIME to the list alone",
+      "login": "facundo@radiopost.org",
+      "mail_from": "facundo@radiopost.org",
+      "rcpt_to": [
+        "ares@radiopost.org"
+      ],
+      "email": "From: Facundo <facundo@radiopost.org>\r\nTo: ares@radiopost.org\r\nSubject: Test\r\nDate: Mon, 09 Nov 2026 14:40:00 +0000\r\nMIME-Version: 1.0\r\nContent-Type: multipart/encrypted; protocol=\"application/pgp-encrypted\"; boundary=\"e\"\r\n\r\n--e\r\nContent-Type: application/pgp-encrypted\r\n\r\nVersion: 1\r\n--e\r\nContent-Type: application/octet-stream\r\n\r\nhQEMA1x\r\n--e--\r\n",
+      "expect": {
+        "rcpt": "250 2.1.5",
+        "data": "554 5.7.1"
+      }
+    },
+    {
+      "what": "Facundo, a sender, an executable to the list alone",
+      "login": "facundo@radiopost.org",
+      "mail_from": "facundo@radiopost.org",
+      "rcpt_to": [
+        "ares@radiopost.org"
+      ],
+      "email": "From: Facundo <facundo@radiopost.org>\r\nTo: ares@radiopost.org\r\nSubject: Test\r\nDate: Mon, 09 Nov 2026 14:40:00 +0000\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"x\"\r\n\r\n--x\r\nContent-Type: text/plain\r\n\r\nSee the program.\r\n--x\r\nContent-Type: application/octet-stream\r\nContent-Disposition: attachment; filename=\"Photos.EXE\"\r\nContent-Transfer-Encoding: base64\r\n\r\nTVqQAAMAAAAEAAAA\r\n--x--\r\n",
       "expect": {
         "rcpt": "250 2.1.5",
         "data": "554 5.7.1"
