@@ -46,6 +46,7 @@ T_OFFICE = T_SESSION + 3 * DAY  # api-office.json: applications and the operator
 T_WINDOW = 1794492900  # session-04: N1CALL-10's window opens, 2026-11-12T14:15:00Z (:15 hourly)
 T_CUT = T_WINDOW - 6 * 3600  # Atlanta loses the Internet
 T_ALERT = T_SESSION + 5 * DAY  # alerts.json: Facundo alerts Ana, 2026-11-14T14:40:00Z
+T_LISTS = T_SESSION + 6 * DAY  # lists.json: the county's ARES list, 2026-11-15T14:40:00Z
 
 PO_RADIOPOST = "https://po.radiopost.org/rp/v1"
 PO_HAMPOST = "https://po.hampost.org/rp/v1"
@@ -639,6 +640,37 @@ def messages() -> dict[str, dict[str, Any]]:
                 9: "J. Park",
             },
         },
+    }
+    # lists.json: instructions to a list (RP-5 §6.9), and a member who may not write to it
+    m["shelter3-to-ares"] = {
+        "v": 1,
+        "from": "shelter3@radiopost.org",
+        "to": ["ares@radiopost.org"],
+        "date": T_LISTS + 590,
+        "subject": "Deployment: Condition 3-B",
+        "body": (
+            "All members: the county is in Condition 3-B, no Internet.\n"
+            "Check in on 146.460 simplex at the top of each hour.\n"
+            "Go team 1 to the EOC by 18:00 local. Others stand by at home.\n"
+        ),
+        "priority": 1,
+    }
+    m["facundo-to-ares"] = {
+        "v": 1,
+        "from": "facundo@radiopost.org",
+        "to": ["ares@radiopost.org"],
+        "date": T_LISTS + 1190,
+        "subject": "Re: Deployment: Condition 3-B",
+        "body": "KK4ODA has power and HF at home; can relay to the EOC.\n",
+    }
+    m["shelter3-to-ares-cc"] = {
+        "v": 1,
+        "from": "shelter3@radiopost.org",
+        "to": ["ares@radiopost.org"],
+        "cc": ["facundo@radiopost.org"],
+        "date": T_LISTS + 1790,
+        "subject": "Relay at KK4ODA",
+        "body": "Facundo relays to the EOC on 40 m from 19:00 local.\n",
     }
     return m
 
@@ -10087,6 +10119,493 @@ def make_alerts() -> dict[str, Any]:
     return out
 
 
+# -- lists.json ----------------------------------------------------------------------------------
+
+ARES = "ares@radiopost.org"  # the county's ARES list (RP-5 §6.9)
+ARES_MEMBERS = ["facundo@radiopost.org", "shelter3@radiopost.org", "ana@hampost.org"]
+ARES_MEMBERS += ["maria@example.com"]
+COPIES_HELD = {"users": 50, "days": 7, "max_air_bytes": 16384}
+
+
+def lists_office() -> po.PostOffice:
+    """radiopost.org with lists: KK4ODA operates it, Shelter 3 is an account, N2CALL-5 and
+    KK4ODA-1 hold copies, and Facundo names KK4ODA-1 as usual."""
+    office = post_office()
+    office.operators = ["KK4ODA"]
+    office.accounts.add("shelter3@radiopost.org")
+    for callsign, operator in (("N2CALL-5", "N2CALL"), ("KK4ODA-1", "KK4ODA")):
+        office.gateways[callsign] = {
+            "callsign": callsign,
+            "operator": operator,
+            "copies": dict(COPIES_HELD),
+        }
+    office.settings["facundo@radiopost.org"] = {"usual_gateways": ["KK4ODA-1"]}
+    return office
+
+
+def ares_kept() -> dict[str, Any]:
+    """The list as Shelter 3 keeps it: members in mixed case and one twice, a callsign in small
+    letters (RP-5 §6.9 writes them out)."""
+    return {
+        "name": "County ARES",
+        "owners": ["shelter3@radiopost.org"],
+        "senders": ["Shelter3@RadioPost.org"],
+        "members": [*ARES_MEMBERS[:2], "Ana@HamPost.org", ARES_MEMBERS[3], ARES_MEMBERS[0]],
+        "gateways": ["n2call-5"],
+    }
+
+
+def sent_through(
+    ex: Exchanges, at: int, cred: str, names: list[str], gw: str, label: str
+) -> dict[str, Any]:
+    """A session through N2CALL-5 in which `cred`'s holder hands in `names`, or, with none,
+    picks up what is waiting: its last answer, and the session's opening as `opened`."""
+    opened = ex.call(
+        at,
+        "N2CALL-5",
+        "POST",
+        "/sessions",
+        signed_session(cred, "N2CALL-5", names, at - 30, label),
+        gw,
+    )
+    sid = opened.get("session", "")
+    answer = opened
+    if names:
+        answer = ex.call(
+            at + 20, "N2CALL-5", "POST", f"/sessions/{sid}/messages", handed_in(names), gw
+        )
+    else:
+        serials = [w["serial"] for w in opened.get("waiting", [])]
+        pickups = {"serials": serials}
+        ex.call(at + 10, "N2CALL-5", "POST", f"/sessions/{sid}/pickups", pickups, gw)
+    ex.call(at + 25, "N2CALL-5", "DELETE", f"/sessions/{sid}", None, gw)
+    return answer | {"opened": opened}
+
+
+def lists_story() -> list[dict[str, Any]]:
+    """RP-5 §5.4, §5.8, §6.9 and §7.8: the county's list from its making to its removal."""
+    ex = Exchanges(lists_office())
+    at = T_LISTS
+    ex.note("Facundo operates radiopost.org. He makes the county's ARES list for Shelter 3.")
+    op = ex.login(at, "Facundo's laptop", "facundo")
+    made = {
+        "address": "ARES@RadioPost.org",
+        "name": "County ARES",
+        "owners": ["Shelter3@RadioPost.org"],
+    }
+    ex.call(at + 5, "Facundo's laptop", "POST", "/office/lists", made, op)
+    ex.note("Shelter 3, its owner, finds it, and gives it a sender, members and a gateway.")
+    n3 = ex.login(at + 60, "Shelter 3 (N3CALL)", "shelter3-n3call")
+    ex.call(at + 61, "Shelter 3 (N3CALL)", "GET", "/lists", None, n3)
+    ex.call(at + 70, "Shelter 3 (N3CALL)", "PUT", f"/lists/{ARES}", ares_kept(), n3)
+    ex.note("Facundo, a member, sees its name and that he is on it.")
+    ex.call(at + 80, "Facundo's laptop", "GET", "/lists", None, op)
+    ex.note(
+        "The gateways in its reach learn who is on it: N2CALL-5, which the list names, and "
+        "KK4ODA-1, Facundo's usual gateway."
+    )
+    gw = ex.login(at + 100, "N2CALL-5", "gateway-n2call-5")
+    ex.call(at + 101, "N2CALL-5", "GET", "/copies?after=&wait=0", None, gw)
+    kk = ex.login(at + 110, "KK4ODA-1", "gateway-kk4oda-1")
+    ex.call(at + 111, "KK4ODA-1", "GET", "/copies?after=&wait=0", None, kk)
+    ex.note(
+        "Shelter 3 writes to the list through N2CALL-5. Facundo's mailbox takes it, and its copy "
+        "goes to KK4ODA-1 and N2CALL-5; Ana and Maria are elsewhere, and Shelter 3 sent it."
+    )
+    sent_through(ex, at + 600, "shelter3-n3call", ["shelter3-to-ares"], gw, "lists ares")
+    ex.call(at + 650, "N2CALL-5", "GET", "/copies?after=c_1&wait=0", None, gw)
+    ex.note("Facundo is a member, not a sender: his message to the list is refused.")
+    sent_through(ex, at + 1200, "facundo", ["facundo-to-ares"], gw, "lists facundo")
+    ex.note("N4CALL, Shelter 3's other operator, asks who has the instructions.")
+    n4 = ex.login(at + 1300, "Shelter 3 (N4CALL)", "shelter3-n4call")
+    ex.call(at + 1301, "Shelter 3 (N4CALL)", "GET", f"/lists/{ARES}/messages", None, n4)
+    ex.note("Facundo calls N2CALL-5 and picks the instructions up.")
+    sent_through(ex, at + 1500, "facundo", [], gw, "lists pickup")
+    ex.call(at + 1600, "Shelter 3 (N4CALL)", "GET", f"/lists/{ARES}/messages", None, n4)
+    ex.note("Shelter 3 takes N2CALL-5 off the list: N2CALL-5 is told the list ends there.")
+    ex.call(
+        at + 1700, "Shelter 3 (N3CALL)", "PUT", f"/lists/{ARES}", ares_kept() | {"gateways": []}, n3
+    )
+    ex.call(at + 1710, "N2CALL-5", "GET", "/copies?after=c_2&wait=0", None, gw)
+    ex.note("Facundo removes the list at the desk; KK4ODA-1 is told it ends.")
+    ex.call(at + 1800, "Facundo's laptop", "DELETE", f"/office/lists/{ARES}", None, op)
+    ex.call(at + 1810, "KK4ODA-1", "GET", "/copies?after=c_1&wait=0", None, kk)
+    ex.call(at + 1820, "Facundo's laptop", "GET", "/office/lists", None, op)
+    return ex.log
+
+
+def lists_cases() -> list[dict[str, Any]]:
+    """RP-5 §6.9 and §7.8's refusals, and §6.9's mail to a member named twice, each against a
+    fresh radiopost.org with the list made and kept as in the story."""
+    at = T_LISTS
+    many = [f"m{i}@example.com" for i in range(1001)]
+
+    def case(what: str, steps: list[tuple[str, str, str, Any]]) -> dict[str, Any]:
+        sub = Exchanges(lists_office())
+        tokens = {
+            "operator": sub.login(at, "Facundo's laptop", "facundo"),
+            "owner": sub.login(at, "Shelter 3 (N3CALL)", "shelter3-n3call"),
+            "gateway": sub.login(at, "N2CALL-5", "gateway-n2call-5"),
+        }
+        made = {"address": ARES, "name": "County ARES", "owners": ["shelter3@radiopost.org"]}
+        sub.call(at + 1, "Facundo's laptop", "POST", "/office/lists", made, tokens["operator"])
+        kept = ares_kept()
+        sub.call(at + 2, "Shelter 3 (N3CALL)", "PUT", f"/lists/{ARES}", kept, tokens["owner"])
+        whom = {"operator": "Facundo's laptop", "owner": "Shelter 3 (N3CALL)"}
+        whom |= {"gateway": "N2CALL-5", "member": "Facundo's laptop", "none": "Anyone"}
+        tokens["member"] = tokens["operator"]  # Facundo is a member as well as an operator
+        for i, (as_who, method, path, body) in enumerate(steps):
+            if method == "SEND":
+                sent_through(sub, at + 100 + 60 * i, path, body, tokens["gateway"], f"case {i}")
+                continue
+            token = tokens.get(as_who)
+            sub.call(at + 10 + i, whom[as_who], method, path, body, token)
+        return {"what": what, "exchanges": sub.log}
+
+    office = "/office/lists"
+    return [
+        case(
+            "made at another post office's domain",
+            [
+                (
+                    "operator",
+                    "POST",
+                    office,
+                    {
+                        "address": "ares@hampost.org",
+                        "name": "A",
+                        "owners": ["shelter3@radiopost.org"],
+                    },
+                ),
+            ],
+        ),
+        case(
+            "made with no owner",
+            [
+                (
+                    "operator",
+                    "POST",
+                    office,
+                    {"address": "nets@radiopost.org", "name": "N", "owners": []},
+                ),
+            ],
+        ),
+        case(
+            "made at an account's address",
+            [
+                (
+                    "operator",
+                    "POST",
+                    office,
+                    {
+                        "address": "facundo@radiopost.org",
+                        "name": "F",
+                        "owners": ["shelter3@radiopost.org"],
+                    },
+                ),
+            ],
+        ),
+        case(
+            "made twice",
+            [
+                (
+                    "operator",
+                    "POST",
+                    office,
+                    {"address": ARES, "name": "Again", "owners": ["shelter3@radiopost.org"]},
+                ),
+            ],
+        ),
+        case(
+            "a code for a list's address",
+            [
+                ("operator", "POST", "/office/codes", {"address": ARES, "operator": "N9CALL"}),
+            ],
+        ),
+        case("changed by a member", [("member", "PUT", f"/lists/{ARES}", ares_kept())]),
+        case(
+            "changed with no owner",
+            [("owner", "PUT", f"/lists/{ARES}", ares_kept() | {"owners": []})],
+        ),
+        case(
+            "changed with an address that is none",
+            [
+                ("owner", "PUT", f"/lists/{ARES}", ares_kept() | {"members": ["facundo"]}),
+            ],
+        ),
+        case(
+            "changed with a callsign that is none",
+            [
+                ("owner", "PUT", f"/lists/{ARES}", ares_kept() | {"gateways": ["N2CALL-16"]}),
+            ],
+        ),
+        case(
+            "changed with a member missing",
+            [
+                (
+                    "owner",
+                    "PUT",
+                    f"/lists/{ARES}",
+                    {k: v for k, v in ares_kept().items() if k != "senders"},
+                ),
+            ],
+        ),
+        case(
+            "changed with 1 001 members",
+            [("owner", "PUT", f"/lists/{ARES}", ares_kept() | {"members": many})],
+        ),
+        case(
+            "a list it does not hold changed",
+            [("owner", "PUT", "/lists/nets@radiopost.org", ares_kept())],
+        ),
+        case(
+            "changed by an operator who is no owner",
+            [("operator", "PUT", f"{office}/{ARES}", ares_kept() | {"name": "ARES"})],
+        ),
+        case("who has it, asked by a member", [("member", "GET", f"/lists/{ARES}/messages", None)]),
+        case(
+            "who has it, for a list it does not hold",
+            [("owner", "GET", "/lists/nets@radiopost.org/messages", None)],
+        ),
+        case("the lists asked for by a gateway", [("gateway", "GET", "/lists", None)]),
+        case("the lists asked for with no token", [("none", "GET", "/lists", None)]),
+        case(
+            "removed twice",
+            [
+                ("operator", "DELETE", f"{office}/{ARES}", None),
+                ("operator", "DELETE", f"{office}/{ARES}", None),
+            ],
+        ),
+        case(
+            "a list's address in a path written with %40",
+            [("owner", "GET", "/lists/ares%40radiopost.org/messages", None)],
+        ),
+        case(
+            "a message to the list and to a member by name, picked up once",
+            [
+                ("owner", "SEND", "shelter3-n3call", ["shelter3-to-ares-cc"]),
+                ("member", "SEND", "facundo", []),
+            ],
+        ),
+    ]
+
+
+def local_cases() -> list[dict[str, Any]]:
+    """RP-7 §4.4: what a cut-off gateway keeps a message for, given the list items it has and its
+    local users."""
+    item = {"kind": "list", "address": ARES, "senders": ["shelter3@radiopost.org"]}
+    item |= {"members": ARES_MEMBERS}
+    ended = {"kind": "list", "address": ARES, "senders": [], "members": []}
+    with_sender = item | {"members": [*ARES_MEMBERS, "n2call@radiopost.org"]}
+    local = ["facundo@radiopost.org", "ana@hampost.org", "shelter3@radiopost.org"]
+    rows = [
+        ("a sender's message to the list", [item], "shelter3-to-ares"),
+        ("a member's message to the list", [item], "facundo-to-ares"),
+        ("the list and a member by name, each local user once", [item], "shelter3-to-ares-cc"),
+        ("a list the gateway does not hold", [], "shelter3-to-ares"),
+        ("a list that was ended", [item, ended], "shelter3-to-ares"),
+        ("a member's message once the list ended", [item, ended], "facundo-to-ares"),
+        ("the last item of a list is the one held", [ended, with_sender], "shelter3-to-ares"),
+        (
+            "an item of a kind the gateway does not know",
+            [{"kind": "bulletin"}, item],
+            "shelter3-to-ares",
+        ),
+    ]
+    out = []
+    for what, items, name in rows:
+        canonical = encoded(name)[0]
+        held = fwd.lists_held(items)
+        kept = fwd.local_kept(canonical, set(local), held)
+        expect = {"refused": kept} if isinstance(kept, str) else {"kept_for": kept}
+        out.append(
+            {
+                "what": what,
+                "items": items,
+                "local_users": local,
+                "message": name,
+                "held": held,
+                "expect": expect,
+            }
+        )
+    return out
+
+
+def make_lists() -> dict[str, Any]:
+    out = header(
+        "Lists: an address whose mail goes to its members, written to by its senders",
+        {"RP-5": "§5.4, §5.8, §6.9, §7.8", "RP-7": "§4.4"},
+    )
+    out["rule"] = (
+        "As in api-exchanges.json: each exchange is a request to the post office at its clock and "
+        "its answer, compared as JSON values (a problem's `title` and a refused result's `text` "
+        "aside). `story` runs from the list's making to its removal; each of `cases` runs against "
+        "the post office of `context`, which then makes `ares@radiopost.org` and keeps it as the "
+        "story's owner first does. `local` is RP-7 §4.4 at a cut-off gateway: the `list` items it "
+        "received in order, the lists it then holds, its local users, and what it does with the "
+        "message: keep it for these users, in this order, or refuse it."
+    )
+    out["context"] = {
+        "post_office": "radiopost.org",
+        "operators": ["KK4ODA"],
+        "accounts": ["facundo@radiopost.org", "shelter3@radiopost.org"],
+        "gateways": {"N2CALL-5": "N2CALL", "KK4ODA-1": "KK4ODA"},
+        "copies": COPIES_HELD,
+        "settings": {"facundo@radiopost.org": {"usual_gateways": ["KK4ODA-1"]}},
+    }
+    story = lists_story()
+    said = [
+        answer_of(e)
+        for e in story
+        if "request" in e and not e["request"]["path"].startswith("/auth")
+    ]
+    assert said == [  # RP-5 §6.9, §7.8, §5.8, §5.4, as written
+        "201",  # made, the address and owner in lowercase
+        "200",  # the owner's view: whole
+        "200",  # kept: written out
+        "200",  # a member's view
+        "200",
+        "200",  # N2CALL-5 and KK4ODA-1 polled
+        "201",
+        "200",
+        "204",  # Shelter 3's session: opened, its message accepted, closed
+        "200",  # N2CALL-5 polls: the copy for Facundo
+        "201",
+        "200",
+        "204",  # Facundo's session: his message refused, closed
+        "200",  # who has it
+        "201",
+        "204",
+        "204",  # Facundo's session: opened, picked up, closed
+        "200",  # who has it: picked
+        "200",  # N2CALL-5 taken off
+        "200",  # N2CALL-5 told the list ends there
+        "204",  # removed
+        "200",  # KK4ODA-1 told it ends
+        "200",  # no lists
+    ], said
+    bodies = [
+        e["response"].get("body")
+        for e in story
+        if "request" in e and not e["request"]["path"].startswith("/auth")
+    ]
+    assert bodies[0] == {
+        "address": ARES,
+        "name": "County ARES",
+        "owners": ["shelter3@radiopost.org"],
+        "senders": [],
+        "members": [],
+        "gateways": [],
+    }
+    whole = {
+        "address": ARES,
+        "name": "County ARES",
+        "roles": ["owner", "sender"],
+        "owners": ["shelter3@radiopost.org"],
+    }
+    whole |= {
+        "senders": ["shelter3@radiopost.org"],
+        "members": ARES_MEMBERS,
+        "gateways": ["N2CALL-5"],
+    }
+    assert bodies[1]["lists"][0]["roles"] == ["owner"]
+    assert bodies[2] == whole | {"roles": ["owner", "sender", "member"]}, bodies[2]
+    assert bodies[3] == {"lists": [{"address": ARES, "name": "County ARES", "roles": ["member"]}]}
+    told = {
+        "kind": "list",
+        "address": ARES,
+        "senders": ["shelter3@radiopost.org"],
+        "members": ARES_MEMBERS,
+    }
+    assert bodies[4]["items"] == [told] and bodies[4]["placing"], bodies[4]
+    assert bodies[5]["items"] == [told], bodies[5]
+    assert bodies[7]["results"][0]["status"] == "accepted"
+    copy = bodies[9]["items"]
+    assert [i["kind"] for i in copy] == ["copy"] and copy[0]["address"] == "facundo@radiopost.org"
+    assert bodies[11]["results"][0]["name"] == "not-authorized"
+    first = bodies[13]["messages"][0]
+    assert [(m["address"], m["state"]) for m in first["members"]] == [
+        ("facundo@radiopost.org", "waiting"),
+        ("ana@hampost.org", "sent-on"),
+        ("maria@example.com", "sent-on"),
+    ], first  # Shelter 3 sent it, so is left out
+    picked = bodies[17]["messages"][0]["members"][0]
+    assert picked == {"address": "facundo@radiopost.org", "state": "picked", "at": T_LISTS + 1510}
+    ended = {"kind": "list", "address": ARES, "senders": [], "members": []}
+    assert bodies[19]["items"][-1] == ended, bodies[19]
+    assert [i["kind"] for i in bodies[21]["items"]] == ["copy", "drop", "list"], bodies[21]
+    assert bodies[21]["items"][-1] == ended  # KK4ODA-1: the copy, its drop, the list's end
+    assert bodies[22] == {"lists": []}
+    cases = lists_cases()
+
+    def last(c: dict[str, Any]) -> str:
+        calls = [
+            e
+            for e in c["exchanges"]
+            if "request" in e and not e["request"]["path"].startswith("/auth")
+        ]
+        return " ".join(answer_of(e) for e in calls[2:])  # after the list was made and kept
+
+    confirm(  # RP-5 §6.9, §7.8, written out
+        cases,
+        {
+            "made at another post office's domain": "400 malformed",
+            "made with no owner": "400 malformed",
+            "made at an account's address": "409 already-have",
+            "made twice": "409 already-have",
+            "a code for a list's address": "409 already-have",
+            "changed by a member": "403 not-authorized",
+            "changed with no owner": "400 malformed",
+            "changed with an address that is none": "400 malformed",
+            "changed with a callsign that is none": "400 malformed",
+            "changed with a member missing": "400 malformed",
+            "changed with 1 001 members": "413 too-large",
+            "a list it does not hold changed": "404 unknown-message",
+            "changed by an operator who is no owner": "200",
+            "who has it, asked by a member": "403 not-authorized",
+            "who has it, for a list it does not hold": "404 unknown-message",
+            "the lists asked for by a gateway": "403 not-authorized",
+            "the lists asked for with no token": "401 not-authorized",
+            "removed twice": "204 404 unknown-message",
+            "a list's address in a path written with %40": "200",
+            "a message to the list and to a member by name, picked up once": (
+                "201 200 204 201 204 204"
+            ),
+        },
+        last,
+    )
+    twice = next(c for c in cases if c["what"].startswith("a message to the list and"))
+    opened = [e for e in twice["exchanges"] if e.get("request", {}).get("path") == "/sessions"]
+    waiting = opened[-1]["response"]["body"]["waiting"]
+    assert len(waiting) == 1, waiting  # RP-5 §6.9: once, though both the list and cc name him
+    local = local_cases()
+    confirm(  # RP-7 §4.4, written out
+        local,
+        {
+            "a sender's message to the list": {
+                "kept_for": ["facundo@radiopost.org", "ana@hampost.org"]
+            },
+            "a member's message to the list": {"refused": "not-authorized"},
+            "the list and a member by name, each local user once": {
+                "kept_for": ["facundo@radiopost.org", "ana@hampost.org"]
+            },
+            "a list the gateway does not hold": {"kept_for": []},
+            "a list that was ended": {"kept_for": []},
+            "a member's message once the list ended": {"kept_for": []},
+            "the last item of a list is the one held": {
+                "kept_for": ["facundo@radiopost.org", "ana@hampost.org"]
+            },
+            "an item of a kind the gateway does not know": {
+                "kept_for": ["facundo@radiopost.org", "ana@hampost.org"]
+            },
+        },
+    )
+    out["story"] = story
+    out["cases"] = cases
+    out["local"] = local
+    return out
+
+
 FILES = {
     "keys.json": make_keys,
     "cbor.json": make_cbor,
@@ -10118,6 +10637,7 @@ FILES = {
     "direct.json": make_direct,
     "third-party.json": make_third_party,
     "gateway-lists.json": make_gateway_lists,
+    "lists.json": make_lists,
 }
 
 

@@ -202,6 +202,43 @@ def local_recipients(canonical: bytes, local: set[str]) -> list[str]:
     return [a for a in message.get(3, []) + message.get(4, []) if a in local]
 
 
+def lists_held(items: list[dict[str, Any]]) -> dict[str, dict[str, list[str]]]:
+    """RP-7 §4.4: the lists a gateway holds after these `list` items (RP-5 §5.8), in the order
+    they came: the last for each address, an address dropped on one with no members."""
+    held: dict[str, dict[str, list[str]]] = {}
+    for item in items:
+        if item.get("kind") != "list":
+            continue
+        if item["members"]:
+            held[item["address"]] = {"senders": item["senders"], "members": item["members"]}
+        else:
+            held.pop(item["address"], None)
+    return held
+
+
+def local_kept(
+    canonical: bytes, local: set[str], lists: dict[str, dict[str, list[str]]]
+) -> list[str] | str:
+    """RP-7 §4.4: the local users a cut-off gateway keeps a message for, its own addresses first
+    and then its lists' members, each once and in lowercase, the sender left out; or
+    `not-authorized` when it names a list the gateway holds whose senders leave out its `from`."""
+    message = cbor.decode(canonical)
+    sender = str(message.get(2, ""))
+    written = [rp.address(a) for a in message.get(3, []) + message.get(4, [])]
+    named = [a for i, a in enumerate(written) if a in lists and a not in written[:i]]
+    if any(not rp.among(sender, lists[a]["senders"]) for a in named):
+        return "not-authorized"
+    out: list[str] = []
+    for a in written:
+        if a in local and a not in out:
+            out.append(a)
+    for name in named:
+        for member in lists[name]["members"]:
+            if member in local and member not in out and not rp.same_address(member, sender):
+                out.append(member)
+    return out
+
+
 # -- §5, §6.2: windows and partners --------------------------------------------------------------
 
 

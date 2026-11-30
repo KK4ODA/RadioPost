@@ -18,6 +18,7 @@ pub mod install;
 pub mod jobs;
 pub mod known;
 pub mod licences;
+pub mod lists;
 pub mod lookups;
 pub mod mail;
 pub mod mailboxes;

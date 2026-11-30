@@ -999,3 +999,75 @@ fn a_reply_finds_its_thread_in_the_email_sent_as_well_as_the_one_that_came() {
     assert_eq!(ids[&"aa".repeat(12)], "<sent@radiopost.org>");
     assert_eq!(ids[&"bb".repeat(12)], "<came@mail.example.com>");
 }
+
+/// make.py's `lists_office`: radiopost.org as `lists.json`'s `context` gives it.
+fn lists_office(w: &World, context: &Json) -> PostOffice {
+    let mut office = office_post_office(w, &["KK4ODA"], false);
+    for a in context["accounts"].as_array().expect("accounts") {
+        office
+            .state
+            .accounts
+            .insert(a.as_str().expect("an address").to_owned());
+    }
+    for (callsign, operator) in context["gateways"].as_object().expect("gateways") {
+        office.state.gateways.insert(
+            callsign.clone(),
+            serde_json::json!({"callsign": callsign, "operator": operator,
+                               "copies": context["copies"]}),
+        );
+    }
+    for (address, settings) in context["settings"].as_object().expect("settings") {
+        office
+            .state
+            .settings
+            .insert(address.clone(), settings.clone());
+    }
+    office
+}
+
+#[test]
+fn lists_made_kept_written_to_and_told_as_rp5_says() {
+    let w = world();
+    let file = vectors("lists.json");
+    let context = &file["context"];
+    let mut office = lists_office(&w, context);
+    replay(
+        &mut office,
+        file["story"].as_array().expect("story"),
+        "lists story",
+        |_, _| {},
+    );
+    assert_eq!(office.state.lists.len(), 0, "the list was removed");
+    // RP-5 §6.9, RP-6 §3: the list's mail goes on by email to its members in the list's place,
+    // the sender left out; a member's refused message goes nowhere
+    let id = w.messages["shelter3-to-ares"].content_id().text();
+    let went: Vec<&Vec<String>> = office
+        .state
+        .outgoing
+        .iter()
+        .filter(|o| o.id == id)
+        .map(|o| &o.to)
+        .collect();
+    assert_eq!(
+        went,
+        [&vec![
+            "facundo@radiopost.org".to_owned(),
+            "ana@hampost.org".to_owned(),
+            "maria@example.com".to_owned()
+        ]]
+    );
+    let refused = w.messages["facundo-to-ares"].content_id().text();
+    assert!(office.state.outgoing.iter().all(|o| o.id != refused));
+    let cases = file["cases"].as_array().expect("cases");
+    assert_eq!(cases.len(), 20);
+    for case in cases {
+        let what = case["what"].as_str().expect("what");
+        let mut office = lists_office(&w, context);
+        replay(
+            &mut office,
+            case["exchanges"].as_array().expect("exchanges"),
+            what,
+            |_, _| {},
+        );
+    }
+}

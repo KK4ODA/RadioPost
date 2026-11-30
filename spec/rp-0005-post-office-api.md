@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | **Status** | Stable |
-| **Version** | 1.8.0 |
-| **Updated** | 2026-11-24 |
+| **Version** | 1.9.0 |
+| **Updated** | 2026-11-30 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | **Depends on** | RP-0, RP-1, RP-2, RP-3 |
@@ -13,7 +13,8 @@
 The HTTPS interface of a post office. **Gateways** use it to carry their users' sessions, report
 pickups, hand in mail queued while offline, receive copies placed ahead and say whether they are on
 the air. **Clients** use it to
-enroll, renew credentials, change their settings and register the gateways they operate.
+enroll, renew credentials, change their settings, keep the lists they own and register the
+gateways they operate.
 **Applicants** ask for an account, and the
 post office's **operators** decide, look after its accounts and issue codes. **Anyone** may read a
 post office's public documents: its keys, revocations, the post offices it knows, its gateways,
@@ -478,8 +479,9 @@ attachments back to keep a message within `max_air_bytes` (§4.1) or an account'
 ```
 
 For each message the post office checks that its content ID is in the session's statement, that
-the air form decodes to that ID (RP-2 §3), and that its `from` is the statement's address (the same
-address by RP-0 §6.2, whatever the case of its ASCII letters). It answers:
+the air form decodes to that ID (RP-2 §3), that its `from` is the statement's address (the same
+address by RP-0 §6.2, whatever the case of its ASCII letters), and that every list of this post
+office its `to` or `cc` names (§6.9) has that address among its senders. It answers:
 
 ```json
 {"results": [{"id": "a3f9…", "status": "accepted"}]}
@@ -488,7 +490,10 @@ address by RP-0 §6.2, whatever the case of its ASCII letters). It answers:
 `status` is `accepted` (the post office has it and will send it on; RP-6), `duplicate` (it already
 had it), or `refused` with `code`, `name` and `text`: `not-authorized` when the ID is not in the
 statement or the `from` is not its address, `malformed` when the air form does not decode to the
-ID. The checks go in the order above, one result per message, in the order sent. Only `accepted` and `duplicate` let the gateway list
+ID, `not-authorized` when the message names a list its sender may not write to, with a `text` that
+names the list. A message naming such a list is refused whole, for its other recipients too: the
+sender sends it again without the list. The checks go in the order above, one result per message,
+in the order sent. Only `accepted` and `duplicate` let the gateway list
 the message `complete` in its `RECEIPT` before it holds the message itself; a gateway that stores
 the message first MAY receipt it at once and hand it in later.
 
@@ -539,7 +544,8 @@ The session is over. `204`. Sessions also end on their own at `expires`.
 ### 5.8 Copies placed ahead
 
 A post office places copies of a user's waiting mail at each gateway the user named as usual
-(§6.3), when that gateway's record says it holds copies. The record is the one §4.4's lists give:
+(§6.3), and of mail that came through a list (§6.9) at each gateway the list names as well, at each
+gateway once, when that gateway's record says it holds copies. The record is the one §4.4's lists give:
 the gateway may be registered with this post office or with another it knows. A callsign no list
 names, or an ambiguous one (§4.4), gets no copies.
 
@@ -568,9 +574,26 @@ once. Answer:
   §4.1): as a `copy`, with `gateway`, the cut-off gateway's callsign, and `placement`, the post
   office's signed placement (RP-7 §4.2). The gateway holds it for that gateway's next call, and a
   `drop` naming the same address and serial ends it.
+* A `list` item says who is on one of this post office's lists (§6.9), for the gateway's local
+  delivery while it is cut off (RP-7 §4.4):
+
+  ```json
+  {"kind": "list", "address": "dkares@radiopost.org",
+   "senders": ["n4rar@radiopost.org", "w4tga@radiopost.org"],
+   "members": ["facundo@radiopost.org", "n4rar@radiopost.org", "ruth@hampost.org"]}
+  ```
+
+  The post office places one at each gateway in the list's **reach** whose record holds copies:
+  the list's `gateways`, and the usual gateways of its members that are its accounts. It places
+  one whenever the last `list` item it placed at that gateway for the list's address differs from
+  the list as it stands, in `senders` or `members`. When a gateway leaves the reach, or the list is
+  removed (§7.8), the gateway gets an item with empty `senders` and `members`, which ends it. The
+  gateway keeps the last item for each address and drops the address on one with no members.
+* A gateway ignores an item whose `kind` it does not know.
 * `placing` is true while this post office places items at the gateway, or may: a user of it names
-  the gateway as usual and the gateway's record holds copies, a route of it names the gateway as
-  `via` (RP-7 §6.1), or items for it are not yet acknowledged. Otherwise false.
+  the gateway as usual and the gateway's record holds copies, a list of it names the gateway in its
+  `gateways` and the record holds copies, a route of it names the gateway as `via` (RP-7 §6.1), or
+  items for it are not yet acknowledged. Otherwise false.
 
 **`POST /copies/ack`** `{"cursor": "c_9…"}`: the gateway holds everything up to the cursor. The
 post office sends nothing twice after an acknowledged cursor.
@@ -839,8 +862,10 @@ Then, one result per message, `sent` first, each in the order given:
 * A sent message must be in `mine`'s statement and from its address, and a received one in
   `theirs`' and from its address, addressed (`to` or `cc`) to this user, the addresses compared as
   RP-0 §6.2 says. Otherwise it is refused, `not-authorized`, as in §5.4.
-* **Sent:** taken as mail the user sent (§5.4; the accept list fills as §6.5 says), and sent on to
-  every recipient but the other station's account (RP-0 §6.2), which has it: `{"id", "status": "accepted",
+* **Sent:** refused, `not-authorized`, when it names a list the user may not write to (§5.4);
+  otherwise taken as mail the user sent (§5.4; the accept list fills as §6.5 says, a list's members
+  get it as §6.9 says), and sent on to every recipient but the other station's account (RP-0
+  §6.2), which has it: `{"id", "status": "accepted",
   "sent_on": [...]}`, or `duplicate` when the post office already had it.
 * **Received:** filed in the user's mailbox with the next serial, already picked up, so no gateway
   offers it again: `{"id", "status": "accepted", "serial"}`, or `duplicate` when the mailbox holds
@@ -929,13 +954,99 @@ A client SHOULD hand in a template that is not published when a message it sends
 as it can reach its post office: until then, the email of that message shows the form's values by
 number (RP-2 §8.4).
 
+### 6.9 Lists
+
+A post office MAY hold **lists**: addresses at its domains whose mail goes to their members. A
+list is no account: it holds no credential and no mailbox. Its operators make and remove lists
+(§7.8); a list's owners keep it. Each list has:
+
+| Member | Type | Meaning |
+|---|---|---|
+| `address` | text | The list's address, at one of the post office's domains. |
+| `name` | text | What clients show for it. May be empty. |
+| `owners` | array of text | Addresses that may change the list. At least one. |
+| `senders` | array of text | Addresses that may write to it (§5.4) and see who has its mail. |
+| `members` | array of text | Addresses its mail goes to: accounts of this post office, or any other address. |
+| `gateways` | array of text | Callsigns of gateways its mail is held at for every member that is an account here (§5.8). |
+
+Addresses are written in lowercase (RP-0 §6.2) and callsigns in capitals (RP-0 §6.1), each once,
+in the order given. A list has at most 1 000 members, and at most 100 owners, senders and gateways
+each.
+
+**Mail to a list.** When the post office takes a message from one of a list's senders whose `to` or
+`cc` names the list (§5.4, §5.6, §6.6), it handles the message as if it named each member: into the
+mailbox of each member that is one of its accounts, with a serial there of its own (RP-3 §6.2),
+and on to each other member as it sends mail on (RP-6 §3). Each member gets it once, however many
+of its addresses and lists name them, and the sender gets no copy. The list's own address takes
+nothing. A message from anyone else that names the list is refused (§5.4).
+
+**`GET /lists`** answers the lists that name the token's account in any of their sets, in the order
+of their addresses:
+
+```json
+{"lists": [
+  {"address": "dkares@radiopost.org", "name": "DeKalb ARES members",
+   "roles": ["owner", "sender", "member"],
+   "owners": ["n4rar@radiopost.org"],
+   "senders": ["n4rar@radiopost.org", "w4tga@radiopost.org"],
+   "members": ["facundo@radiopost.org", "n4rar@radiopost.org", "ruth@hampost.org"],
+   "gateways": ["N2CALL-5"]},
+  {"address": "nets@radiopost.org", "name": "Net control", "roles": ["member"]}
+]}
+```
+
+`roles` names the sets the account is in: `owner`, `sender`, `member`, in that order. An owner or a
+sender sees the list whole; a member alone sees its address, name and `roles`.
+
+**`PUT /lists/{address}`**, by an owner, replaces `name`, `owners`, `senders`, `members` and
+`gateways` whole, as `PUT /settings` replaces the settings (§6.3), and answers `200` with the list
+as `GET /lists` gives it:
+
+```json
+{"name": "DeKalb ARES members",
+ "owners": ["n4rar@radiopost.org"],
+ "senders": ["n4rar@radiopost.org", "w4tga@radiopost.org"],
+ "members": ["facundo@radiopost.org", "n4rar@radiopost.org", "ruth@hampost.org"],
+ "gateways": ["N2CALL-5"]}
+```
+
+It writes each address in lowercase and each callsign in capitals, and keeps each once. It answers
+`404` `unknown-message` for a list it does not hold, `403` `not-authorized` when the token's account
+is not an owner, `400` `malformed` when a member is missing or of another type, an address is not
+one (§6.5's form, without `@domain`), a callsign is not one (RP-0 §6.1) or `owners` is empty, and
+`413` `too-large` past the limits above. A refused request changes nothing.
+
+**`GET /lists/{address}/messages`**, by a sender or an owner: the list's messages the post office
+took in the last 30 days, newest first, and how far each has got:
+
+```json
+{"messages": [
+  {"id": "5b0e…", "from": "n4rar@radiopost.org", "subject": "Deployment: Condition 3-B",
+   "taken": 1794300000,
+   "members": [
+     {"address": "facundo@radiopost.org", "state": "picked", "at": 1794300900},
+     {"address": "w4tga@radiopost.org", "state": "waiting"},
+     {"address": "ruth@hampost.org", "state": "sent-on"}]}
+]}
+```
+
+`taken` is when the post office took the message. `members` are those it went to, in the list's
+order then, the sender left out. A member's `state` is `picked` (picked up, from the post office,
+a copy or a cut-off gateway's local delivery: §5.5, §5.6), with `at`, when the post office learned
+it; `waiting`; or `sent-on`, for a member that is not one of its accounts, which it sent the message
+on to and knows nothing more of. It answers `404` `unknown-message` for a list it does not hold, and
+`403` `not-authorized` to anyone but a sender or an owner.
+
+A gateway's token is `403` `not-authorized` on these, as on every client endpoint (§2). A post
+office that holds no lists answers `GET /lists` with an empty `lists`.
+
 ---
 
 ## 7. Operator endpoints
 
 A post office MAY offer these. They let its operators run it from a client, over the API, with the
-credential they already hold: decide applications, see the accounts, make enrollment codes and
-revoke devices.
+credential they already hold: decide applications, see the accounts, make enrollment codes, revoke
+devices and make lists.
 
 ### 7.1 Who may
 
@@ -1051,6 +1162,26 @@ it: for a gateway registered by mistake, or one whose operator can no longer rea
 `200` `{"callsign": "KK4ODA-1", "revoked": [1051]}` as §6.4 does. A callsign the post office holds
 no record for is `404` `unknown-message`.
 
+
+### 7.8 Lists
+
+The post office's lists (§6.9), made, changed and removed by its operators, whoever the lists'
+owners are:
+
+| Request | Does |
+|---|---|
+| `GET /office/lists` | `200` `{"lists": [...]}`: every list whole, as §6.9's `GET /lists` gives an owner's, without `roles`, in the order of their addresses. |
+| `POST /office/lists` | `{"address", "name", "owners"}` makes a list with no senders, members or gateways, and answers `201` with it. |
+| `PUT /office/lists/{address}` | As §6.9's `PUT /lists/{address}`, by any operator. |
+| `DELETE /office/lists/{address}` | Removes the list and answers `204`. Mail it already delivered stays; the gateways in its reach get an item that ends it (§5.8). |
+
+`POST /office/lists` writes the address in lowercase. It answers `400` `malformed` when `address`
+is not an address at one of the post office's domains, `name` is not text, or `owners` is not a
+non-empty array of addresses; and `409` `already-have` when the address is already an account's,
+an enrollment code's, or a list's. `PUT` and `DELETE` answer `404` `unknown-message` for a list it
+does not hold. A list's address is taken for accounts too: an application for it (§6.7), its
+approval or postcard (§7.3) and a code for it (§7.5) are `409` `already-have`, as for an account's.
+
 ---
 
 ## 8. Security considerations *(informative)*
@@ -1082,6 +1213,10 @@ no record for is `404` `unknown-message`.
   now, on which of its channels, what keeps it from working fully, and the hour of its last
   session; never who called or what was carried. `reported` and `seen` are to the minute and
   `carried` to the hour, whatever the gateway sent.
+* A list's members are told to the gateways in its reach (§5.8), as its mail is: the same
+  gateways hold copies of that mail. A list's `GET /lists/{address}/messages` tells its senders
+  and owners when each member's copy was picked up. Only a sender may write to a list, and the post office checks `from` against the
+  session's statement first (§5.4), so a member cannot reach every other member through it.
 * Copies placed ahead reach a gateway without a user's session, so they go only to the credential
   of the post office that listed the gateway (§5.8). A post office that lists a callsign another
   already lists makes it ambiguous wherever neither is the home, and copies stop there (§4.4): it
@@ -1102,6 +1237,9 @@ by mail sent, and its effect at the door; templates handed in and served, and th
 at the post office, copies placed ahead and dropped, copies at a gateway registered with another
 post office and for whose credential, a gateway's registration withdrawn, an offline gateway's
 report, a gateway's status reports and the status lists they make, and the failures above),
+`vectors/lists.json` (§5.4, §5.8, §6.9 and §7.8: a list made by an operator, kept by its owner,
+written to by its senders and refused to a member, its copies at its gateways, its `list` items
+placed and ended, who has each message, and the refusals of each endpoint),
 `vectors/jws.json` (§4), `vectors/gateway-lists.json` (§4.4: a gateway list
 read from the home's and every post office it knows) and `vectors/api.json` (the signatures of
 §3.2, §6.1, §6.4 and §6.7).
@@ -1144,3 +1282,4 @@ read from the home's and every post office it knows) and `vectors/api.json` (the
 | 1.6.0 | 2026-11-21 | Whether a gateway is on the air. §5.9: `PUT /status`, a gateway's report to its own post office (its `state`, `listening`, `session`, `opening` or `stopped`; whether it listens on each channel; problems named from RP-0 1.4.0 §9.7; the hour its last session ended), taken only from a credential that post office issued for a gateway registered with it; what the post office keeps, to the minute and the hour; `DELETE /status`; reported on change and at least every 5 minutes. §4.6: `GET /gateways/status`, the signed list of its gateways' last reports, and how a reader reads one: current for 15 minutes (RP-7 §4.1's cut-off), an unknown state saying nothing, an unknown problem a problem all the same. §4.4: a status report counts for `seen`. §6.4: a withdrawal drops the report. §8: what a report makes public. For radiopost.org's gateway directory, which could say only that a gateway was registered (the author, 2026-11-20; D45). Test vectors (`api-exchanges.json`, `jws.json`). MINOR, announced (RP-0 §8.4): nothing for an implementation to do; a post office SHOULD offer both, and a gateway MAY report. |
 | 1.7.0 | 2026-11-24 | §5.4: a message's `from` is the statement's address as RP-0 §6.2 compares them, so a client writing `from` in lowercase (RP-0 1.5.0) is not refused under a credential issued with capitals. §7.5: a code's address is written in lowercase, and so is the credential issued with it (a post office had kept an operator's capitals, filed the account's mail under the lowercase address, and looked for it under the other). MINOR, announced (RP-0 §8.4): a post office should compare `from` so and lowercase codes' addresses; nothing taken before is refused. |
 | 1.8.0 | 2026-11-24 | Templates by fingerprint ([the forms design](../docs/design/06-forms.md), step 4): §4.7 `GET /forms/{fingerprint}`, public and unsigned, the fingerprint being the proof; §6.8 `PUT /forms/{fingerprint}`, a client handing in a template its forms use; §1's `404` covers a template not held. Test vectors: `api-account.json`'s `forms` and `forms_cases`. MINOR, announced (RP-0 §8.4): new endpoints; a post office that offers neither answers `404`, and its email shows a form it lacks by number as before. Post offices should serve and take templates, clients should hand theirs in. |
+| 1.9.0 | 2026-11-30 | Lists ([lists, for instructions to a group](../docs/design/08-lists.md), D54; wishlist W60): §6.9, addresses whose mail goes to their members, written to by their senders, kept by their owners (`GET /lists`, `PUT /lists/{address}`, `GET /lists/{address}/messages`, who has each message); §7.8, the operators' `/office/lists`; §5.4, a message naming a list its sender may not write to is refused whole, `not-authorized`; §5.8, list mail is placed at the list's gateways too, `list` items tell the gateways in a list's reach who is on it, `placing` counts a list's gateways, and a gateway ignores an item of a kind it does not know; §6.6, the same refusal for station-to-station mail; §6.7, §7.3 and §7.5, a list's address is taken, `already-have`. From DeKalb County ARES's contact plan, which has the emergency coordinator send instructions to every member. Test vectors: `lists.json`. MINOR, announced (RP-0 §8.4): a post office that holds no lists, a gateway that ignores `list` items and a client that knows nothing of them work as before. |

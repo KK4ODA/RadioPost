@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | **Status** | Draft |
-| **Version** | 0.3.64 |
-| **Updated** | 2026-11-29 |
+| **Version** | 0.3.65 |
+| **Updated** | 2026-11-30 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | **Follows** | [The detailed design](00-detailed-design.md), §9 and §10 |
@@ -163,6 +163,7 @@ rules:
 | W57 | Learning from every call | Radio | High | Fits today; optional additions (RP-4 `peer_snr_db`, `failed.heard`; RP-5 `seen`) | Implemented; the check on recorded calls waits for them |
 | W58 | Gateways ranked by how soon the mail is done | Radio | Medium | Fits today | Accepted |
 | W59 | P2P stations heard, beacons with a position, and calling them from Call | Radio | High | Optional addition (RP-4 1.7.0: `heard` members, `stations`, `beacon`) | Implemented |
+| W60 | Lists: instructions to a group, and who has them | Mail | High | Optional addition (RP-5 1.9.0 §5.4, §5.8, §6.9, §7.8; RP-7 0.13.0 §4.4) | Implemented |
 
 Groups: *Mail* (§4), *Setup* (§5), *Radio* (§6), *Operation* (§7), *Offline* (§8),
 *Applications* (§9), *Adapters* (§10), *Rules* (§11). Consolidated and deferred wishes are in §14.
@@ -205,7 +206,7 @@ Pick recipients by name. Write to a group (a net, a shelter team) in one step.
 | Recommendation | Accept, as a client feature. |
 | Status | Implemented. |
 | Author decision | The address list, with deleting (2026-11-12). |
-| Notes | Every address goes on the air and onto the accept list (RP-5 §6.5). If groups grow large, a list address at the post office (one address on the air) is the cheaper way, and an application-layer wish of its own. |
+| Notes | Every address goes on the air and onto the accept list (RP-5 §6.5). If groups grow large, a list address at the post office (one address on the air) is the cheaper way: W60, built 2026-11-30. |
 
 ### W3. Photos made small, and the time on the air shown
 
@@ -332,6 +333,26 @@ saved, to open in another program.
 | Status | Implemented (2026-11-18): the reader's **Print** and **Save**, `forms/ics-213.print.html`, `POST /api/save`. The desktop window prints itself at `/print` (Tauri's `print`), since macOS's webview ignores the page's `window.print()`. |
 | Author decision | Asked for, 2026-11-18: "all three" (save files, print, the ICS-213 layout). |
 | Notes | The command line saves no files yet. The printed form gives the date and time as the message's, in UTC, and leaves the signature lines blank, to sign on paper. |
+
+### W60. Lists: instructions to a group, and who has them
+
+An emergency coordinator writes to one address and every member of the group gets the message,
+wherever they connect during an event; only the coordinators may write to it; and the coordinator
+sees who has picked it up.
+
+| | |
+|---|---|
+| Requested by | The author, 2026-11-30, from DeKalb County ARES's *Initial Contact Plan* (a standing distribution list for deployment instructions) and its *Winlink Plan for Deployments* (the October 1, 2026 exercise: a message sent to a station that was not checking). Requesters: 1. |
+| Component | Post office; gateway; client; the post office's desk. |
+| Compatibility | **Optional protocol additions**: RP-5 1.9.0 (MINOR, announced): §5.4 refuses a message naming a list its sender may not write to, §5.8 places list mail at a list's gateways and adds `list` items, §6.9 the user's endpoints, §7.8 the operators'. RP-7 0.13.0 §4.4: a cut-off gateway expands a sender's list address. No change to RP-2, RP-3 or RP-4: a list address is an address. |
+| Existing coverage | W2's groups put every address in **To**: a roster per client, every address on the air, anyone may write to all. Copies placed ahead (W27) and local delivery (W31) carry mail to each address named. |
+| Dependencies | W27, W31, W51. |
+| Effort | Large: the post office's lists, delivery and who has it; `list` items and the gateway's expansion; the client's **Lists**, **To**, the reader, **Sent** and the desk's tab. |
+| Priority | **High.** It is what an emergency group's plan asks the coordinator to do, and Winlink has no way to do it. |
+| Recommendation | **Accept**, as [lists, for instructions to a group](08-lists.md) designs it, in four steps: lists at the post office, list gateways, lists at a cut-off gateway, who has it. |
+| Status | Implemented (2026-11-30): RP-5 1.9.0 and RP-7 0.13.0 with `vectors/lists.json`; the post office, the gateway's expansion, the client's **Lists** and **Who has it**, the desk's **Lists** tab (manual 1.73.0). Not built: email to a list (the design's §9). |
+| Author decision | 2026-11-30 (D54): "write it up and implement it", the four steps as proposed. |
+| Notes | A list's mail costs the same air time a member as mail to each address; what it saves is the addresses on the air (about 25 bytes against 815 for 40) and the coordinator's work. A list message sent once a month keeps every member a local user at every list gateway (RP-7 §4.4). |
 
 ---
 
@@ -1027,7 +1048,7 @@ Read a net's or an agency's bulletins.
 | Requested by | The plan: concept §10, later; RP-4 §6. Requesters: 0. |
 | Component | A list service; the client. |
 | Compatibility | **Application-layer capability** as mail from a list address: every reader downloads a copy. As a broadcast: one transmission for everyone, an **optional protocol addition**, and no acknowledgement, so a missed bulletin still needs the mail copy. |
-| Existing coverage | Planned; not built. |
+| Existing coverage | Mail from a list address is W60's lists (2026-11-30): a list's senders write once, every member downloads a copy. A bulletin board apart from mail is not built. |
 | Dependencies | None for mail. |
 | Effort | Medium for mail; large for broadcasts. |
 | Priority | **Low.** |
@@ -1362,3 +1383,4 @@ not lost. A wish is reconsidered on new evidence, not on being asked again by th
 | 0.3.62 | 2026-11-28 | W59: Phase 4 built, repeating beacons. |
 | 0.3.63 | 2026-11-28 | W59 built: Phase 5, positions, details, favourites, the map, gateways heard. |
 | 0.3.64 | 2026-11-29 | Statuses brought up to what is built: W33 (position reports, by mail and by broadcast) and W59 implemented in the summary as in their entries; W55 implemented, station profiles built; W56 and W57 implemented with [choosing a gateway](04-gateway-selection.md)'s Phases 2 and 4, W57's check on recorded calls owed; W17 partly implemented, its predictions shown and the order left to W58. |
+| 0.3.65 | 2026-11-30 | W60, lists: instructions to a group, and who has them, accepted and implemented ([lists, for instructions to a group](08-lists.md), D54). W2's note and W34's coverage point to it. |

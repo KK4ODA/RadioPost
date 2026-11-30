@@ -195,6 +195,17 @@ pub struct Waiting {
     /// Its sender is not shown to be licensed (RP-6 §5.1).
     #[serde(default)]
     pub third_party: bool,
+    /// When the post office learned it was picked up, for a list's senders (RP-5 §6.9).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub picked_at: u64,
+}
+
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's skip_serializing_if"
+)]
+fn is_zero(n: &u64) -> bool {
+    *n == 0
 }
 
 impl Waiting {
@@ -448,6 +459,12 @@ pub struct State {
     pub templates: BTreeMap<String, String>,
     /// The fingerprints each account handed in, for its quota (RP-5 §6.8).
     pub templates_of: BTreeMap<String, BTreeSet<String>>,
+    /// Its lists, by address (RP-5 §6.9).
+    pub lists: BTreeMap<String, crate::lists::MailList>,
+    /// The messages its lists took in the last 30 days, oldest first (RP-5 §6.9).
+    pub list_messages: Vec<crate::lists::ListMessage>,
+    /// The last `list` item placed at each gateway for each list (RP-5 §5.8).
+    pub list_placed: BTreeMap<String, BTreeMap<String, crate::lists::Placed>>,
 }
 
 impl State {
@@ -702,6 +719,32 @@ impl PostOffice {
         priority: u64,
         third_party: bool,
     ) {
+        self.deliver_placing(
+            address,
+            serial,
+            air,
+            from,
+            subject,
+            priority,
+            third_party,
+            &[],
+        );
+    }
+
+    /// [`PostOffice::deliver`], with copies at `also` too: the gateways of the lists the message
+    /// came through (RP-5 §5.8, §6.9), each gateway once.
+    #[allow(clippy::too_many_arguments, reason = "a mailbox entry's fields")]
+    pub fn deliver_placing(
+        &mut self,
+        address: &str,
+        serial: u64,
+        air: &[u8],
+        from: &str,
+        subject: &str,
+        priority: u64,
+        third_party: bool,
+        also: &[String],
+    ) {
         // in lowercase, whatever case it came in (RP-0 §6.2)
         let address: &str = &address::lowercase(address);
         self.sweep();
@@ -715,8 +758,9 @@ impl PostOffice {
             priority,
             picked: false,
             third_party,
+            picked_at: 0,
         };
-        let usual: Vec<String> = self
+        let mut usual: Vec<String> = self
             .state
             .settings
             .get(address)
@@ -728,6 +772,11 @@ impl PostOffice {
                     .collect()
             })
             .unwrap_or_default();
+        for g in also {
+            if !usual.contains(g) {
+                usual.push(g.clone());
+            }
+        }
         for callsign in usual {
             // RP-5 §5.8: registered here or with a post office it knows, and not ambiguous
             let Some((record, _)) = self.record_of(&callsign) else {
@@ -812,6 +861,8 @@ impl PostOffice {
                 }
             }
         }
+        // RP-5 §5.8: the gateways in each list's reach told who is on it
+        self.place_lists();
     }
 
     /// RP-7 §4.1, §4.2: a copy for the cut-off gateway `cut`, placed as a forward item with the
@@ -1184,6 +1235,9 @@ impl PostOffice {
             (_, "/accept-list") => return self.accept_list(&user.address, method, body),
             ("PUT", _) if parts.len() == 2 && parts[0] == "forms" => {
                 return self.hand_in(&user.address, parts[1], body);
+            }
+            _ if parts[0] == "lists" => {
+                return self.lists_endpoint(&user.address, method, &parts[1..], body);
             }
             _ => {}
         }
@@ -1741,6 +1795,12 @@ impl PostOffice {
                 ));
                 continue;
             }
+            // RP-5 §5.4: a list it names takes mail from its senders alone
+            if let Some(list) = self.barred_list(&message) {
+                let why = format!("only its senders write to {list}");
+                results.push(refused(id, ErrorCode::NotAuthorized, &why));
+                continue;
+            }
             let fresh = self.state.had.insert(cid.text());
             if fresh {
                 self.written_to(address, &message);
@@ -1785,21 +1845,28 @@ impl PostOffice {
             .unwrap_or(0);
         let from = message.from().unwrap_or("").to_owned();
         // accounts are kept in lowercase (RP-0 §6.2)
-        let recipients: Vec<String> = message
+        let mut recipients: Vec<String> = message
             .recipients()
             .iter()
             .map(|r| r.to_ascii_lowercase())
             .collect();
+        // RP-5 §6.9: the members of the lists it names, after its own addresses
+        let (members, gateways) = self.list_expansion(message);
+        recipients.extend(members);
         for address in recipients {
             if !self.ours(&address) || address::same(&address, has_it) || !self.is_account(&address)
             {
                 continue;
             }
             let serial = self.next_mailbox_serial(&address);
+            let also = gateways.get(&address).cloned().unwrap_or_default();
             // a user's own mail: its sender is licensed (RP-6 §5.1)
-            self.deliver(&address, serial, &air, &from, &subject, priority, false);
+            self.deliver_placing(
+                &address, serial, &air, &from, &subject, priority, false, &also,
+            );
             self.picked_locally_here(&address);
         }
+        self.lists_took(message);
     }
 
     /// What goes on by email: every recipient but the one that has it already (RP-6). Those
@@ -1819,11 +1886,16 @@ impl PostOffice {
                 queued: self.now,
             });
         }
+        // a list's address goes nowhere: its members go in its place (RP-5 §6.9)
+        let lists = self.named_lists(message);
+        let (members, _) = self.list_expansion(message);
         let to: Vec<String> = message
             .recipients()
             .iter()
-            .filter(|r| !address::same(r, has_it))
             .map(|r| (*r).to_owned())
+            .filter(|r| !lists.contains(&address::lowercase(r)))
+            .chain(members)
+            .filter(|r| !address::same(r, has_it))
             .collect();
         if !to.is_empty() {
             self.state.outgoing.push(Outgoing {
@@ -1956,6 +2028,7 @@ impl PostOffice {
                 .filter(|w| serials.contains(&w.serial) && !w.picked)
             {
                 w.picked = true;
+                w.picked_at = self.now;
                 newly.push(w.serial);
                 read.push((w.id.clone(), w.from.clone()));
             }
@@ -2117,6 +2190,10 @@ impl PostOffice {
             });
             let copies = record["copies"].as_object().is_some_and(|o| !o.is_empty());
             if usual && copies {
+                return true;
+            }
+            // a list of it names the gateway (RP-5 §6.9)
+            if copies && self.named_by_a_list(callsign) {
                 return true;
             }
             // a route names it as `via` (RP-7 §6.1)
@@ -2536,6 +2613,10 @@ impl PostOffice {
                 "not this user's, in its statement",
             );
         };
+        if let Some(list) = self.barred_list(&message) {
+            let why = format!("only its senders write to {list}");
+            return refused(id, ErrorCode::NotAuthorized, &why);
+        }
         if !self.state.had.insert(message.content_id().text()) {
             return json!({"id": id, "status": "duplicate"});
         }
@@ -2596,6 +2677,7 @@ impl PostOffice {
                 priority,
                 picked: true,
                 third_party: false,
+                picked_at: self.now,
             });
         json!({"id": id, "status": "accepted", "serial": serial})
     }

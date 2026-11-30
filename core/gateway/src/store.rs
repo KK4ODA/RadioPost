@@ -309,6 +309,10 @@ pub struct Store {
     pub copies_seen: BTreeMap<String, u64>,
     /// Local messages kept for local users while cut off (RP-7 §4.4).
     pub local: Vec<Local>,
+    /// The lists its post offices told it of, by address (RP-5 §5.8): whose mail it keeps for
+    /// their local members while cut off, and whose senders alone may write to them (RP-7 §4.4).
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub mail_lists: BTreeMap<String, ListHeld>,
     /// Its partners, by callsign (RP-7 §1).
     pub partners: BTreeMap<String, PartnerState>,
     /// The last forwarding serial given to each cut-off gateway's forward items (RP-7 §4.3).
@@ -347,7 +351,112 @@ pub struct Shared {
     store: Arc<Mutex<Store>>,
 }
 
+/// A list the gateway holds (RP-7 §4.4), as its last `list` item gave it (RP-5 §5.8).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ListHeld {
+    /// Addresses that may write to it.
+    pub senders: Vec<String>,
+    /// Addresses its mail goes to.
+    pub members: Vec<String>,
+}
+
 impl Store {
+    /// The lists it holds, as the session rules take them (RP-7 §4.4).
+    #[must_use]
+    pub fn lists_held(&self) -> BTreeMap<String, radiopost::session::gateway::HeldList> {
+        self.mail_lists
+            .iter()
+            .map(|(a, l)| {
+                let held = radiopost::session::gateway::HeldList {
+                    senders: l.senders.clone(),
+                    members: l.members.clone(),
+                };
+                (a.clone(), held)
+            })
+            .collect()
+    }
+
+    /// What a cut-off gateway does with the messages a caller hands it (RP-3 §5.4, RP-7 §3.1,
+    /// §4.4), in the session record `key` names: each goes into the record and is kept for the
+    /// local users it names, its lists' local members among them; one naming a list its sender may
+    /// not write to is refused, as the post office would refuse it (RP-5 §5.4). One result per
+    /// message, in order.
+    ///
+    /// # Errors
+    /// `internal` when no record has that key.
+    pub fn take_handed_in(
+        &mut self,
+        key: &(String, u64),
+        messages: &[(radiopost::crypto::ContentId, Vec<u8>)],
+        now: u64,
+    ) -> Result<Vec<Result<(), radiopost::ErrorCode>>, radiopost::ErrorCode> {
+        use radiopost::ErrorCode;
+        // RP-7 §4.4: who each is kept for, or refused for naming a list its sender may
+        // not write to, as the post office would (RP-5 §5.4)
+        let lists = self.lists_held();
+        let kept: Vec<Result<Vec<String>, ErrorCode>> = messages
+            .iter()
+            .map(
+                |(_, air)| match radiopost::message::Message::from_air(air) {
+                    Ok(m) => {
+                        radiopost::session::gateway::local_kept(&m, &self.copies_seen, now, &lists)
+                    }
+                    Err(_) => Ok(Vec::new()),
+                },
+            )
+            .collect();
+        let Some(r) = self
+            .records
+            .iter_mut()
+            .find(|r| (r.gateway_session.clone(), r.started) == *key)
+        else {
+            return Err(ErrorCode::Internal);
+        };
+        for ((id, air), local) in messages.iter().zip(&kept) {
+            if local.is_ok() && !r.messages.iter().any(|(m, _)| *m == id.text()) {
+                r.messages.push((id.text(), base64url::encode(air)));
+            }
+        }
+        // RP-7 §4.4: kept for each local user it names as well
+        for ((id, air), local) in messages.iter().zip(&kept) {
+            let (Ok(local), Ok(message)) = (local, radiopost::message::Message::from_air(air))
+            else {
+                continue;
+            };
+            for address in local.clone() {
+                if self
+                    .local
+                    .iter()
+                    .any(|l| l.address == address && l.id == id.text())
+                {
+                    continue;
+                }
+                self.local.push(crate::store::Local {
+                    address,
+                    id: id.text(),
+                    air: base64url::encode(air),
+                    from: message.from().unwrap_or("").to_owned(),
+                    subject: message
+                        .map()
+                        .get(radiopost::message::key::SUBJECT)
+                        .and_then(radiopost::cbor::Value::as_text)
+                        .unwrap_or("")
+                        .to_owned(),
+                    size: air.len() as u64,
+                    priority: message
+                        .map()
+                        .get(radiopost::message::key::PRIORITY)
+                        .and_then(radiopost::cbor::Value::as_u64)
+                        .unwrap_or(0),
+                    kept: now,
+                    picked: false,
+                });
+            }
+        }
+        Ok(kept.into_iter().map(|k| k.map(|_| ())).collect())
+    }
+
     /// `store.json` in `dir`, or an empty store when there is none yet.
     #[must_use]
     pub fn load(dir: &Path) -> Store {
@@ -419,6 +528,21 @@ impl Store {
                             .is_some_and(|a| a.eq_ignore_ascii_case(&address))
                             && f["serial"].as_u64() == Some(serial))
                     });
+                }
+                Some("list") => {
+                    // RP-7 §4.4: the last item for each list, dropped on one with no members
+                    let mut held = self.lists_held();
+                    radiopost::session::gateway::hold_list(&mut held, item);
+                    self.mail_lists = held
+                        .into_iter()
+                        .map(|(a, l)| {
+                            let kept = ListHeld {
+                                senders: l.senders,
+                                members: l.members,
+                            };
+                            (a, kept)
+                        })
+                        .collect();
                 }
                 Some("forward") => {
                     // numbered with a forwarding serial of its own, per cut-off gateway (§4.3)

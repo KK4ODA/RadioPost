@@ -5,8 +5,8 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.5.0 |
-| **Updated** | 2026-11-26 |
+| **Version** | 1.6.0 |
+| **Updated** | 2026-11-30 |
 | **Describes** | RadioPost 0.1.0-beta.43 |
 | **Licence** | CC BY 4.0 |
 
@@ -541,10 +541,34 @@ sudo -u radiopost radiopost-po --dir /var/lib/radiopost status
 
 `status` lists the gateways still registered. Writing over the file keeps its owner.
 
+**Lists.** A list is an address whose mail goes to its members, for a group whose coordinators
+send instructions to everyone during an event, as an ARES group's emergency coordinator does. Only
+the list's **senders** may write to it; a message from anyone else is refused, and the sender is
+told at once. Its **owners** keep it from their RadioPost: its name, owners, senders, members and
+gateways ([manual, Lists](../manual/manual.md#lists)). You make it, at an address of the post
+office that is no account, and name its first owners: on the desk's **Lists** tab, or on the
+server:
+
+```
+radiopost-po --dir /var/lib/radiopost list --make ares@radiopost.org --name "County ARES" --owner ec@radiopost.org
+radiopost-po --dir /var/lib/radiopost lists
+radiopost-po --dir /var/lib/radiopost list --remove ares@radiopost.org
+```
+
+Members may be accounts here or any other address: those elsewhere get the mail as email, or
+through their own post office. A member here gets it by radio as any mail, its copy placed at their
+usual gateways and at every gateway the list names, so a member who reaches any of them while it
+is cut off finds it there. The post office tells those gateways who is on the list, so a gateway
+cut off from the Internet hands a sender's new message to the members who call it. A list's
+senders and owners see who has picked up each message, for 30 days. An email to a list's address
+is refused by Stalwart: a list takes mail sent by radio only. A list's address cannot become an
+account: no code or application is made for it.
+
 **From the server**, the same: `applications --open` or `--close`, `applications`, `approve ID`,
 `decline ID --text TEXT`, `postcard ID`, `licences --on`, `qrz --username U --password P`,
 `lookup CALL --name NAME`, `mailboxes --stalwart URL --key KEY --check`, `mailbox --address A`,
-`gateways`, `unregister --callsign CALL` ([chapter 20](#20-commands)).
+`gateways`, `unregister --callsign CALL`, `lists`, `list --make`, `list --remove`
+([chapter 20](#20-commands)).
 
 ## 10. Updating
 
@@ -1077,6 +1101,7 @@ All are `radiopost-po --dir /var/lib/radiopost COMMAND`, but `install` and `upda
 | `outgoing` | Mail waiting to go out by email. |
 | `know --domain D`, `post-offices [--block D \| --unblock D \| --forget D \| --refresh]` | Other post offices (chapter 13). |
 | `route --via CALL --users-at CALL,…`, `routes` | Routes for a cut-off area (chapter 14). |
+| `lists`, `list --make ADDR --name NAME --owner ADDR,…`, `list --remove ADDR` | The lists: each one's name, owners, senders, members and gateways; make one with its first owners, or remove one (chapter 9). |
 | `jobs [--install]` | The runner for the desk's jobs; `--install` puts it in place once (with sudo). |
 | `backup --to FILE [--passphrase-file F]`, `restore FILE [--force] [--passphrase-file F] [--without-mail]`, `mail-backup` | Backups (chapter 11). |
 | `backup-mx [--add NAME \| --remove NAME]` | The backup mail servers: make one's token, list them, or take one away (chapter 16). |
@@ -1110,6 +1135,8 @@ All are `radiopost-po --dir /var/lib/radiopost COMMAND`, but `install` and `upda
   or by the postcard.
 - **A user's own mail program counts as third-party mail**, as mail from the Internet does: it is
   held back from stations abroad without an arrangement.
+- **Email to a list.** A list takes mail sent by radio only; its address has no mailbox at
+  Stalwart, which refuses an email to it.
 
 ## 23. Glossary
 
@@ -1167,3 +1194,4 @@ drawn by `tools/figures/server.py`; its screenshots of the desk are the user's m
 | 1.3.1 | 2026-11-19 | Section 5.2: the API key's permissions named as Stalwart's page shows them, *Same as account*; the guide had said *Inherit*, Stalwart's word in its code. |
 | 1.4.0 | 2026-11-21 | Caddy lets any web page read the gateways' status list (RP-5 §4.6), which radiopost.org's directory now reads from each visitor's browser: the installer's Caddyfile and section 18.2 gain the `header` line, chapter 10 says how to add it to a post office set up before 0.1.0-beta.35, and chapter 17 says so. |
 | 1.5.0 | 2026-11-26 | Chapter 15: mail a user sends from a mail program to another user here is refused when it is encrypted or carries a program (RP-6 1.4.0 §2.6), and the log names it; the door's checks list programs, which they always refused. Chapter 7's sixth test sends encrypted mail from a user's mail program too. Such mail had reached the radio unjudged. |
+| 1.6.0 | 2026-11-30 | Chapter 9 *Lists*: an address whose mail goes to its members, written to by its senders and kept by its owners (RP-5 1.9.0 §6.9); made and removed on the desk's **Lists** tab, or with `list --make` and `list --remove`, listed with `lists`; its mail placed at its gateways as well as each member's usual ones; an email to a list refused by Stalwart. Chapter 20: the commands. |

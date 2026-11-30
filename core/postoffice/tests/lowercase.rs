@@ -43,6 +43,7 @@ fn waiting(serial: u64, id: &str) -> Waiting {
         priority: 0,
         picked: false,
         third_party: true,
+        picked_at: 0,
     }
 }
 

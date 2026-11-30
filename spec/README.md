@@ -19,16 +19,16 @@ adapter from them.
 | [RP-2](rp-0002-messages.md) | Messages | Stable | 1.5.0 | The message, its air form, its content ID |
 | [RP-3](rp-0003-session.md) | Session protocol | Stable | 1.1.0 | Client ↔ gateway over the radio |
 | [RP-4](rp-0004-modem-interface.md) | Modem interface | Stable | 1.9.0 | Client or gateway ↔ modem adapter |
-| [RP-5](rp-0005-post-office-api.md) | Post office API | Stable | 1.8.0 | Gateway or client ↔ post office over HTTPS |
+| [RP-5](rp-0005-post-office-api.md) | Post office API | Stable | 1.9.0 | Gateway or client ↔ post office over HTTPS |
 | [RP-6](rp-0006-email.md) | Email interoperation | Stable | 1.4.0 | Post office ↔ ordinary email |
-| [RP-7](rp-0007-forwarding.md) | Forwarding | Draft | 0.12.0 | Gateway ↔ gateway by radio |
+| [RP-7](rp-0007-forwarding.md) | Forwarding | Draft | 0.13.0 | Gateway ↔ gateway by radio |
 | [RP-8](rp-0008-alerts.md) | Alerts and reports | Draft | 0.4.0 | Station → station or circle, by broadcast |
 
 ## What to implement
 
 | You are building | Read |
 |---|---|
-| A client | RP-0, RP-1, RP-2, RP-3 (client side, calling and answering stations too); RP-4 if it drives a modem, and RP-8 for alerts and reports; RP-5 §3, §4 and §6 for logging in, gateway lists, enrollment, applications and settings, §7 for a post office's operators |
+| A client | RP-0, RP-1, RP-2, RP-3 (client side, calling and answering stations too); RP-4 if it drives a modem, and RP-8 for alerts and reports; RP-5 §3, §4 and §6 for logging in, gateway lists, enrollment, applications, settings and lists, §7 for a post office's operators |
 | A gateway | RP-0, RP-1, RP-2, RP-3 (gateway side), RP-5 §5; RP-4 to drive modems; RP-7 to forward when cut off |
 | A post office | RP-0, RP-1 (issuing), RP-2, RP-5 (serving), RP-6 |
 | A modem adapter | RP-0 §4, RP-4 |

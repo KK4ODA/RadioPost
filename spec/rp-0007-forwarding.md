@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | **Status** | Draft |
-| **Version** | 0.12.0 |
-| **Updated** | 2026-11-24 |
+| **Version** | 0.13.0 |
+| **Updated** | 2026-11-30 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | **Depends on** | RP-0, RP-1, RP-2, RP-3, RP-5 |
@@ -271,6 +271,14 @@ last 30 days: their users named it as usual, whichever post office they belong t
   user, the gateway keeps it for that user as well as in the sender's session record (§3.1). The
   message still goes to the post office with the record, for its other recipients and for the
   record.
+* **Lists.** The gateway keeps the last `list` item each post office placed at it for each list
+  address (RP-5 §5.8), and drops the address on one with no members. A message whose `to` or `cc`
+  names a list it holds, from one of the list's senders (`from` compared as RP-0 §6.2 says), names
+  the list's members as well, and the gateway keeps it for each of them that is a local user, in
+  the list's order after the message's own addresses, each user once, the sender left out. A
+  message from anyone else that names such a list is refused, `not-authorized`, in the gateway's
+  `RECEIPT`, as its post office would refuse it (RP-5 §5.4): it goes into no record, and the
+  sender sends it again without the list.
 * **Listing.** The gateway lists it in that user's `WELCOME` `waiting` with serial 0 and the flag
   `local` (4) (RP-3 §5.2), in RP-3 §6.1's order, after the copies of the same priority. It sends
   it like any waiting message: unasked under the user's `auto`, or when the user asks for it by
@@ -455,6 +463,9 @@ both records' `PROOF`s for N1CALL-10's next window, each credential by its hash 
 `local_pickups`, the forward item placed for the message and dropped in the same poll, and the
 message not offered to Facundo again.
 
+`vectors/lists.json`'s `local` has the lists a cut-off gateway holds from its `list` items, and the
+messages it keeps for local members or refuses (§4.4).
+
 In `forwarding.json`, N1CALL-10 is hampost.org's gateway: radiopost.org takes its record from
 hampost.org's gateway list (§6.1, RP-5 §4.4), and serves its forward items to its credential from
 hampost.org. `placing` is §4.1's count: N2CALL-5, answered `placing` false and silent after, is
@@ -487,3 +498,4 @@ online, which declines the message `already-have` because the post office alread
 | 0.10.1 | 2026-11-15 | Found writing the gateways' engines: a record whose messages the partner declined `already-have` is sent as one with no messages, and one with a message declined otherwise waits (§3.2); the partner takes a record only when every message of it the caller offered arrived and passed, and lists the rest of a broken record's messages failed with the same code, so the caller is not left waiting for their receipt (§3.3). |
 | 0.11.0 | 2026-11-15 | Found writing the post office's side: the messages waiting when a gateway is first counted cut off are forwarded only when the gateway never acknowledged their copies, and those it did acknowledge, which it holds, are not; mail that arrived in the 15 minutes before the post office could tell is no longer left behind (§4.1). Test vectors: `forwarding.json`'s `placing` story acknowledges #501 and shows #502, which arrived five minutes after the last poll, forwarded. |
 | 0.12.0 | 2026-11-24 | §3.3: a forwarded message's `from` is its record's address as RP-0 §6.2 compares them, whatever the case of its ASCII letters (RP-0 1.5.0: addresses are written in lowercase, credentials issued earlier may hold capitals). |
+| 0.13.0 | 2026-11-30 | §4.4: lists (RP-5 1.9.0 §6.9, [lists, for instructions to a group](../docs/design/08-lists.md)). A cut-off gateway keeps the `list` items its post offices place at it, keeps a list sender's message for every local member of the list, and refuses, `not-authorized`, a message from anyone else that names a list it holds. Test vectors: `lists.json`'s `local`. |
