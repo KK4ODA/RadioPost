@@ -114,12 +114,12 @@ office, where any station can fetch it with **Get the form**.
 
 **See the reports on a map.** A damage report, a check-in, a storm report and other forms carry a
 position: your GPS's fix, a place you saved, degrees or a grid square, sent exactly as shown.
-**Reports** puts the ones you received and sent on a map, coloured by one of the form's choices,
+The **Reports map** shows the ones you received and sent, coloured by one of the form's choices,
 such as the damage. Open each report's message or its place on OpenStreetMap, and save them as CSV
-for a spreadsheet or GeoJSON for QGIS, ArcGIS or CalTopo. [Reports](docs/manual/manual.md#91-reports)
-says how.
+for a spreadsheet or GeoJSON for QGIS, ArcGIS or CalTopo.
+[Reports map](docs/manual/manual.md#91-reports-map) says how.
 
-<p align="center"><img src="docs/images/readme-reports.png" width="700" alt="The Reports view: damage reports round Atlanta on a map with its Maidenhead subsquares, coloured from None in green to Destroyed in red, one picked, with Open the message, OpenStreetMap, and Save as CSV and Save as GeoJSON above"></p>
+<p align="center"><img src="docs/images/readme-reports.png" width="700" alt="The Reports map: damage reports round Atlanta with its Maidenhead subsquares, coloured from None in green to Destroyed in red, one picked, with Open the message, OpenStreetMap, and Save as CSV and Save as GeoJSON above"></p>
 
 **Find a gateway near you.** The list comes from your post office and the ones it knows, sorted
 by distance from where you are (a place you saved, or your GPS), with each gateway's channels and
@@ -139,15 +139,16 @@ either bandwidth, session after session, until you switch it off. A line under t
 where and how the station answers, to pass on to whoever will call. To call, give the other
 station's callsign, the dial and the bandwidth. When that station has a gateway listed under its
 callsign, RadioPost predicts the band from the gateway's site, and says when another band would
-work better. When you next have the Internet, **Send reports** tells your post office, which
-marks the mail delivered.
+work better. When you next have the Internet, **Send session reports** tells your post office,
+which marks the mail delivered.
 
 **Raise an alert.** Stations that share a keyword make a circle: a family, a net, a team. An
 alert to one of them, or to all of them, needs no call. At the other station it can sound an
 alarm and bring RadioPost to the front until someone answers: *Received*, *Calling you now*, or a
 line of their own. Anyone can read an alert, but only the circle's stations can raise one. A form
 with a position, such as a Position Report or a Storm Report, can go to the circle the same way,
-once or again every 10 to 60 minutes, and lands on each station's **Reports** map.
+once or again every 10 to 60 minutes, from **Alerts and reports**, and lands on each station's
+**Reports map**.
 [Alerts](docs/manual/manual.md#101-alerts) says how.
 
 <p align="center"><img src="docs/manual/screens/client-alarm.png" width="620" alt="An alert from KK4ODA in the circle Family, Please call me on 146.52 now, with Acknowledge, Call back, three quick replies and a line of your own"></p>

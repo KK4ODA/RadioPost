@@ -43,7 +43,7 @@ HF (`KK4ODA/aether-hf`), but RadioPost is modem-independent.
   diagonal); `/api/form-position` fills a position field from W55 and shows what goes. Step 3:
   RP-6 1.3.0 §3.1 puts a `Maps:` line under an emailed form for each position (OpenStreetMap link
   and `geo:` URI; `forms::places`, `forms::email_text`, the post office's mail.rs); the client's
-  **Reports** (`reports.rs`: `gather` from Inbox and Sent, `csv`, `geojson`; `/api/reports`,
+  **Reports map** (`reports.rs`: `gather` from Inbox and Sent, `csv`, `geojson`; `/api/reports`,
   `/api/reports/export` to Downloads by `downloads::write_new`, `/api/reports/map` opening a link
   made from the numbers in the system browser, since the shell refuses other sites) on a second
   `WorldMap` (`narrowest`, `fitLeast`, `showReports`, subsquares). The client's composer has **Form** (`/api/forms`), `compose --form --field N=VALUE`,
@@ -57,7 +57,7 @@ HF (`KK4ODA/aether-hf`), but RadioPost is modem-independent.
   `forms_cases` replay against it. The client's `templates.rs`: kept templates in the first home's
   `forms/<fp>.cbor` (a file whose bytes do not hash to its name is not held), `held(home)` is the
   published ones then those kept and is what `compose::text_of`, `answer`, `form_from_args`, the
-  reader, the composer and Reports take; `import` (JSON or CBOR), `exported` (JSON), `remove`,
+  reader, the composer and the Reports map take; `import` (JSON or CBOR), `exported` (JSON), `remove`,
   `fetch` (own post office, then the sender's by DNS) and `hand_in` (once per account,
   `forms/handed-in.json`; at import and with the hourly renewal). Setup's **Forms kept here**, the
   reader's **Get the form**, `radiopost forms import|export|remove|fetch|hand-in`.
@@ -296,7 +296,8 @@ HF (`KK4ODA/aether-hf`), but RadioPost is modem-independent.
   outgoing mail by `lettre`, which fails a whole transaction on one refused recipient, so a refused
   group is tried one by one). `mail-parser` strips a `Message-ID`'s angle brackets; the post office
   keeps them. `docs/user/post-office.md` is the operator's guide, written before the server.
-  Station-to-station mail moves to `sent` and its RP-5 §6.6 report is kept (D30), from the proofs
+  Station-to-station mail moves to `sent` and its RP-5 §6.6 report is kept (D30; the panel's
+  **Send session reports** sends what waits), from the proofs
   the engines now keep (`Client::proofs`, `Called::proofs`); the replay test matches session-03
   byte for byte and `direct.json`'s two reports. The engines report their own refusals
   (`Event::Refused`), found by running two clients that trusted no post office.
@@ -561,10 +562,11 @@ HF (`KK4ODA/aether-hf`), but RadioPost is modem-independent.
   `remove_circle` drops what was still to go for it), `alerts.json` (the log) and
   `notify.json` (the page's
   sound and level settings) in the first home, and `circle-reports.json`: RP-8 0.3.0's reports
-  (the forms design's step 5) sent and heard, the last 200. `Alerts::report` sends a form once or
+  (the forms design's step 5) sent and heard, the last 200. `Alerts::report` (the panel's
+  **Alerts and reports**, its folded **Send a report**) sends a form once or
   every 10, 15, 30 or 60 minutes, for four hours at most; the panel's `keep_reporting` thread
   drives `repeat_due`/`repeat_now` with the station's position. Nobody answers a report; the
-  Reports view shows them through `reports::of_circle`; every connection that holds the modem hands it
+  Reports map shows them through `reports::of_circle`; every connection that holds the modem hands it
   broadcasts (`presence::Carrier::heard`): the connection between calls (`presence`, which now also
   holds a shared non-Aether adapter while circles are kept, and lets go of one that is not
   shared), and a station listening (`session::wait_for_call`, which also sends what waits). To

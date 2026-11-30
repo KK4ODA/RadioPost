@@ -125,7 +125,7 @@ function show(view) {
                     "reports-view", "reader", "composer", "setup", "office"]) {
     $(id).hidden = id !== view;
   }
-  // a circle's keyword shown stays shown only while Alerts is
+  // a circle's keyword shown stays shown only while Alerts and reports is
   if (view !== "alerts-view") shownKeywords.clear();
   // the usual gateways are read afresh each time, for the callsign in use now
   if (view === "setup") {
@@ -6129,7 +6129,7 @@ function keywordCell(c) {
     title: shown ? `${c.name}'s keyword: tell it by voice or in person, never on the air` : "Hidden"});
   const toggle = el("button", {type: "button", class: "quiet", text: shown ? "Hide" : "Show",
     title: shown ? "Hide the keyword again"
-      : `Show ${c.name}'s keyword here, to tell it to someone joining the circle. It is hidden again when you leave Alerts.`});
+      : `Show ${c.name}'s keyword here, to tell it to someone joining the circle. It is hidden again when you leave Alerts and reports.`});
   toggle.addEventListener("click", async () => {
     if (shownKeywords.has(c.name)) {
       shownKeywords.delete(c.name);
@@ -6812,7 +6812,8 @@ function wire() {
 const GRIPS = [
   {grip: "side-grip", name: "sideWidth", prop: "--side-w", usual: 250, sign: 1, axis: "x",
    keys: {ArrowLeft: -1, ArrowRight: 1},
-   least: () => 200,
+   // Alerts and reports, the longest folder, keeps its name and a two-digit count on one line
+   least: () => 220,
    // the folder or message keeps 400 px beside it
    most: () => Math.max(200, Math.min(640, innerWidth - 400))},
   {grip: "log-grip", name: "logHeight", prop: "--log-h", usual: 90, sign: -1, axis: "y",

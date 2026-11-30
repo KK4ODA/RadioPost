@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.74.2 |
+| **Version** | 1.75.0 |
 | **Updated** | 2026-11-30 |
 | **Describes** | RadioPost 0.1.0-beta.43 |
 | **Licence** | CC BY 4.0 |
@@ -390,10 +390,11 @@ again with a new code**.
    - **Waiting**: what waited at your post office at your last call to a gateway.
    - **Trash**: messages you deleted.
    - **Addresses**: your address list.
-   - **Alerts**: alerts to and from the stations that share a keyword with you
-     ([Alerts](#101-alerts)).
-   - **Reports**: the forms you received or sent that carry a position, on a map
-     ([Reports](#91-reports)).
+   - **Alerts and reports**: alerts to and from the stations that share a keyword with you
+     ([Alerts](#101-alerts)), and reports with a position sent to them
+     ([Send a report](#105-send-a-report)).
+   - **Reports map**: the forms you received or sent that carry a position, on a map
+     ([Reports map](#91-reports-map)).
 5. **Station**: whom to call, on which channel, and the **Call** and **Listen for P2P** buttons.
    The box called **Call** keeps the last gateway, or the last station, you called, and **▾** at
    its right lists the others. The green **Call** button puts the station on the air. **Listen for P2P** is a switch:
@@ -415,7 +416,8 @@ border shows a blue line while the mouse is on it. With the keyboard, press **Ta
 shows, then use the arrow keys: each press moves the border 10 pixels, or 50 with **Shift**. A
 double click puts a border back where it was. RadioPost keeps both sizes for the next time it
 starts. The folder or message you are looking at always keeps some room: the log stops 160 pixels
-under the top bar, and the column stops 400 pixels from the window's right edge.
+under the top bar, and the column stops 400 pixels from the window's right edge. The column is
+never narrower than 220 pixels, so each folder's name and count stay on one line.
 
 When the window is narrow (720 pixels wide or less, at 100 % display scale), its parts stack in
 one column: **Write**, the folders side by side, **Station**, then the folder or message you are
@@ -999,13 +1001,13 @@ ask for them.
 
 *Figure 23. Choosing what to fetch next.*
 
-### 9.1 Reports
+### 9.1 Reports map
 
-Forms that carry a position are **Reports** too: a damage, storm or situation report, a check-in
-or check-out, a position report, an ICS-206's helipads. Click **Reports** in the list on the left.
-The map shows where each one is, and the list under it each report, the newest first. The reports
-your circles sent by broadcast are there too, and yours: the list says *Position Report, in
-Riverside net*, with the sender's callsign ([10.5](#105-send-a-report)).
+Forms that carry a position show on the **Reports map**: a damage, storm or situation report, a
+check-in or check-out, a position report, an ICS-206's helipads. Click **Reports map** in the list
+on the left. The map shows where each one is, and the list under it each report, the newest first.
+The reports your circles sent by broadcast are there too, and yours: the list says *Position
+Report, in Riverside net*, with the sender's callsign ([10.5](#105-send-a-report)).
 
 - **Form** shows one form's reports, or all of them.
 - **Written** shows those written in the last day, three days or week, or at any time.
@@ -1024,7 +1026,7 @@ Riverside net*, with the sender's callsign ([10.5](#105-send-a-report)).
   program such as QGIS, ArcGIS or CalTopo. Both go in your **Downloads** folder, never over a file
   already there.
 
-![The Reports view: damage reports around Atlanta on the map, coloured from None in green to Destroyed in red, one picked, and the list under it](screens/client-reports.png)
+![The Reports map: damage reports around Atlanta, coloured from None in green to Destroyed in red, one picked, and the list under it](screens/client-reports.png)
 
 *Figure 24. Damage reports, coloured by damage.*
 
@@ -1286,7 +1288,7 @@ you in blue. Click one to put it in **Call**.
 
 Mail addressed to the other station's address crosses. Each side keeps a record of the session.
 When you next have the Internet, a line under the Station box says how many sessions wait to be
-reported: click **Send reports**. Your post office then marks your sent mail as delivered.
+reported: click **Send session reports**. Your post office then marks your sent mail as delivered.
 
 **A station that also runs a gateway.** RadioPost Gateway holds the gateway's own callsign, such
 as `KK4ODA-1`. A station call to a gateway RadioPost has listed is not placed: RadioPost says
@@ -1324,16 +1326,16 @@ You need:
 - RadioPost open. Alerts arrive only while its window is open (or `radiopost panel` runs).
 - A clock right to a few minutes. An alert more than ten minutes from your clock is not taken.
 
-![The Alerts view: an alert sent and answered, one heard, Send a report folded, and two circles with their checks, Family's keyword shown](screens/client-alerts.png)
+![Alerts and reports: an alert sent and answered, one heard, Send a report folded, and two circles with their checks, Family's keyword shown](screens/client-alerts.png)
 
-*Figure 32. Alerts.*
+*Figure 32. Alerts and reports.*
 
 ### 10.2 Set up a circle
 
 Agree on a keyword with the others first, by voice or in person, never on the air. Four words or
 more. RadioPost can make one for you.
 
-1. Click **Alerts** in the left-hand column.
+1. Click **Alerts and reports** in the left-hand column.
 2. Under **Circles**, type a **Name** for it, such as `Family`. The others may name it otherwise.
 3. Type the **Keyword**, or click **Make one** and tell the others the words it shows. Capitals and
    extra spaces do not count.
@@ -1352,7 +1354,8 @@ characters and warns under four words.
 RadioPost keeps each circle's keyword on this computer, hidden. To tell it to someone who joins
 the circle later, click **Show** in the circle's **Keyword** column: the words appear, in lower
 case with single spaces, as the circle's key is made from them. **Hide** covers them again, and
-they are hidden again when you leave Alerts. Tell them by voice or in person, never on the air.
+they are hidden again when you leave **Alerts and reports**. Tell them by voice or in person,
+never on the air.
 A circle added before RadioPost kept keywords says *Not kept*. Type its keyword again under
 **Circles** and click **Add the circle**: the circle keeps its name, check and settings, and its
 keyword is kept from then on.
@@ -1367,7 +1370,7 @@ is at the radio. That is an automatic transmission: untick it where your rules a
 some segments ([section 36](#36-the-rules)).
 
 **Keep your radio on the watch dial.** Alerts to the whole circle go there. If your radio is on
-another dial, a red line at the top of the Alerts view says so. If your station also runs
+another dial, a red line at the top of **Alerts and reports** says so. If your station also runs
 RadioPost Gateway and the gateway scans, make the watch dial one of the gateway's channels:
 the scan then visits it, and the red line says when a circle's watch dial is not one of them.
 
@@ -1433,7 +1436,7 @@ A circle can also share reports by broadcast: a Position Report, a Storm Report 
 position, for the circle's map, with no call. Only stations that know the circle's keyword show it,
 and nobody answers it. Anyone listening can read it.
 
-1. In **Alerts**, open **Send a report**.
+1. In **Alerts and reports**, open **Send a report**.
 2. Choose the **Circle**. Leave **To** empty for everyone in it, or type one station's callsign,
    such as net control's.
 3. **Dial** is where it goes, as for an alert: the circle's watch dial, or where the radio is.
@@ -1456,8 +1459,8 @@ sending another report.
 
 Keep reports short: every 33 bytes is about five seconds more on the air with Aether. A Position
 Report with its position and status is about 16 seconds. RadioPost refuses one over 512 bytes,
-about 86 seconds. Reports you send and hear show in **Reports** ([9.1](#91-reports)). To be sure
-a report arrived, send it as mail.
+about 86 seconds. Reports you send and hear show on the **Reports map**
+([9.1](#91-reports-map)). To be sure a report arrived, send it as mail.
 
 ## 11. Working several callsigns
 
@@ -3098,13 +3101,14 @@ Aether's **Send files…** on its Log tab. It sends Aether's recording with both
 2. The other chooses **P2P (another client's station)**, types the callsign, the **Dial, MHz** and the
    **Bandwidth**, or picks a station heard or called before under **▾**, then **Call**.
 3. With a station that runs a gateway, call its operator's own callsign, not the gateway's.
-4. Later, with the Internet: **Send reports**.
+4. Later, with the Internet: **Send session reports**.
 5. To be listed by the stations listening: **Beacon**, which repeats while you listen, or **▾**
    beside it and **Send a beacon now**.
 
 **Alert a station**
 
-1. Once: **Alerts**, add a circle with the keyword you agreed, and read your checks to each other.
+1. Once: **Alerts and reports**, add a circle with the keyword you agreed, and read your checks
+   to each other.
 2. **Send an alert**: the **Circle**, the callsign in **To** (empty for everyone), one line,
    **Send alert**.
 3. Watch it become *heard*, *seen* and *answered*.
@@ -3259,3 +3263,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.74.0 | 2026-11-29 | Section 10, *The station that calls*: a station takes only mail addressed to its own RadioPost address, and the log now says which messages stay in the **Outbox** and why: *"Test" does not go to KK4ODA: it is addressed to kk4oda@gmail.com.* A message to a Gmail address had sat through a P2P session with nothing said. |
 | 1.74.1 | 2026-11-30 | Section 8.3, the session card: its lines name the message crossing, *Sending 1 of 1*; they had counted the messages already across and read *Sending 0 of 1* while the only message went. Once the session ends they say *Sent* and *Received* with how many crossed whole. Figure 21 and the README's picture of a session retaken. |
 | 1.74.2 | 2026-11-30 | Section 10.5, *Send a report*: the position is filled with where your station is each time you open the card, and when you come back to **Alerts** with it open; a position you typed stays, and an empty box is filled again. It had been asked once, when **Alerts** was first shown, so a GPS with no fix then left the box empty until another form was chosen. |
+| 1.75.0 | 2026-11-30 | Three names in the client change. The folder **Alerts** is **Alerts and reports**, since it also sends reports to a circle (§6, §10.2, §10.5, Figure 32). **Reports** is the **Reports map** (§6; §9.1, now *Reports map*; §10.5). **Send reports**, under the Station box, is **Send session reports**, since the window now has two kinds of report (§10, Figure 25, the short guide). §6: the left column is never narrower than 220 pixels, so each folder's name and count stay on one line. Figures 5, 6, 7, 9, 10, 11, 12, 13, 14, 21, 22, 23, 24, 32 and 33 retaken with the new names. |

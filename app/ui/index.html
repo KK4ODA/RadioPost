@@ -37,8 +37,8 @@
         <li><button data-folder="waiting" title="What waited at your post office at the last call to a gateway: mark what to fetch on the next call">Waiting <span class="count" id="n-waiting"></span></button></li>
         <li><button data-folder="trash" title="Messages you deleted: put them back, or delete them for good. Deleting is on this computer only: your post office and other stations keep what they hold">Trash <span class="count" id="n-trash"></span></button></li>
         <li class="sep"><button data-folder="addresses" title="Whom you have written to, and addresses you add: offered as you type in To and Cc">Addresses <span class="count" id="n-addresses"></span></button></li>
-        <li><button data-folder="alerts" title="Alerts to and from the stations that share a keyword with you: sent at once, heard as an alarm, answered with a line">Alerts <span class="count" id="n-alerts"></span></button></li>
-        <li><button data-folder="reports" title="The forms you received or sent that carry a position, on a map: a damage, storm or situation report, a check-in, a position report">Reports</button></li>
+        <li><button data-folder="alerts" title="Alerts to and from the stations that share a keyword with you: sent at once, heard as an alarm, answered with a line. Reports go to them the same way: a form with a position, once or every 10 to 60 minutes">Alerts and reports <span class="count" id="n-alerts"></span></button></li>
+        <li><button data-folder="reports" title="The forms you received or sent that carry a position, on a map: a damage, storm or situation report, a check-in, a position report">Reports map</button></li>
       </ul>
 
       <section class="station" aria-label="Station">
@@ -121,7 +121,7 @@
           <input id="adapter" value="ws://127.0.0.1:8515/v1" spellcheck="false">
         </label>
         <p class="note" id="reports" title="Station-to-station sessions kept to report to the post office when there is Internet (RP-5 §6.6)"></p>
-        <button class="quiet" id="report" title="Send the sessions kept to your post office over the Internet, so your mailbox and sent mail agree with what crossed the air (RP-5 §6.6)" hidden>Send reports</button>
+        <button class="quiet" id="report" title="Send the sessions kept to your post office over the Internet, so your mailbox and sent mail agree with what crossed the air (RP-5 §6.6)" hidden>Send session reports</button>
       </section>
 
       <button class="quiet" id="office-open" title="Run your post office: applications for accounts, the accounts and their devices, codes, mail going out" hidden>Post office <span class="count" id="n-office"></span></button>
@@ -311,7 +311,7 @@
       </section>
 
       <section id="reports-view" hidden>
-        <div class="head"><h1>Reports</h1></div>
+        <div class="head"><h1>Reports map</h1></div>
         <p class="note">The forms you received or sent that carry a position, on the map and in the list. Click one to see it, open the message from there, or write the reports shown to a file for a spreadsheet or a map program.</p>
         <div class="row report-tools">
           <label title="Which form's reports to show">Form
@@ -354,7 +354,7 @@
       </section>
 
       <section id="alerts-view" hidden>
-        <div class="head"><h1>Alerts</h1></div>
+        <div class="head"><h1>Alerts and reports</h1></div>
         <p class="note">An alert reaches the stations that share a circle's keyword at once, as a broadcast: no call, no session. There it sounds until its operator answers. Anyone listening can read it; only the circle can make one. About 16 seconds on the air with Aether.</p>
         <p class="note trouble" id="alerts-modem" hidden></p>
         <p class="note trouble" id="alerts-dials" hidden></p>

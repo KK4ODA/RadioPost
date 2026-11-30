@@ -1383,7 +1383,7 @@ const SHOTS = {
     await context.close();
   },
 
-  // the Alerts view: what Ana sent and heard, and her two circles with their checks
+  // Alerts and reports: what Ana sent and heard, and her two circles with their checks
   async "client-alerts"(browser) {
     const {page, context} = await open(browser, {ui: CLIENT_UI,
                                                  api: clientApi(clientWorld({hf: true})),
@@ -1490,7 +1490,7 @@ const SHOTS = {
     await context.close();
   },
 
-  // the Alerts view's Send a report: a Position Report to a circle, going again every 15 minutes
+  // Send a report in Alerts and reports: a Position Report to a circle, going again every 15 minutes
   async "client-report"(browser) {
     const {page, context} = await open(browser, {ui: CLIENT_UI,
                                                  api: clientApi(clientWorld({hf: true, repeat: true})),
@@ -1724,7 +1724,7 @@ const SHOTS = {
     await context.close();
   },
 
-  // the Reports view down to its map: the Damage Reports received and sent, coloured by damage,
+  // the Reports map, down to the map itself: the Damage Reports received and sent, coloured by damage,
   // one picked
   async "readme-reports"(browser) {
     const {page, context} = await open(browser, {ui: CLIENT_UI, api: clientApi(clientWorld()),

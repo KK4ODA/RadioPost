@@ -412,7 +412,7 @@ def fig_direct() -> None:
         "po",
         tag="Later, with the Internet",
         title="Each post office",
-        rows=["is told what crossed:", "Send reports"],
+        rows=["is told what crossed:", "Send session reports"],
         icon="envelope",
     )
     f.link([(154, 146), (154, 220), (356, 220)], "internet")

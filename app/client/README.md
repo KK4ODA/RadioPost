@@ -207,7 +207,8 @@ its held attachments is no longer asked.
 
 A message a station takes moves to `sent`. Its other recipients get it when the session is
 reported to the post office (D30, RP-5 §6.6), not over the air again; each session's report, with
-both stations' proofs, waits in `state.json` until `report` (or the panel's Send reports) sends it.
+both stations' proofs, waits in `state.json` until `report` (or the panel's
+**Send session reports**) sends it.
 
 ## Tests
 
