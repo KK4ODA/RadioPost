@@ -5,8 +5,8 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.74.0 |
-| **Updated** | 2026-11-29 |
+| **Version** | 1.74.1 |
+| **Updated** | 2026-11-30 |
 | **Describes** | RadioPost 0.1.0-beta.43 |
 | **Licence** | CC BY 4.0 |
 
@@ -862,7 +862,9 @@ shows how far the mail has got:
 - The **outer ring** is what you send, in orange-red, the colour of transmitting. The **inner
   ring** is what comes in, in green. The ring of the way not moving just now is faded, and so is
   the dot on its line.
-- The lines say how many messages are whole, the kilobytes, and about how long is left.
+- The lines say which message is crossing and of how many (*Sending 1 of 1*), the kilobytes,
+  and about how long is left. Once the session ends they say how many crossed whole (*Sent 1
+  of 1*, *Received 0 of 2*).
 - The header shows the same as a small ring with the percentage.
 - When the session ends the card stays a few seconds, both rings in one colour: green with a tick
   when everything crossed or there was nothing to carry, amber when some of it did not or you
@@ -3252,3 +3254,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.72.1 | 2026-11-29 | Section 10, *The stations your modem heard*: a station using one of your own callsigns is listed. It had been left out, so the home station beaconing as KK4ODA never showed at a mobile that also has KK4ODA, though Aether heard every beacon. Gateways are still left out. |
 | 1.73.0 | 2026-11-29 | RadioPost Gateway's window reads as sentences too (section 19). **Modem**: *Listening for calls to KK4ODA-1 since …*, *Scanning 3 channels, now on 7.101 MHz. A caller must keep trying for 40 s to reach the gateway.*, and the reason the gateway does not answer outside the segments, with a capital. **Post offices**: *the gateway can log in*; *Checked once the gateway is started.* **Registration**: *Registered with radiopost.org's post office as …. Credential 1187 is valid until …*, and *Last status sent to radiopost.org: Listening, …* in place of *Status: reported to …*. **Held**: *This gateway does not hold copies placed ahead (Setup).* The first window says what it needs: *This gateway needs a callsign and a modem before it can start.* A window's channel names its modem as *Aether HF*, not *aether*. Section 8, the client's **Gateways** page: *Nearest first. Each channel shows what your past calls there taught; a later version will sort by it.* Figures 18, 44, 47, 48 and 49 retaken. |
 | 1.74.0 | 2026-11-29 | Section 10, *The station that calls*: a station takes only mail addressed to its own RadioPost address, and the log now says which messages stay in the **Outbox** and why: *"Test" does not go to KK4ODA: it is addressed to kk4oda@gmail.com.* A message to a Gmail address had sat through a P2P session with nothing said. |
+| 1.74.1 | 2026-11-30 | Section 8.3, the session card: its lines name the message crossing, *Sending 1 of 1*; they had counted the messages already across and read *Sending 0 of 1* while the only message went. Once the session ends they say *Sent* and *Received* with how many crossed whole. Figure 21 and the README's picture of a session retaken. |

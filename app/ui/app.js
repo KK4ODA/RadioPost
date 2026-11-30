@@ -1858,11 +1858,15 @@ function kb(n) {
   return n < 1000 ? `${n} B` : `${(n / 1000).toFixed(n < 10000 ? 1 : 0)} kB`;
 }
 
-function crossedLine(way, verb) {
+// While mail moves a line names the message crossing ("Sending 1 of 1": `whole` counts only the
+// messages already across, so it read "0 of 1" during the only one); once the session has ended,
+// how many crossed whole ("Sent 0 of 1").
+function crossedLine(way, verb, ended) {
   if (!way || !way.messages) return "";
   const of = way.bytes < 1000 ? `${way.crossed}/${way.bytes} B`
     : `${(way.crossed / 1000).toFixed(way.bytes < 10000 ? 1 : 0)}/${kb(way.bytes)}`;
-  return `${verb} ${way.whole} of ${way.messages} · ${of}`;
+  const count = ended ? way.whole : Math.min(way.whole + 1, way.messages);
+  return `${verb} ${count} of ${way.messages} · ${of}`;
 }
 
 function timeLeft(seconds) {
@@ -1961,8 +1965,8 @@ function showTransfer(a, p) {
     }
   }
   $("t-head").textContent = head;
-  $("t-out").textContent = crossedLine(out, "Sending");
-  $("t-in").textContent = crossedLine(inc, "Receiving");
+  $("t-out").textContent = crossedLine(out, ending ? "Sent" : "Sending", ending);
+  $("t-in").textContent = crossedLine(inc, ending ? "Received" : "Receiving", ending);
   $("t-out").hidden = !$("t-out").textContent;
   $("t-in").hidden = !$("t-in").textContent;
   // the time left: from what crossed in the last minute and a half, else from the modem's rate
