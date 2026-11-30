@@ -3625,13 +3625,15 @@ function showFormFields(fresh = true) {
   box.replaceChildren(...formFieldNodes(t, fresh, formInputs));
 }
 
-// a template's fields as inputs, each pushed on `inputs` ({n, get, set, here}) as it is made
+// a template's fields as inputs, each pushed on `inputs` ({n, get, set, here, refresh}) as it is
+// made
 function formFieldNodes(t, fresh, inputs) {
   const legend = el("legend", {text: t.name, title: t.note || ""});
   return [legend, ...t.fields.filter((f) => !f.bound).map((f) => {
     if (f.type === "heading") return el("h3", {class: "form-heading", text: f.label});
     const input = fieldInput(f, fresh);
-    inputs.push({n: f.n, get: input.get, set: input.set, here: input.here});
+    inputs.push({n: f.n, get: input.get, set: input.set, here: input.here,
+      refresh: input.refresh});
     // the input itself, by the field's number and type, as a test or a script finds it
     const target = input.input || input.node;
     target.dataset.field = String(f.n);
@@ -3736,45 +3738,64 @@ function fieldInput(f, fresh = true, compact = false) {
 // A position: decimal degrees or a grid square, as typed; under it, where the one filled in came
 // from and exactly what goes (RP-2 §8.4's text, from the panel). It goes as shown, to the
 // ten-millionth of a degree: type fewer decimals or a grid square to send less.
+//
+// `refresh()` fills it again from the position in use, unless the operator typed a position: a
+// field still holding what was filled in is the station's own (`here`), one typed is not. An empty
+// field holds nothing typed and is filled again.
 function positionInput(fresh, compact) {
   const input = el("input", {type: "text", placeholder: "33.78123, -84.38765 or EM73",
     title: "Decimal degrees, north and east positive, or a grid square. It goes exactly as shown below: type fewer decimals or a grid square to send less"});
   const said = el("span", {class: "form-note"});
   const node = compact ? input : el("span", {class: "position"}, input, said);
-  let from = "";
+  let filled = null;  // the text the position in use last put in, "" when there was none
+  let from = "";  // where that came from, or why there was none
+  const own = () => input.value.trim() === filled;
+  const typed = () => input.value.trim() !== "" && !own();
+  let previews = 0;
   const preview = async () => {
     if (compact) return;
+    const n = ++previews;
     const text = input.value.trim();
+    const source = own() ? from : "";
     if (!text) {
-      said.textContent = from;
+      said.textContent = source;
       said.classList.remove("warn");
       return;
     }
     try {
       const v = await api("form-position", {text});
-      said.textContent = `${from ? `${from} ` : ""}Goes as: ${v.shown}`;
+      if (n !== previews) return;
+      said.textContent = `${source ? `${source} ` : ""}Goes as: ${v.shown}`;
       said.classList.remove("warn");
     } catch (e) {
+      if (n !== previews) return;
       said.textContent = e.message;
       said.classList.add("warn");
     }
   };
-  input.addEventListener("change", () => { from = ""; preview(); });
-  if (fresh && !compact) {
-    api("form-position").then((v) => {
-      if (input.value) return;
-      input.value = v.text;
-      from = v.says;
-      preview();
-    }).catch(() => {});
-  }
+  input.addEventListener("change", preview);
+  let asked = 0;
+  const refresh = async () => {
+    if (compact || typed()) return;
+    const n = ++asked;
+    let v;
+    try { v = await api("form-position"); } catch { return; }
+    // a later ask answers instead; a position typed meanwhile stays
+    if (n !== asked || typed()) return;
+    input.value = v.text;
+    filled = v.text;
+    from = v.says;
+    preview();
+  };
+  if (fresh) refresh();
   const set = (v) => {
     const off = v[2] === undefined ? ""
       : v[2] < 1000 ? ` ±${v[2]} m` : ` ±${v[2] / 1000} km`;
     input.value = `${degreesText(v[0])}, ${degreesText(v[1])}${off}`;
     preview();
   };
-  return {node, input, get: () => (input.value.trim() || null), set, here: () => from !== ""};
+  return {node, input, get: () => (input.value.trim() || null), set, refresh,
+    here: () => input.value.trim() !== "" && own()};
 }
 
 // Rows: a table of the columns' inputs, a row added or removed by its buttons, up to the field's
@@ -5907,9 +5928,13 @@ async function exportReports(format) {
 async function openAlerts() {
   folder = "alerts";
   markFolder("alerts");
+  // a report card left open shows the position in use now, not the one when it was opened; a
+  // card that opens now asks by its toggle
+  const open = $("crep-card").open;
   await syncAlerts(null, true);
   renderAlerts();
   show("alerts-view");
+  if (open) refreshReportPositions();
   // the gateways' channels, with their predictions, for the alert's Dial
   api("gateways").then((list) => {
     alertGateways = list.gateways || [];
@@ -6183,12 +6208,20 @@ function renderReportForm(none) {
   }
 }
 
+// the report's fields; a position field asks for the position in use when the card is open, and
+// again each time it opens (`refreshReportPositions`)
 function showReportFields() {
   const t = templates.find((x) => x.template === $("crep-template").value);
   const box = $("crep-fields");
   box.hidden = !t;
   crepInputs = [];
-  box.replaceChildren(...(t ? formFieldNodes(t, true, crepInputs) : []));
+  box.replaceChildren(...(t ? formFieldNodes(t, $("crep-card").open, crepInputs) : []));
+}
+
+// every position field not typed into is filled again from the position in use: a GPS may have
+// found its fix since, or the station moved
+function refreshReportPositions() {
+  for (const input of crepInputs) if (input.refresh) input.refresh();
 }
 
 async function sendReport(event) {
@@ -6332,6 +6365,9 @@ function wireAlerts() {
   $("alert-form").addEventListener("submit", sendAlert);
   $("crep-form").addEventListener("submit", sendReport);
   $("crep-template").addEventListener("change", showReportFields);
+  $("crep-card").addEventListener("toggle", () => {
+    if ($("crep-card").open) refreshReportPositions();
+  });
   $("crep-circle").addEventListener("change", () => fillAlertDials("crep"));
   $("crep-to").addEventListener("change", () => fillAlertDials("crep"));
   $("crep-dial").addEventListener("change", () => { $("crep-dial").dataset.picked = "1"; });

@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.74.1 |
+| **Version** | 1.74.2 |
 | **Updated** | 2026-11-30 |
 | **Describes** | RadioPost 0.1.0-beta.43 |
 | **Licence** | CC BY 4.0 |
@@ -1437,8 +1437,11 @@ and nobody answers it. Anyone listening can read it.
 2. Choose the **Circle**. Leave **To** empty for everyone in it, or type one station's callsign,
    such as net control's.
 3. **Dial** is where it goes, as for an alert: the circle's watch dial, or where the radio is.
-4. Choose the **Form**. Only forms with a position are offered. Fill it in as in a message: the
-   position starts with where your station is ([7](#7-writing-a-message)).
+4. Choose the **Form**. Only forms with a position are offered. Fill it in as in a message
+   ([7](#7-writing-a-message)). The position is filled with where your station is each time you
+   open **Send a report**, and when you come back to **Alerts** with it open. A position you typed
+   stays; an empty box is filled again. If the GPS has no fix yet, the box stays empty: fold the
+   card and open it again once the GPS has one.
 5. **Send** says how often: **Once**, or **Every 10 min**, **15**, **30** or **60**.
 6. Click **Send report**.
 
@@ -3255,3 +3258,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.73.0 | 2026-11-29 | RadioPost Gateway's window reads as sentences too (section 19). **Modem**: *Listening for calls to KK4ODA-1 since …*, *Scanning 3 channels, now on 7.101 MHz. A caller must keep trying for 40 s to reach the gateway.*, and the reason the gateway does not answer outside the segments, with a capital. **Post offices**: *the gateway can log in*; *Checked once the gateway is started.* **Registration**: *Registered with radiopost.org's post office as …. Credential 1187 is valid until …*, and *Last status sent to radiopost.org: Listening, …* in place of *Status: reported to …*. **Held**: *This gateway does not hold copies placed ahead (Setup).* The first window says what it needs: *This gateway needs a callsign and a modem before it can start.* A window's channel names its modem as *Aether HF*, not *aether*. Section 8, the client's **Gateways** page: *Nearest first. Each channel shows what your past calls there taught; a later version will sort by it.* Figures 18, 44, 47, 48 and 49 retaken. |
 | 1.74.0 | 2026-11-29 | Section 10, *The station that calls*: a station takes only mail addressed to its own RadioPost address, and the log now says which messages stay in the **Outbox** and why: *"Test" does not go to KK4ODA: it is addressed to kk4oda@gmail.com.* A message to a Gmail address had sat through a P2P session with nothing said. |
 | 1.74.1 | 2026-11-30 | Section 8.3, the session card: its lines name the message crossing, *Sending 1 of 1*; they had counted the messages already across and read *Sending 0 of 1* while the only message went. Once the session ends they say *Sent* and *Received* with how many crossed whole. Figure 21 and the README's picture of a session retaken. |
+| 1.74.2 | 2026-11-30 | Section 10.5, *Send a report*: the position is filled with where your station is each time you open the card, and when you come back to **Alerts** with it open; a position you typed stays, and an empty box is filled again. It had been asked once, when **Alerts** was first shown, so a GPS with no fix then left the box empty until another form was chosen. |
