@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.75.0 |
+| **Version** | 1.76.0 |
 | **Updated** | 2026-11-30 |
 | **Describes** | RadioPost 0.1.0-beta.43 |
 | **Licence** | CC BY 4.0 |
@@ -1018,17 +1018,23 @@ Report, in Riverside net*, with the sender's callsign ([10.5](#105-send-a-report
   **Open the message** opens it; a report heard by broadcast has no message to open
   ([10.5](#105-send-a-report)). **OpenStreetMap** shows the place on openstreetmap.org, with its
   streets, in your web browser; openstreetmap.org then knows the place.
-- **Fit** shows every report shown. **+** and **−**, or the mouse wheel, zoom; drag to move. The
-  map draws land only roughly, and the Maidenhead squares and subsquares as you zoom in.
+- **Fit** shows every report shown, and never less than 10 degrees of longitude across (about
+  925 km at Atlanta's latitude). At that width coasts and the Maidenhead squares show, each square
+  named, and reports in one town sit on one spot. Click **+** or turn the mouse wheel to zoom in
+  on them, down to about 2 km across; **−** zooms out, and dragging moves the map. Closer than
+  about 150 km across the map draws the subsquares too, and closer than about 45 km it names them
+  in place of the squares. A square or subsquare whose corner is off the map is named at the
+  map's edge, so the one in the middle is always named. The map draws land only roughly:
+  **OpenStreetMap** shows the streets.
 - **Save as CSV** writes the reports shown to a file for a spreadsheet: a line for each
   position, with the date, the sender and recipients, the form, the position and its grid square,
   and, when all are of one form, each of its fields. **Save as GeoJSON** writes them for a map
   program such as QGIS, ArcGIS or CalTopo. Both go in your **Downloads** folder, never over a file
   already there.
 
-![The Reports map: damage reports around Atlanta, coloured from None in green to Destroyed in red, one picked, and the list under it](screens/client-reports.png)
+![The Reports map: damage reports in Atlanta, zoomed in to the Maidenhead subsquares around EM73ts, coloured from None in green to Destroyed in red, one picked, and the list under it](screens/client-reports.png)
 
-*Figure 24. Damage reports, coloured by damage.*
+*Figure 24. Damage reports, coloured by damage, zoomed in from Fit.*
 
 ### 9.2 In a mail program
 
@@ -1272,17 +1278,24 @@ and bands, whether it answers calls, where its beacon says it is and how far awa
 sessions with it and how it heard you. **Call on 7.083 MHz** puts it in **Call** with its dial and
 bandwidth. **Pin to the top** makes it a favourite: a star, first in its group. In Setup, *Sounds
 and notifications* can give *A favourite station heard again after three hours* a sound; it has
-none at first. RadioPost keeps your favourites in `stations.json`.
+none at first. RadioPost keeps your favourites in `stations.json`. **Show on the map** is there
+when the station's beacon gave its position. It opens the map of the stations heard with that
+station in the middle, its dot larger and ringed in blue, 2 degrees of longitude across (about
+185 km at Atlanta's latitude).
 
-![A station's details: N4CALL heard 6 times, last 25 minutes ago, a beacon at 500 Hz; at EM78, within about 100 km, 520 km at 350 degrees; its readings on 7.083 MHz at +6, +4 and +2 dB and one on 80 m at -1 dB; Call on 7.083 MHz and Pin to the top](screens/client-station-details.png)
+![A station's details: N4CALL heard 6 times, last 25 minutes ago, a beacon at 500 Hz; at EM78, within about 100 km, 520 km at 350 degrees; its readings on 7.083 MHz at +6, +4 and +2 dB and one on 80 m at -1 dB; Call on 7.083 MHz, Pin to the top and Show on the map](screens/client-station-details.png)
 
 *Figure 30. A station's details.*
 
 **On the map.** When a station heard gave its position, the list's last line is **Show on the
 map**: the stations on the world map, bright when heard in the last half hour and faded after, and
-you in blue. Click one to put it in **Call**.
+you in blue. **Fit** shows you and every station placed, never less than 10 degrees of longitude
+across (about 925 km at Atlanta's latitude). At that width coasts and the Maidenhead squares show,
+and two stations 95 km apart stand about 70 pixels apart. **+** and **−**, or the mouse wheel, zoom
+about the pointer, down to about 2 km across, since a beacon can give an exact position; drag to
+move. Click a station to put it in **Call**. Escape or **Close** closes the map.
 
-![The stations heard on the map: four bright dots and a faded one around the position in use in Georgia, and a note that one station heard gave no position](screens/client-heard-map.png)
+![The stations heard on the map, with Fit, + and − above it: four bright dots and a faded one around the position in use in Georgia, in the Maidenhead fields EM and FM with the coast to the east, and a note that one station heard gave no position](screens/client-heard-map.png)
 
 *Figure 31. The stations heard, on the map.*
 
@@ -3264,3 +3277,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.74.1 | 2026-11-30 | Section 8.3, the session card: its lines name the message crossing, *Sending 1 of 1*; they had counted the messages already across and read *Sending 0 of 1* while the only message went. Once the session ends they say *Sent* and *Received* with how many crossed whole. Figure 21 and the README's picture of a session retaken. |
 | 1.74.2 | 2026-11-30 | Section 10.5, *Send a report*: the position is filled with where your station is each time you open the card, and when you come back to **Alerts** with it open; a position you typed stays, and an empty box is filled again. It had been asked once, when **Alerts** was first shown, so a GPS with no fix then left the box empty until another form was chosen. |
 | 1.75.0 | 2026-11-30 | Three names in the client change. The folder **Alerts** is **Alerts and reports**, since it also sends reports to a circle (§6, §10.2, §10.5, Figure 32). **Reports** is the **Reports map** (§6; §9.1, now *Reports map*; §10.5). **Send reports**, under the Station box, is **Send session reports**, since the window now has two kinds of report (§10, Figure 25, the short guide). §6: the left column is never narrower than 220 pixels, so each folder's name and count stay on one line. Figures 5, 6, 7, 9, 10, 11, 12, 13, 14, 21, 22, 23, 24, 32 and 33 retaken with the new names. |
+| 1.76.0 | 2026-11-30 | Section 9.1, *Reports map*: **Fit** shows at least 10 degrees of longitude across (about 925 km at Atlanta's latitude), where coasts and the named Maidenhead squares show. It had zoomed in to about 5 km, where the map was one flat grey with often no grid line. **+** and the mouse wheel still zoom in to about 2 km. A square or subsquare cut by the map's edge is named at the edge, so the one in the middle is always named. Section 10: the map of the stations heard has **Fit**, **+** and **−**; it fits to 10 degrees at the least (it had stopped at 20) and zooms in to about 2 km (it had stopped at about 370 km). A station's details have **Show on the map** when its beacon gave a position: the map opens on that station, 2 degrees across, its dot picked. Figures 24, 30 and 31 retaken. |

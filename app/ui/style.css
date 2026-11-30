@@ -641,8 +641,8 @@ details.hint code, .note code { font-family: var(--mono); font-size: 12px; backg
 #gateway-rows tr.picked td { background: color-mix(in srgb, var(--accent) 12%, transparent); }
 /* the map (§16.2): the land and the sea from the page's own colours, the night a shade over both */
 #map-card { margin-bottom: 12px; }
-#map-card .map-tools { flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 8px; }
-#map-card .map-tools .narrow-button { width: var(--control-h); padding: 0; }
+.map-tools { flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 8px; }
+.map-tools .narrow-button { width: var(--control-h); padding: 0; }
 #map-card .map-legend { margin: 0 0 0 auto; }
 #map-place.on { border-color: var(--accent); color: var(--accent); }
 .world-map { display: block; width: 100%; aspect-ratio: 2 / 1; max-height: 52vh;

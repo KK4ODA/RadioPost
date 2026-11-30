@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 // Checks the client's world map (app/ui/map.js, app/ui/world.js) against cases worked out by hand:
 // where the sun is overhead at the solstices, an equinox and in November (the equation of time),
-// which pole the night side holds, two great circles (one across the antimeridian), and the land.
+// which pole the night side holds, two great circles (one across the antimeridian), the land, and
+// the grid's names at 10, 2 and 0.05 degrees across.
 //
 //     node tools/map/check.mjs
 //
@@ -21,7 +22,8 @@ try {
   writeFileSync(join(dir, "world.mjs"), readFileSync(join(ui, "world.js"), "utf8"));
   const map = readFileSync(join(ui, "map.js"), "utf8").replace('from "./world.js"', 'from "./world.mjs"');
   writeFileSync(join(dir, "map.mjs"), map);
-  const { subsolar, nightPath, greatCircle } = await import(pathToFileURL(join(dir, "map.mjs")).href);
+  const { subsolar, nightPath, greatCircle, gridNames } =
+    await import(pathToFileURL(join(dir, "map.mjs")).href);
   const { LAND } = await import(pathToFileURL(join(dir, "world.mjs")).href);
 
   const cases = [];
@@ -103,6 +105,43 @@ try {
         assert.ok(y >= -1e-6 && y <= 180 + 1e-6, `a point off the map at ${x} ${y}`);
       }
     }
+  });
+
+  // the Maidenhead names of a view `w` degrees across centred on a point, on a map `px` pixels
+  // wide: each inside the view, none over another
+  const namesAt = (lat, lon, w, px) => {
+    const v = {x: lon + 180 - w / 2, y: 90 - lat - w / 4, w};
+    const u = w / px;
+    const names = gridNames(v, u);
+    for (const n of names) {
+      assert.ok(n.x >= v.x && n.x < v.x + v.w && n.y > v.y && n.y <= v.y + w / 2,
+        `${n.text} is out of view`);
+    }
+    for (const a of names) {
+      for (const b of names) {
+        if (a === b) continue;
+        const apart = Math.abs(a.x - b.x) >= 7 * a.text.length * u || Math.abs(a.y - b.y) >= 11 * u;
+        assert.ok(apart, `${a.text} is over ${b.text}`);
+      }
+    }
+    return names.map((n) => n.text).sort();
+  };
+  // a fit of the stations heard round Atlanta: the squares named, EM73 among them
+  check("the grid at 10 degrees across", () => {
+    const names = namesAt(33.78, -84.39, 10, 680);
+    assert.ok(names.includes("EM73"), "EM73 named");
+    assert.ok(names.every((t) => /^[A-R]{2}\d\d$/.test(t)), `squares only: ${names}`);
+  });
+  // a station put on the map from its details, at EM73ot: four squares in view, EM73 and EM74
+  // with their corners west of it, all named
+  check("the grid at 2 degrees across", () => {
+    assert.deepEqual(namesAt(33.8125, -84.79166666666667, 2, 680), ["EM73", "EM74", "EM83", "EM84"]);
+  });
+  // a report at 33.7812, -84.3876 closer than one subsquare: the subsquare named, no square
+  check("the grid at 0.05 degrees across", () => {
+    const names = namesAt(33.7812, -84.3876, 0.05, 900);
+    assert.ok(names.includes("EM73ts"), `EM73ts named: ${names}`);
+    assert.ok(names.every((t) => /^[A-R]{2}\d\d[a-x]{2}$/.test(t)), `subsquares only: ${names}`);
   });
 
   for (const [name, run] of cases) {

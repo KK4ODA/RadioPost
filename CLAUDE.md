@@ -46,7 +46,9 @@ HF (`KK4ODA/aether-hf`), but RadioPost is modem-independent.
   **Reports map** (`reports.rs`: `gather` from Inbox and Sent, `csv`, `geojson`; `/api/reports`,
   `/api/reports/export` to Downloads by `downloads::write_new`, `/api/reports/map` opening a link
   made from the numbers in the system browser, since the shell refuses other sites) on a second
-  `WorldMap` (`narrowest`, `fitLeast`, `showReports`, subsquares). The client's composer has **Form** (`/api/forms`), `compose --form --field N=VALUE`,
+  `WorldMap` (`showReports`, subsquares; `CLOSE_MAP` in app.js, shared with the stations heard's
+  map: Fit never under 10° across, where coasts and named squares show, and zoom to 0.02°; it had
+  fitted to 0.05°, one flat grey with often no grid line, 2026-11-30). The client's composer has **Form** (`/api/forms`), `compose --form --field N=VALUE`,
   `forms`; the post office writes a form's text into the email (RP-6 1.1.0 §3.1). A new template
   goes in `forms/` and in `make.py`, never a change to a published one.
   Step 4, templates by fingerprint (RP-5 1.8.0 §4.7 and §6.8, RP-2 1.5.0 §8.3): `GET /forms/{fp}`
@@ -162,7 +164,9 @@ HF (`KK4ODA/aether-hf`), but RadioPost is modem-independent.
   default); `position_of` lets `/api/p2p-chance` predict where a station's beacon said it is when
   no gateway is listed (`station` in its answer); `latest` marks a gateway heard in the gateway
   list (`heard`); the page's details popover (right click, Shift+F10) and **Show on the map**
-  (`#heard-map-panel`, a `WorldMap` with the stations as reports).
+  (`#heard-map-panel`, a `WorldMap` with the stations as reports, `CLOSE_MAP`, **Fit**, **+**
+  and **−**; the details' own **Show on the map** puts that station in the middle, picked, 2°
+  across, by `WorldMap.centre`). The Gateways map keeps the defaults (Fit 20°, zoom to 4°).
   **Listen for P2P** latches (W15, the 40 m sessions of 2026-11-18): `session::keep_listening`
   keeps one connection, its claims and `listen` on across sessions (Aether ends a claim with its
   connection, so closing it after each session had stopped the answering), opens a failed one
@@ -615,7 +619,9 @@ HF (`KK4ODA/aether-hf`), but RadioPost is modem-independent.
 - `tools/map/` — the client's world map (the gateway selection design §16.2): `world.py` writes
   `app/ui/world.js` (Natural Earth's 1:110m land as world-atlas 2.0.2 gives it, one SVG path, rings
   across the antimeridian drawn twice, the ISC notice inside; `--check`), and `check.mjs` (CI)
-  holds `app/ui/map.js`'s sun, night side, great circles and land to cases worked by hand.
+  holds `app/ui/map.js`'s sun, night side, great circles and land to cases worked by hand, and
+  `gridNames` at 10, 2 and 0.05° across: a square or subsquare whose corner is off the view is
+  named at the view's edge, none over another, subsquares named in place of squares.
 - `tools/figures/` — `style.py` (the shared drawing kit), `concept.py`, `design.py`, `icons.py`, `manual.py`, `server.py`. Standard
   library only; `ruff.toml` holds the lint settings.
 - `vectors/` — the test vectors (`vectors/README.md`), **generated** by `tools/vectors/make.py`

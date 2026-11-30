@@ -1242,6 +1242,7 @@ const SHOTS = {
     await context.close();
   },
 
+  // the Damage Reports, Fit and then eight presses of + (10 degrees across to 0.4): one picked
   async "client-reports"(browser) {
     const {page, context} = await open(browser, {ui: CLIENT_UI, api: clientApi(clientWorld()),
                                                  height: 1100});
@@ -1251,6 +1252,8 @@ const SHOTS = {
     await page.locator("#report-form").selectOption({label: "Damage Report"});
     await page.waitForTimeout(300);
     await page.locator("#report-rows tr").first().click();
+    for (let i = 0; i < 8; i += 1) await page.click("#report-in");
+    await page.mouse.move(1, 1); // off +, which would show as pointed at
     await page.waitForTimeout(300);
     await shot(page, "client-reports");
     await context.close();
@@ -1724,8 +1727,8 @@ const SHOTS = {
     await context.close();
   },
 
-  // the Reports map, down to the map itself: the Damage Reports received and sent, coloured by damage,
-  // one picked
+  // the Reports map, down to the map itself: the Damage Reports received and sent, coloured by
+  // damage, one picked, zoomed in as client-reports is
   async "readme-reports"(browser) {
     const {page, context} = await open(browser, {ui: CLIENT_UI, api: clientApi(clientWorld()),
                                                  width: 1180, height: 1300});
@@ -1734,6 +1737,8 @@ const SHOTS = {
     await page.locator("#report-form").selectOption({label: "Damage Report"});
     await page.waitForTimeout(300);
     await page.locator("#report-rows tr").first().click();
+    for (let i = 0; i < 8; i += 1) await page.click("#report-in");
+    await page.mouse.move(1, 1); // off +, which would show as pointed at
     await page.waitForTimeout(300);
     await readmeShot(page, "readme-reports", ["#reports-view > .head", "#reports-view > .card"]);
     await context.close();

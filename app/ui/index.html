@@ -1112,6 +1112,11 @@
   <div class="details" id="station-details" role="dialog" aria-label="A station heard" hidden></div>
   <div class="details heard-map" id="heard-map-panel" role="dialog" aria-labelledby="heard-map-title" hidden>
     <div class="d-head"><h3 id="heard-map-title">Stations heard</h3><button type="button" class="quiet" id="heard-map-close" title="Close the map">Close</button></div>
+    <div class="row map-tools">
+      <button type="button" class="quiet" id="heard-map-fit" title="Show you and every station placed">Fit</button>
+      <button type="button" class="quiet narrow-button" id="heard-map-in" title="Zoom in: the mouse wheel does it too, about the pointer" aria-label="Zoom in">+</button>
+      <button type="button" class="quiet narrow-button" id="heard-map-out" title="Zoom out" aria-label="Zoom out">−</button>
+    </div>
     <svg id="heard-map" class="world-map" role="img" aria-label="The stations heard whose beacons said where they are, and the position in use. Click one to call it"></svg>
     <p class="note" id="heard-map-note" title="A bright dot was heard in the last half hour, a faded one longer ago"></p>
   </div>

@@ -820,6 +820,13 @@ function stationItems(filter, older) {
 
 let heardMap = null;
 
+// the Reports view's map and the stations heard's: Fit shows 10 degrees across at the least, where
+// coasts and the squares' names show and two stations 95 km apart stand some 70 px apart in the
+// popover; + and the wheel go in to a street's width, since a report or a beacon can carry an
+// exact position. A station put on the map from its details shows 2 degrees across
+const CLOSE_MAP = {narrowest: 0.02, fitLeast: 10};
+const ONE_STATION_W = 2;
+
 function closeDetails() {
   $("station-details").hidden = true;
 }
@@ -835,7 +842,8 @@ function placeWords(s) {
   return `At ${where}${within}${far}, from its beacon.`;
 }
 
-function showDetails(s, at, take) {
+// `take` puts the station in Call; `toMap` shows it on the map, when its beacon gave a position
+function showDetails(s, at, take, toMap) {
   const box = $("station-details");
   const rows = [...(s.readings || [])].reverse().map(([t, snr]) =>
     el("tr", {}, el("td", {text: clockOf(t)}), el("td", {text: s.dial_hz ? `${mhzOf(s.dial_hz)} MHz` : ""}),
@@ -872,11 +880,14 @@ function showDetails(s, at, take) {
     text: s.dial_hz ? `Call on ${mhzOf(s.dial_hz)} MHz` : "Put in Call",
     title: "Its callsign, the dial it was heard on and its bandwidth into the call box",
     onclick: () => { closeDetails(); take(); }});
+  const onMap = s.position && toMap ? el("button", {type: "button", text: "Show on the map",
+    title: "This station on the world map, where its beacon said it is, with the other stations placed",
+    onclick: () => { closeDetails(); toMap(); }}) : null;
   box.replaceChildren(
     el("h3", {text: `${s.pinned ? "★ " : ""}${s.callsign}`}),
     ...lines.map((t) => el("p", {text: t})),
     rows.length ? el("table", {}, el("tbody", {}, ...rows)) : null,
-    el("div", {class: "d-acts"}, call, pin));
+    el("div", {class: "d-acts"}, call, pin, onMap));
   box.hidden = false;
   const left = Math.max(8, Math.min(at.left, window.innerWidth - box.offsetWidth - 8));
   const top = Math.max(8, Math.min(at.top, window.innerHeight - box.offsetHeight - 8));
@@ -884,11 +895,12 @@ function showDetails(s, at, take) {
   pin.focus();
 }
 
-function showHeardMap(pick) {
+// every station placed, fitted; or with `at`, that station in the middle, picked
+function showHeardMap(pick, at) {
   const panel = $("heard-map-panel");
   panel.hidden = false;
   if (!heardMap) {
-    heardMap = new WorldMap($("heard-map"), {
+    heardMap = new WorldMap($("heard-map"), {...CLOSE_MAP,
       onReport: (callsign) => {
         const s = (heardView.stations || []).find((x) => x.callsign === callsign);
         if (s) { panel.hidden = true; pick(s); }
@@ -901,7 +913,10 @@ function showHeardMap(pick) {
     colour: s.age_s <= HEARD_FADED_S ? "var(--ok)" : "var(--muted)",
     title: `${s.callsign}, ${agoShort(s.age_s)} ago${s.snr_db != null ? ` at ${db(s.snr_db)}` : ""}`
       + `${s.km != null ? `, ${s.km} km` : ""}`})));
-  heardMap.fit();
+  const one = placed.find((s) => s.callsign === at);
+  heardMap.pickReport(one ? one.callsign : null);
+  if (one) heardMap.centre(one.position.lat, one.position.lon, ONE_STATION_W);
+  else heardMap.fit();
   const unplaced = (heardView.stations || []).length - placed.length;
   $("heard-map-note").textContent = unplaced
     ? `${unplaced} station${unplaced === 1 ? "" : "s"} heard gave no position and ${unplaced === 1 ? "is" : "are"} not on it.`
@@ -937,7 +952,7 @@ function wireCalled() {
   const take = (item) => {
     if (item.map) {
       close();
-      showHeardMap((s) => take({heard: s}));
+      showHeardMap((s) => take({heard: s}), item.at);
       return;
     }
     if (item.more) {
@@ -1037,7 +1052,7 @@ function wireCalled() {
           li.addEventListener("contextmenu", (event) => {
             event.preventDefault();
             showDetails(item.heard, {left: event.clientX, top: event.clientY},
-                        () => take(item));
+                        () => take(item), () => take({map: true, at: item.heard.callsign}));
           });
         }
         // inside the Call label: a click there is not the label's
@@ -1161,7 +1176,8 @@ function wireCalled() {
       const li = list.children[active];
       if (item && item.heard && li) {
         const r = li.getBoundingClientRect();
-        showDetails(item.heard, {left: r.right - 40, top: r.top}, () => take(item));
+        showDetails(item.heard, {left: r.right - 40, top: r.top}, () => take(item),
+                    () => take({map: true, at: item.heard.callsign}));
       }
     } else if (event.key === "Escape" || event.key === "Tab") {
       if (event.key === "Escape") event.preventDefault();
@@ -1670,6 +1686,9 @@ function wireBeacon() {
     if (e.key === "Escape" && !$("heard-map-panel").hidden) $("heard-map-panel").hidden = true;
   });
   $("heard-map-close").addEventListener("click", () => { $("heard-map-panel").hidden = true; });
+  $("heard-map-fit").addEventListener("click", () => heardMap && heardMap.fit());
+  $("heard-map-in").addEventListener("click", () => heardMap && heardMap.zoom(1.5));
+  $("heard-map-out").addEventListener("click", () => heardMap && heardMap.zoom(1 / 1.5));
   window.addEventListener("resize", closeBeaconMenu);
 }
 
@@ -5787,7 +5806,7 @@ async function openReports() {
   }
   if (!templates.length) await loadForms();
   if (!reportsMap) {
-    reportsMap = new WorldMap($("reports-map"), {narrowest: 0.02, fitLeast: 0.05,
+    reportsMap = new WorldMap($("reports-map"), {...CLOSE_MAP,
       onReport: (key) => pickReportAt(key, "map")});
   }
   fillReportForms();

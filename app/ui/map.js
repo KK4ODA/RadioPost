@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-// The world map of the Gateways view (the gateway selection design, §16.2): the land, the
-// Maidenhead fields, the night side as it is now, the position in use, the gateways, and the great
-// circle to the one picked. No library and no tile server: the land comes with the panel
-// (world.js, Natural Earth). The frame is the land's: x = longitude + 180, y = 90 - latitude, in
-// degrees, 360 by 180; zooming moves the SVG's viewBox, and marks are redrawn to keep their size.
+// The world map of the Gateways view (the gateway selection design, §16.2), also the Reports
+// view's and the stations heard's: the land, the Maidenhead fields, the night side as it is now,
+// the position in use, the gateways, and the great circle to the one picked. No library and no
+// tile server: the land comes with the panel (world.js, Natural Earth). The frame is the land's:
+// x = longitude + 180, y = 90 - latitude, in degrees, 360 by 180; zooming moves the SVG's viewBox,
+// and marks are redrawn to keep their size.
 
 import { LAND } from "./world.js";
 
@@ -16,9 +17,11 @@ const DRAG = 4; // pixels a press moves before it is a drag and not a click
 const LABELS_UNDER = 40; // degrees across under which every gateway's callsign is shown
 const FIELDS_UNDER = 200; // degrees across under which the fields are named
 const SQUARES_UNDER = 30; // degrees across under which the squares are drawn
-const SQUARE_NAMES_UNDER = 12; // and under which they are named
+const SQUARE_NAMES_UNDER = 12; // and under which they are named in place of the fields
 const SUBSQUARES_UNDER = 1.6; // degrees across under which the subsquares are drawn (a map that
-const SUBSQUARE_NAMES_UNDER = 0.5; // zooms that close: the Reports view's), and named
+const SUBSQUARE_NAMES_UNDER = 0.5; // zooms that close), and named in place of the squares
+const NAME_PX = 11; // a grid name's size, in pixels
+const NAME_CHAR_PX = 6.7; // and the width of one of its characters, in the panel's monospace
 
 const rad = (d) => (d * Math.PI) / 180;
 const deg = (r) => (r * 180) / Math.PI;
@@ -85,11 +88,74 @@ export function greatCircle(a, b) {
   return {pieces: pieces.filter((piece) => piece.length > 1), km: EARTH_KM * w};
 }
 
+/** The Maidenhead names a view ({x, y, w}, in the map's frame) shows on a map of `u` degrees to
+ *  the pixel, as amateurs find their way: the fields (EM) under FIELDS_UNDER degrees across, the
+ *  squares (EM73) under SQUARE_NAMES_UNDER, the subsquares (EM73tr) under SUBSQUARE_NAMES_UNDER.
+ *  A name goes at its area's top-left corner, or at the view's edge where the edge cuts the area,
+ *  so that the area in the middle of a close view is named too; it is left out where the part of
+ *  its area in view cannot hold it. Each is {x, y, text}, the text's start on its baseline. */
+export function gridNames(view, u) {
+  const v = view;
+  const h = v.w / 2;
+  const out = [];
+  const letter = (i) => String.fromCharCode(65 + i);
+  // the area w by hh degrees whose top-left corner is (x, y), named where it shows
+  const name = (x, y, w, hh, text) => {
+    const left = Math.max(x, v.x);
+    const top = Math.max(y, v.y);
+    const room = Math.min(x + w, v.x + v.w) - left;
+    const tall = Math.min(y + hh, v.y + h) - top;
+    if (room < (8 + NAME_CHAR_PX * text.length) * u || tall < (NAME_PX + 5) * u) return;
+    out.push({x: left + 4 * u, y: top + 13 * u, text});
+  };
+  if (v.w <= SUBSQUARE_NAMES_UNDER) {
+    // the subsquares: 5 minutes of longitude by 2.5 of latitude, 24 to a square each way
+    const [dx, dy] = [2 / 24, 1 / 24];
+    const sub = (i) => String.fromCharCode(97 + i);
+    for (let x = Math.floor(v.x / dx) * dx; x < v.x + v.w; x += dx) {
+      for (let y = Math.floor(v.y / dy) * dy; y < v.y + h; y += dy) {
+        // the subsquare whose top-left corner is (x, y): its name, as the locator reads, from its
+        // middle
+        const lon = x - 180 + dx / 2;
+        const lat = 90 - y - dy / 2;
+        const fx = Math.floor((lon + 180) / 20);
+        const fy = Math.floor((lat + 90) / 10);
+        const sx = Math.floor(((lon + 180) % 20) / 2);
+        const sy = Math.floor((lat + 90) % 10);
+        const tx = Math.floor((((lon + 180) % 2) * 12));
+        const ty = Math.floor((((lat + 90) % 1) * 24));
+        name(x, y, dx, dy, `${letter(fx)}${letter(fy)}${sx}${sy}${sub(tx)}${sub(ty)}`);
+      }
+    }
+    return out;
+  }
+  if (v.w > FIELDS_UNDER) return out;
+  for (let i = Math.max(0, Math.floor(v.x / 20)); i * 20 < v.x + v.w && i < 18; i += 1) {
+    for (let j = 0; j < 18; j += 1) {
+      const top = 180 - 10 * (j + 1);
+      if (top + 10 <= v.y || top >= v.y + h) continue;
+      if (v.w > SQUARE_NAMES_UNDER) {
+        name(20 * i, top, 20, 10, `${letter(i)}${letter(j)}`);
+        continue;
+      }
+      for (let a = 0; a < 10; a += 1) {
+        for (let b = 0; b < 10; b += 1) {
+          const [x, y] = [20 * i + 2 * a, top + 9 - b];
+          if (x + 2 <= v.x || x >= v.x + v.w || y + 1 <= v.y || y >= v.y + h) continue;
+          name(x, y, 2, 1, `${letter(i)}${letter(j)}${a}${b}`);
+        }
+      }
+    }
+  }
+  return out;
+}
+
 /** The map, drawn into `svg`. `onPick(callsign)` when a gateway is clicked, `onPoint(lat, lon)`
  *  when the map is clicked while placing. */
 export class WorldMap {
   /** `narrowest`: degrees across at the most zoom (a grid square's width twice by default; the
-   *  Reports view goes to a town's); `fitLeast`: the least a fit shows, in degrees across. */
+   *  Reports view and the stations heard go to a street's); `fitLeast`: the least a fit shows, in
+   *  degrees across. */
   constructor(svg, {onPick = () => {}, onPoint = () => {}, onReport = () => {},
                     narrowest = NARROWEST, fitLeast = 20} = {}) {
     this.svg = svg;
@@ -191,6 +257,15 @@ export class WorldMap {
     const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
     const w = Math.max(this.fitLeast, (x1 - x0) * 1.3, (y1 - y0) * 2 * 1.3);
     this.view = {x: (x0 + x1) / 2 - w / 2, y: (y0 + y1) / 2 - w / 4, w};
+    this.apply();
+  }
+
+  /** One point in the middle, `width` degrees across (as near the middle as the map's edge
+   *  lets it be). */
+  centre(lat, lon, width) {
+    const [x, y] = xy(lat, lon);
+    const w = Math.min(WIDEST, Math.max(this.narrowest, width));
+    this.view = {x: x - w / 2, y: y - w / 4, w};
     this.apply();
   }
 
@@ -297,15 +372,12 @@ export class WorldMap {
     this.layer.replaceChildren(...marks);
   }
 
-  // the Maidenhead grid as far as the view shows it: the fields named (EM), and closer in the
-  // squares drawn and then named (EM73), as amateurs find their way
+  // the Maidenhead grid as far as the view shows it: the squares drawn, closer in the subsquares,
+  // and the names of gridNames
   grid(u) {
     const v = this.view;
     const h = v.w / 2;
     const out = [];
-    const letter = (i) => String.fromCharCode(65 + i);
-    const label = (x, y, text, cls) => Object.assign(
-      node("text", {class: cls, x: x + 4 * u, y: y + 13 * u, "font-size": 11 * u}), {textContent: text});
     if (v.w <= SUBSQUARES_UNDER) {
       // the subsquares: 5 minutes of longitude by 2.5 of latitude, 24 to a square each way
       const [dx, dy] = [2 / 24, 1 / 24];
@@ -313,24 +385,6 @@ export class WorldMap {
       for (let x = Math.ceil(v.x / dx) * dx; x <= v.x + v.w; x += dx) lines.push(`M${x} ${v.y}V${v.y + h}`);
       for (let y = Math.ceil(v.y / dy) * dy; y <= v.y + h; y += dy) lines.push(`M${v.x} ${y}H${v.x + v.w}`);
       out.push(node("path", {class: "m-squares", d: lines.join("")}));
-      if (v.w <= SUBSQUARE_NAMES_UNDER) {
-        const sub = (i) => String.fromCharCode(97 + i);
-        for (let x = Math.floor(v.x / dx) * dx; x < v.x + v.w; x += dx) {
-          for (let y = Math.floor(v.y / dy) * dy; y < v.y + h; y += dy) {
-            // the subsquare whose top-left corner is (x, y): its name, as the locator reads
-            const lon = x - 180 + dx / 2;
-            const lat = 90 - y - dy / 2;
-            const fx = Math.floor((lon + 180) / 20);
-            const fy = Math.floor((lat + 90) / 10);
-            const sx = Math.floor(((lon + 180) % 20) / 2);
-            const sy = Math.floor((lat + 90) % 10);
-            const tx = Math.floor((((lon + 180) % 2) * 12));
-            const ty = Math.floor((((lat + 90) % 1) * 24));
-            out.push(label(x, y, `${letter(fx)}${letter(fy)}${sx}${sy}${sub(tx)}${sub(ty)}`,
-              "m-grid-name"));
-          }
-        }
-      }
     }
     if (v.w <= SQUARES_UNDER) {
       const lines = [];
@@ -338,24 +392,9 @@ export class WorldMap {
       for (let y = Math.ceil(v.y); y <= v.y + h; y += 1) lines.push(`M${v.x} ${y}H${v.x + v.w}`);
       out.push(node("path", {class: "m-squares", d: lines.join("")}));
     }
-    if (v.w <= FIELDS_UNDER) {
-      for (let i = Math.max(0, Math.floor(v.x / 20)); i * 20 < v.x + v.w && i < 18; i += 1) {
-        for (let j = 0; j < 18; j += 1) {
-          const top = 180 - 10 * (j + 1);
-          if (top + 10 <= v.y || top >= v.y + h) continue;
-          if (v.w <= SQUARE_NAMES_UNDER) {
-            for (let a = 0; a < 10; a += 1) {
-              for (let b = 0; b < 10; b += 1) {
-                const [x, y] = [20 * i + 2 * a, top + 9 - b];
-                if (x + 2 <= v.x || x >= v.x + v.w || y + 1 <= v.y || y >= v.y + h) continue;
-                out.push(label(x, y, `${letter(i)}${letter(j)}${a}${b}`, "m-grid-name"));
-              }
-            }
-          } else {
-            out.push(label(20 * i, Math.max(top, v.y), `${letter(i)}${letter(j)}`, "m-grid-name"));
-          }
-        }
-      }
+    for (const name of gridNames(v, u)) {
+      out.push(Object.assign(node("text", {class: "m-grid-name", x: name.x, y: name.y,
+        "font-size": NAME_PX * u}), {textContent: name.text}));
     }
     return out;
   }
