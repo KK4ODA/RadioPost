@@ -22,7 +22,7 @@ use crate::auth::Checker;
 use crate::documents::Info;
 use crate::lookups::{LookupSettings, Lookups};
 use crate::mailboxes::MailboxSettings;
-use crate::office::{Config, Draw, PostOffice, Request, Response, State};
+use crate::office::{Config, Draw, Outgoing, PostOffice, Request, Response, State};
 
 /// A post office's settings, as `config.json` holds them.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -435,6 +435,7 @@ impl Running {
             accounts: office.door_accounts(),
             known_post_offices: office.known_post_offices(),
             sent: office.state.sent_ids.keys().cloned().collect(),
+            lists: office.door_lists(),
         };
         (
             200,
@@ -583,6 +584,13 @@ impl Running {
             }
             _ => {}
         }
+        // RP-6 §2.7: a list made has its address at the mail server, for its email
+        if (method, path, answer.status) == ("POST", "/office/lists", 201)
+            && let Some(body) = answer.body.as_mut()
+            && let Some(address) = body["address"].as_str().map(str::to_owned)
+        {
+            body["mailbox"] = self.mailbox_for(&address).unwrap_or(Json::Null);
+        }
         let Some(body) = answer.body.as_mut().filter(|_| answer.status == 200) else {
             return;
         };
@@ -592,7 +600,9 @@ impl Running {
         if let Some(address) = begins {
             body["mailbox"] = self.mailbox_for(&address).unwrap_or(Json::Null);
         }
-        if (method, path) == ("GET", "/office/accounts") {
+        if (method, path) == ("GET", "/office/accounts")
+            || (method, path) == ("GET", "/office/lists")
+        {
             self.mark_mailboxes(body);
         }
     }
@@ -704,7 +714,17 @@ impl Running {
                 }
             }
             (_, p) if p.starts_with("/gateways") => admin_gateways(&mut office, method, path),
-            (_, p) if p.starts_with("/lists") => admin_lists(&mut office, method, path, &body),
+            (_, p) if p.starts_with("/lists") => {
+                let made = admin_lists(&mut office, method, path, &body);
+                // RP-6 §2.7: a list made has its address at the mail server, made once the lock
+                // is let go
+                if (method, path) == ("POST", "/lists")
+                    && let Ok(m) = &made
+                {
+                    begins = m["address"].as_str().map(str::to_owned);
+                }
+                made
+            }
             (_, "/routes") => admin_routes(&mut office, method, &body),
             (_, "/backup-mx") => admin_backup_mx(&mut office, method, &body),
             ("POST", "/name") => {
@@ -712,7 +732,9 @@ impl Running {
                 office.state.names.insert(address.clone(), text("name"));
                 Ok(json!({"address": address, "name": text("name")}))
             }
-            ("GET", "/outgoing") => Ok(json!({"outgoing": office.state.outgoing})),
+            ("GET", "/outgoing") => Ok(json!({
+                "outgoing": office.state.outgoing.iter().map(Outgoing::shown).collect::<Vec<_>>()
+            })),
             ("GET", "/applications") | ("POST", "/decide") => {
                 admin_applications(&mut office, path, &body, &mut decided)
             }

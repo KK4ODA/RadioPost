@@ -133,6 +133,17 @@ fn a_backup_refuses_as_the_door_does_and_its_sealed_verdicts_are_taken() {
             "facundo@test.example".into(),
             vec!["@_dns_error.example.com".into()],
         );
+        // RP-6 §2.7: a list, whose senders the backup judges by too
+        office.state.lists.insert(
+            "ares@test.example".into(),
+            radiopost_postoffice::lists::MailList {
+                name: "ARES".into(),
+                owners: vec!["facundo@test.example".into()],
+                senders: vec!["maria@_dns_error.example.com".into()],
+                members: vec!["facundo@test.example".into()],
+                gateways: Vec::new(),
+            },
+        );
     }
     // the operator makes the backup's token
     let (status, text) = running.admin("POST", "/backup-mx", br#"{"add": "mx2"}"#);
@@ -158,6 +169,10 @@ fn a_backup_refuses_as_the_door_does_and_its_sealed_verdicts_are_taken() {
     assert_eq!(
         snapshot.accounts["facundo@test.example"],
         ["@_dns_error.example.com"]
+    );
+    assert_eq!(
+        snapshot.lists["ares@test.example"],
+        ["maria@_dns_error.example.com"]
     );
 
     // the backup fetches it as it runs: over HTTP, its token in the Authorization header
@@ -195,6 +210,25 @@ fn a_backup_refuses_as_the_door_does_and_its_sealed_verdicts_are_taken() {
         FLAKY,
     ));
     assert_eq!(a["action"], "accept", "{a}");
+    let a = decide(&stalwart(
+        "rcpt",
+        "stranger@example.net",
+        "ares@test.example",
+        FLAKY,
+    ));
+    assert_eq!(
+        a["response"]["status"], 550,
+        "not one of the list's senders: {a}"
+    );
+    let said = a["response"]["message"].as_str().unwrap_or("");
+    assert!(said.contains("is a list"), "{said}");
+    let a = decide(&stalwart(
+        "rcpt",
+        "maria@_dns_error.example.com",
+        "ares@test.example",
+        FLAKY,
+    ));
+    assert_eq!(a["action"], "accept", "one of the list's senders: {a}");
     let a = decide(&stalwart(
         "data",
         "maria@_dns_error.example.com",

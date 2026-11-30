@@ -3535,6 +3535,16 @@ async function renderOfficeLists() {
       title: `Remove ${l.address}: no more mail goes to it; what it delivered stays in the mailboxes`,
       onclick: (e) => armed(e.currentTarget, "Click again to remove", () => removeOfficeList(l))});
     const gateways = l.gateways.length ? `, held at ${l.gateways.join(", ")}` : "";
+    // RP-6 §2.7: the mail server refuses email to a list it has no mailbox for
+    const mailbox = el("td", {});
+    if (l.mailbox === true) mailbox.append(el("span", {text: "Yes", title: "The mail server has its mailbox, so email to the list comes in"}));
+    if (l.mailbox === false) {
+      mailbox.append(el("span", {class: "pill declined", text: "none",
+          title: "The mail server has no mailbox for it, so email to the list is refused"}),
+        el("button", {class: "link", type: "button", text: "Make mailbox",
+          title: "Make its mailbox in the mail server now: it only lets the list's email in, and keeps nothing",
+          onclick: () => makeListMailbox(l, mailbox)}));
+    }
     return el("tr", {},
       el("td", {}, el("span", {class: "mono", text: l.address}),
         el("span", {class: "note", text: l.name ? ` · ${l.name}` : ""})),
@@ -3542,6 +3552,7 @@ async function renderOfficeLists() {
       el("td", {class: "mono addr-lines"}, ...(l.senders.length
         ? l.senders.map((a) => el("div", {text: a})) : [el("div", {class: "note", text: "none yet"})])),
       el("td", {text: `${l.members.length}${gateways}`, title: l.members.join(", ")}),
+      mailbox,
       el("td", {class: "acts"}, remove));
   }));
 }
@@ -3552,12 +3563,25 @@ async function makeOfficeList(event) {
   const owners = f.owners.value.split(/[,;\s]+/).map((x) => x.trim()).filter(Boolean);
   try {
     const l = await desk("POST", "/office/lists", {address: f.address.value.trim(), name: f.name.value.trim(), owners});
-    toast(`${l.address} is a list. ${owners.join(", ")} keep${owners.length === 1 ? "s" : ""} it from RadioPost, under Addresses.`);
+    const unmade = l.mailbox && l.mailbox.error
+      ? ` Its mailbox was not made (${l.mailbox.error}), so its email is refused until it is.` : "";
+    toast(`${l.address} is a list. ${owners.join(", ")} keep${owners.length === 1 ? "s" : ""} it from RadioPost, under Addresses.${unmade}`, !!unmade);
     f.reset();
   } catch (e) {
     toast(e.status === 409 ? `${f.address.value.trim()} is already an account's, a code's or a list's address.` : e.message, true);
   }
   await renderOfficeLists();
+}
+
+async function makeListMailbox(l, cell) {
+  try {
+    const m = await desk("POST", "/office/mailbox", {address: l.address});
+    cell.replaceChildren(m.error
+      ? el("p", {class: "note bad", text: `No mailbox made: ${m.error}. Email to ${l.address} is refused until it has one.`})
+      : el("span", {text: "Yes", title: "Made now: email to the list comes in"}));
+  } catch (e) {
+    toast(e.message, true);
+  }
 }
 
 async function removeOfficeList(l) {

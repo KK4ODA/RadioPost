@@ -3,6 +3,7 @@
   "format": 1,
   "specs": {
     "RP-5": "§5.4, §5.8, §6.9, §7.8",
+    "RP-6": "§2.7",
     "RP-7": "§4.4"
   },
   "made_by": "tools/vectors/make.py",
@@ -7010,6 +7011,239 @@
         "kept_for": [
           "facundo@radiopost.org",
           "ana@hampost.org"
+        ]
+      }
+    }
+  ],
+  "email_rule": "RP-6 §2.7: an email the door took for lists, given its envelope recipients here (`rcpt_to`) and `email_context`'s accounts (with their `attach_bytes`) and lists. `radio` is the accounts that get its one RadioPost message, in order; `attach_bytes` the smallest of theirs, which the message is made within (§2.4 step 5); `copies` each list's copy, with where it goes and the email itself, compared byte for byte.",
+  "email_context": {
+    "max_air_bytes": 65536,
+    "accounts": {
+      "kk4oda@radiopost.org": 65536,
+      "facundo@radiopost.org": 2000,
+      "shelter3@radiopost.org": 65536
+    },
+    "lists": {
+      "ares@radiopost.org": {
+        "name": "DeKalb ARES",
+        "senders": [
+          "kk4oda@radiopost.org",
+          "facundo@radiopost.org",
+          "maria@example.com"
+        ],
+        "members": [
+          "kk4oda@radiopost.org",
+          "facundo@radiopost.org",
+          "shelter3@radiopost.org",
+          "maria@example.com",
+          "club@radiopost.org"
+        ]
+      },
+      "go-teams@radiopost.org": {
+        "name": "Go teams",
+        "senders": [
+          "kk4oda@radiopost.org",
+          "maria@example.com"
+        ],
+        "members": [
+          "shelter3@radiopost.org",
+          "maria@example.com",
+          "bob@example.org"
+        ]
+      }
+    }
+  },
+  "email": [
+    {
+      "what": "Maria writes to the list",
+      "rcpt_to": [
+        "ares@radiopost.org"
+      ],
+      "email": "Received: from mx.example.com by po.radiopost.org;\r\n Mon, 09 Nov 2026 14:40:00 +0000\r\nFrom: Maria Alvarez <maria@example.com>\r\nTo: ares@radiopost.org\r\nSubject: Deployment, Condition 2\r\nDate: Mon, 09 Nov 2026 14:40:00 +0000\r\nMessage-ID: <c2-0412@example.com>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=\"utf-8\"\r\n\r\nReport to the EOC at 0800. Bring two days of food.\r\n",
+      "expect": {
+        "radio": [
+          "kk4oda@radiopost.org",
+          "facundo@radiopost.org",
+          "shelter3@radiopost.org"
+        ],
+        "attach_bytes": 2000,
+        "copies": [
+          {
+            "list": "ares@radiopost.org",
+            "to": [
+              "kk4oda@radiopost.org",
+              "facundo@radiopost.org",
+              "shelter3@radiopost.org",
+              "club@radiopost.org"
+            ],
+            "email": "From: Maria Alvarez via DeKalb ARES <ares@radiopost.org>\r\nReply-To: maria@example.com\r\nList-Id: DeKalb ARES <ares.radiopost.org>\r\nReceived: from mx.example.com by po.radiopost.org;\r\n Mon, 09 Nov 2026 14:40:00 +0000\r\nTo: ares@radiopost.org\r\nSubject: Deployment, Condition 2\r\nDate: Mon, 09 Nov 2026 14:40:00 +0000\r\nMessage-ID: <c2-0412@example.com>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=\"utf-8\"\r\n\r\nReport to the EOC at 0800. Bring two days of food.\r\n"
+          }
+        ]
+      }
+    },
+    {
+      "what": "Maria, signed and with her own `Reply-To:`",
+      "rcpt_to": [
+        "ares@radiopost.org"
+      ],
+      "email": "Received: from mx.example.com by po.radiopost.org;\r\n Mon, 09 Nov 2026 14:40:00 +0000\r\nDKIM-Signature: v=1; a=rsa-sha256; d=example.com; s=s1;\r\n h=from:to:subject; bh=47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=; b=abc\r\nReply-To: Maria at home <maria.home@example.com>\r\nReturn-Path: <maria@example.com>\r\nSender: maria@example.com\r\nList-Id: Old list <old.example.com>\r\nFrom: Maria Alvarez <maria@example.com>\r\nTo: ares@radiopost.org\r\nSubject: Deployment, Condition 2\r\nDate: Mon, 09 Nov 2026 14:40:00 +0000\r\nMessage-ID: <c2-0412@example.com>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=\"utf-8\"\r\n\r\nReport to the EOC at 0800. Bring two days of food.\r\n",
+      "expect": {
+        "radio": [
+          "kk4oda@radiopost.org",
+          "facundo@radiopost.org",
+          "shelter3@radiopost.org"
+        ],
+        "attach_bytes": 2000,
+        "copies": [
+          {
+            "list": "ares@radiopost.org",
+            "to": [
+              "kk4oda@radiopost.org",
+              "facundo@radiopost.org",
+              "shelter3@radiopost.org",
+              "club@radiopost.org"
+            ],
+            "email": "From: Maria Alvarez via DeKalb ARES <ares@radiopost.org>\r\nList-Id: DeKalb ARES <ares.radiopost.org>\r\nReceived: from mx.example.com by po.radiopost.org;\r\n Mon, 09 Nov 2026 14:40:00 +0000\r\nReply-To: Maria at home <maria.home@example.com>\r\nTo: ares@radiopost.org\r\nSubject: Deployment, Condition 2\r\nDate: Mon, 09 Nov 2026 14:40:00 +0000\r\nMessage-ID: <c2-0412@example.com>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=\"utf-8\"\r\n\r\nReport to the EOC at 0800. Bring two days of food.\r\n"
+          }
+        ]
+      }
+    },
+    {
+      "what": "Facundo, a member and a sender, writes",
+      "rcpt_to": [
+        "ares@radiopost.org"
+      ],
+      "email": "Received: from mx.example.com by po.radiopost.org;\r\n Mon, 09 Nov 2026 14:40:00 +0000\r\nFrom: Facundo <facundo@radiopost.org>\r\nTo: ares@radiopost.org\r\nSubject: Deployment, Condition 2\r\nDate: Mon, 09 Nov 2026 14:40:00 +0000\r\nMessage-ID: <c2-0412@example.com>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=\"utf-8\"\r\n\r\nReport to the EOC at 0800. Bring two days of food.\r\n",
+      "expect": {
+        "radio": [
+          "kk4oda@radiopost.org",
+          "shelter3@radiopost.org"
+        ],
+        "attach_bytes": 65536,
+        "copies": [
+          {
+            "list": "ares@radiopost.org",
+            "to": [
+              "kk4oda@radiopost.org",
+              "shelter3@radiopost.org",
+              "maria@example.com",
+              "club@radiopost.org"
+            ],
+            "email": "From: Facundo via DeKalb ARES <ares@radiopost.org>\r\nReply-To: facundo@radiopost.org\r\nList-Id: DeKalb ARES <ares.radiopost.org>\r\nReceived: from mx.example.com by po.radiopost.org;\r\n Mon, 09 Nov 2026 14:40:00 +0000\r\nTo: ares@radiopost.org\r\nSubject: Deployment, Condition 2\r\nDate: Mon, 09 Nov 2026 14:40:00 +0000\r\nMessage-ID: <c2-0412@example.com>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=\"utf-8\"\r\n\r\nReport to the EOC at 0800. Bring two days of food.\r\n"
+          }
+        ]
+      }
+    },
+    {
+      "what": "to the list and Shelter 3 in one envelope, a sender with no name",
+      "rcpt_to": [
+        "ares@radiopost.org",
+        "shelter3@radiopost.org"
+      ],
+      "email": "Received: from mx.example.com by po.radiopost.org;\r\n Mon, 09 Nov 2026 14:40:00 +0000\r\nFrom: maria@example.com\r\nTo: ares@radiopost.org, shelter3@radiopost.org\r\nSubject: Deployment, Condition 2\r\nDate: Mon, 09 Nov 2026 14:40:00 +0000\r\nMessage-ID: <c2-0412@example.com>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=\"utf-8\"\r\n\r\nReport to the EOC at 0800. Bring two days of food.\r\n",
+      "expect": {
+        "radio": [
+          "shelter3@radiopost.org",
+          "kk4oda@radiopost.org",
+          "facundo@radiopost.org"
+        ],
+        "attach_bytes": 2000,
+        "copies": [
+          {
+            "list": "ares@radiopost.org",
+            "to": [
+              "kk4oda@radiopost.org",
+              "facundo@radiopost.org",
+              "club@radiopost.org"
+            ],
+            "email": "From: \"maria@example.com via DeKalb ARES\" <ares@radiopost.org>\r\nReply-To: maria@example.com\r\nList-Id: DeKalb ARES <ares.radiopost.org>\r\nReceived: from mx.example.com by po.radiopost.org;\r\n Mon, 09 Nov 2026 14:40:00 +0000\r\nTo: ares@radiopost.org, shelter3@radiopost.org\r\nSubject: Deployment, Condition 2\r\nDate: Mon, 09 Nov 2026 14:40:00 +0000\r\nMessage-ID: <c2-0412@example.com>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=\"utf-8\"\r\n\r\nReport to the EOC at 0800. Bring two days of food.\r\n"
+          }
+        ]
+      }
+    },
+    {
+      "what": "a member elsewhere in `Cc:`",
+      "rcpt_to": [
+        "ares@radiopost.org"
+      ],
+      "email": "Received: from mx.example.com by po.radiopost.org;\r\n Mon, 09 Nov 2026 14:40:00 +0000\r\nFrom: Facundo <facundo@radiopost.org>\r\nTo: ares@radiopost.org\r\nCc: maria@example.com\r\nSubject: Deployment, Condition 2\r\nDate: Mon, 09 Nov 2026 14:40:00 +0000\r\nMessage-ID: <c2-0412@example.com>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=\"utf-8\"\r\n\r\nReport to the EOC at 0800. Bring two days of food.\r\n",
+      "expect": {
+        "radio": [
+          "kk4oda@radiopost.org",
+          "shelter3@radiopost.org"
+        ],
+        "attach_bytes": 65536,
+        "copies": [
+          {
+            "list": "ares@radiopost.org",
+            "to": [
+              "kk4oda@radiopost.org",
+              "shelter3@radiopost.org",
+              "club@radiopost.org"
+            ],
+            "email": "From: Facundo via DeKalb ARES <ares@radiopost.org>\r\nReply-To: facundo@radiopost.org\r\nList-Id: DeKalb ARES <ares.radiopost.org>\r\nReceived: from mx.example.com by po.radiopost.org;\r\n Mon, 09 Nov 2026 14:40:00 +0000\r\nTo: ares@radiopost.org\r\nCc: maria@example.com\r\nSubject: Deployment, Condition 2\r\nDate: Mon, 09 Nov 2026 14:40:00 +0000\r\nMessage-ID: <c2-0412@example.com>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=\"utf-8\"\r\n\r\nReport to the EOC at 0800. Bring two days of food.\r\n"
+          }
+        ]
+      }
+    },
+    {
+      "what": "two lists",
+      "rcpt_to": [
+        "ares@radiopost.org",
+        "go-teams@radiopost.org"
+      ],
+      "email": "Received: from mx.example.com by po.radiopost.org;\r\n Mon, 09 Nov 2026 14:40:00 +0000\r\nFrom: Maria Alvarez <maria@example.com>\r\nTo: ares@radiopost.org, go-teams@radiopost.org\r\nSubject: Deployment, Condition 2\r\nDate: Mon, 09 Nov 2026 14:40:00 +0000\r\nMessage-ID: <c2-0412@example.com>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=\"utf-8\"\r\n\r\nReport to the EOC at 0800. Bring two days of food.\r\n",
+      "expect": {
+        "radio": [
+          "kk4oda@radiopost.org",
+          "facundo@radiopost.org",
+          "shelter3@radiopost.org"
+        ],
+        "attach_bytes": 2000,
+        "copies": [
+          {
+            "list": "ares@radiopost.org",
+            "to": [
+              "kk4oda@radiopost.org",
+              "facundo@radiopost.org",
+              "shelter3@radiopost.org",
+              "club@radiopost.org"
+            ],
+            "email": "From: Maria Alvarez via DeKalb ARES <ares@radiopost.org>\r\nReply-To: maria@example.com\r\nList-Id: DeKalb ARES <ares.radiopost.org>\r\nReceived: from mx.example.com by po.radiopost.org;\r\n Mon, 09 Nov 2026 14:40:00 +0000\r\nTo: ares@radiopost.org, go-teams@radiopost.org\r\nSubject: Deployment, Condition 2\r\nDate: Mon, 09 Nov 2026 14:40:00 +0000\r\nMessage-ID: <c2-0412@example.com>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=\"utf-8\"\r\n\r\nReport to the EOC at 0800. Bring two days of food.\r\n"
+          },
+          {
+            "list": "go-teams@radiopost.org",
+            "to": [
+              "bob@example.org"
+            ],
+            "email": "From: Maria Alvarez via Go teams <go-teams@radiopost.org>\r\nReply-To: maria@example.com\r\nList-Id: Go teams <go-teams.radiopost.org>\r\nReceived: from mx.example.com by po.radiopost.org;\r\n Mon, 09 Nov 2026 14:40:00 +0000\r\nTo: ares@radiopost.org, go-teams@radiopost.org\r\nSubject: Deployment, Condition 2\r\nDate: Mon, 09 Nov 2026 14:40:00 +0000\r\nMessage-ID: <c2-0412@example.com>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=\"utf-8\"\r\n\r\nReport to the EOC at 0800. Bring two days of food.\r\n"
+          }
+        ]
+      }
+    },
+    {
+      "what": "the list in `Bcc:` alone",
+      "rcpt_to": [
+        "ares@radiopost.org"
+      ],
+      "email": "Received: from mx.example.com by po.radiopost.org;\r\n Mon, 09 Nov 2026 14:40:00 +0000\r\nFrom: Facundo <facundo@radiopost.org>\r\nTo: facundo@radiopost.org\r\nSubject: Deployment, Condition 2\r\nDate: Mon, 09 Nov 2026 14:40:00 +0000\r\nMessage-ID: <c2-0412@example.com>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=\"utf-8\"\r\n\r\nReport to the EOC at 0800. Bring two days of food.\r\n",
+      "expect": {
+        "radio": [
+          "kk4oda@radiopost.org",
+          "shelter3@radiopost.org"
+        ],
+        "attach_bytes": 65536,
+        "copies": [
+          {
+            "list": "ares@radiopost.org",
+            "to": [
+              "kk4oda@radiopost.org",
+              "shelter3@radiopost.org",
+              "maria@example.com",
+              "club@radiopost.org"
+            ],
+            "email": "From: Facundo via DeKalb ARES <ares@radiopost.org>\r\nReply-To: facundo@radiopost.org\r\nList-Id: DeKalb ARES <ares.radiopost.org>\r\nReceived: from mx.example.com by po.radiopost.org;\r\n Mon, 09 Nov 2026 14:40:00 +0000\r\nTo: facundo@radiopost.org\r\nSubject: Deployment, Condition 2\r\nDate: Mon, 09 Nov 2026 14:40:00 +0000\r\nMessage-ID: <c2-0412@example.com>\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=\"utf-8\"\r\n\r\nReport to the EOC at 0800. Bring two days of food.\r\n"
+          }
         ]
       }
     }

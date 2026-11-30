@@ -443,10 +443,10 @@ const DESK_GET = {
   "/office/lists": {lists: [
     {address: "ares@radiopost.org", name: "County ARES", owners: ["ana@radiopost.org"],
      senders: ["ana@radiopost.org", "lee@radiopost.org"], members: ARES_MEMBERS,
-     gateways: ["N2CALL-5", "N3CALL-10"]},
+     gateways: ["N2CALL-5", "N3CALL-10"], mailbox: true},
     {address: "netcontrol@radiopost.org", name: "Net control", owners: ["lee@radiopost.org"],
      senders: ["lee@radiopost.org"], members: ["ana@radiopost.org", "lee@radiopost.org",
-       "facundo@radiopost.org"], gateways: []}]},
+       "facundo@radiopost.org"], gateways: [], mailbox: false}]},
   "/office/status": {domains: ["radiopost.org"], accounts: 23, applications: 1, codes: 2,
     sessions: 0, operators: ["KK4ODA"], version: "0.1.0-beta.21", outgoing: 0, seen: 1,
     health: {fails: 0}},

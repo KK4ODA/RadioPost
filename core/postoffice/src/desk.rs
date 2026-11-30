@@ -12,7 +12,7 @@
 use radiopost::ErrorCode;
 use serde_json::{Value as Json, json};
 
-use crate::office::problem;
+use crate::office::{Outgoing, problem};
 use crate::serve::{Running, Settings, now};
 
 /// An answer: status, content type, body.
@@ -113,7 +113,7 @@ impl Running {
         }
         let text = |k: &str| body.get(k).and_then(Json::as_str).unwrap_or("").to_owned();
         Some(match (method, route) {
-            ("GET", "/office/outgoing") => ok(&json!({"outgoing": self.office().state.outgoing})),
+            ("GET", "/office/outgoing") => ok(&self.outgoing_shown()),
             ("POST", "/office/name") => {
                 let (address, name) = (
                     radiopost::address::lowercase(&text("address")),
@@ -673,10 +673,25 @@ impl Running {
                 return;
             }
         };
-        for a in answer["accounts"].as_array_mut().into_iter().flatten() {
-            let address = a["address"].as_str().unwrap_or("").to_lowercase();
-            a["mailbox"] = json!(have.contains(&address));
+        // accounts, and lists, whose email the mail server refuses without one (RP-6 §2.7)
+        for set in ["accounts", "lists"] {
+            for a in answer[set].as_array_mut().into_iter().flatten() {
+                let address = a["address"].as_str().unwrap_or("").to_lowercase();
+                a["mailbox"] = json!(have.contains(&address));
+            }
         }
+    }
+
+    /// What waits to go on by email, as operators see it: a list's copies left out (RP-6 §2.7).
+    pub(crate) fn outgoing_shown(&self) -> Json {
+        let shown: Vec<Json> = self
+            .office()
+            .state
+            .outgoing
+            .iter()
+            .map(Outgoing::shown)
+            .collect();
+        json!({"outgoing": shown})
     }
 
     /// The members `/office/status` gains from the service (RP-5 §7.2 allows them).

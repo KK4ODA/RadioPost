@@ -164,6 +164,7 @@ impl Running {
         }
         out.push(mailboxes_line(backups::mail_list(&dir).first(), at));
         out.extend(self.accounts_line());
+        out.extend(self.lists_line());
         out.push(offsite_line(&backups::offsite(&dir, at), at));
         out.extend(self.known_lines(at));
         if !jobs::runner_installed() {
@@ -217,6 +218,35 @@ impl Running {
                 format!(
                     "accounts: {named} no mailbox at the mail server, so email from outside is \
                      refused: Make mailbox, on the Accounts tab"
+                ),
+            )
+        })
+    }
+
+    /// Every list with its address at the mail server, which refuses its email without one (RP-6
+    /// §2.7): asked of Stalwart, so nothing when mailboxes are made by a command or by hand, or
+    /// when there are no lists.
+    #[must_use]
+    pub fn lists_line(&self) -> Option<Line> {
+        let lists: std::collections::BTreeSet<String> =
+            self.office().state.lists.keys().cloned().collect();
+        if lists.is_empty() {
+            return None;
+        }
+        let have = crate::mailboxes::addresses(&self.settings().mailboxes).ok()??;
+        let missing = crate::mailboxes::missing(&lists, &have);
+        Some(if missing.is_empty() {
+            line(
+                Verdict::Ok,
+                "lists: each has its address at the mail server".into(),
+            )
+        } else {
+            line(
+                Verdict::Fail,
+                format!(
+                    "lists: {} not at the mail server, so email to it is refused: Make mailbox, \
+                     on the Lists tab",
+                    missing.join(", ")
                 ),
             )
         })

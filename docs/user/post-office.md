@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.6.0 |
+| **Version** | 1.7.0 |
 | **Updated** | 2026-11-30 |
 | **Describes** | RadioPost 0.1.0-beta.45 |
 | **Licence** | CC BY 4.0 |
@@ -560,9 +560,27 @@ through their own post office. A member here gets it by radio as any mail, its c
 usual gateways and at every gateway the list names, so a member who reaches any of them while it
 is cut off finds it there. The post office tells those gateways who is on the list, so a gateway
 cut off from the Internet hands a sender's new message to the members who call it. A list's
-senders and owners see who has picked up each message, for 30 days. An email to a list's address
-is refused by Stalwart: a list takes mail sent by radio only. A list's address cannot become an
-account: no code or application is made for it.
+senders and owners see who has picked up each message, for 30 days. A list's address cannot become
+an account: no code or application is made for it.
+
+**Email to a list** (RP-6 §2.7). A list's senders may write to it by email too, from the Internet
+or from a mail program signed in here. Stalwart refuses an address it has no mailbox for, so making
+a list makes its mailbox, as approving an account does, and `list --make` says so. Nobody signs in
+to it, and nothing is kept in it: when the door takes a message for a list, it tells Stalwart to
+leave the list out of the delivery (`deleteRecipient` in its answer to the MTA hook, or `discard`
+when the list was the only recipient), and the post office delivers it. If the mailbox could not
+be made, the desk's **Lists** tab shows **none** with **Make mailbox**, Health fails, and
+`radiopost-po mailbox --address ares@radiopost.org` makes it.
+
+The door takes an email for a list only from one of its senders, and only when the email shows it:
+DMARC passes for the `From:` domain, or a DKIM signature passes for that domain; or the sender
+signed in to Stalwart as that address. Each member here gets it by radio as any list mail. Members
+who did not have the email itself get the list's copy by email: the email as it came, from the
+list's address (`From: Maria Alvarez via DeKalb ARES <ares@radiopost.org>`), the sender in
+`Reply-To:`, with a `List-Id:`. It leaves through the submission port from
+`postmaster@radiopost.org`, so failure reports for dead member addresses come to the postmaster
+mailbox. Members here get the copy in their Stalwart mailbox the same way. Section 5.2's setting 7 (**Must
+Match Sender**) already lets the `radiopost` account send it.
 
 **From the server**, the same: `applications --open` or `--close`, `applications`, `approve ID`,
 `decline ID --text TEXT`, `postcard ID`, `licences --on`, `qrz --username U --password P`,
@@ -1089,7 +1107,7 @@ All are `radiopost-po --dir /var/lib/radiopost COMMAND`, but `install` and `upda
 | `health` | The hourly check, now. |
 | `status` | How many accounts and codes; the gateways; sessions. |
 | `code --address A --operator CALL [--role] [--name NAME]` | A one-time code, good for a week. For a new address, its mailbox too, its password shown once (chapter 9). |
-| `mailbox --address A` | Make an account's missing mailbox in Stalwart now; its password is shown once (chapter 9). |
+| `mailbox --address A` | Make an account's missing mailbox in Stalwart now, its password shown once; or a list's, which keeps nothing and has no password to show (chapter 9). |
 | `password --address A` | A new password for an account's mailbox, for a user who lost theirs; the old one stops working, the new one is shown once (chapter 9). |
 | `name --address A --name NAME` | The name on an account's email. |
 | `revoke --device KEY` | Revoke every credential of a lost device. |
@@ -1195,3 +1213,4 @@ drawn by `tools/figures/server.py`; its screenshots of the desk are the user's m
 | 1.4.0 | 2026-11-21 | Caddy lets any web page read the gateways' status list (RP-5 §4.6), which radiopost.org's directory now reads from each visitor's browser: the installer's Caddyfile and section 18.2 gain the `header` line, chapter 10 says how to add it to a post office set up before 0.1.0-beta.35, and chapter 17 says so. |
 | 1.5.0 | 2026-11-26 | Chapter 15: mail a user sends from a mail program to another user here is refused when it is encrypted or carries a program (RP-6 1.4.0 §2.6), and the log names it; the door's checks list programs, which they always refused. Chapter 7's sixth test sends encrypted mail from a user's mail program too. Such mail had reached the radio unjudged. |
 | 1.6.0 | 2026-11-30 | Chapter 9 *Lists*: an address whose mail goes to its members, written to by its senders and kept by its owners (RP-5 1.9.0 §6.9); made and removed on the desk's **Lists** tab, or with `list --make` and `list --remove`, listed with `lists`; its mail placed at its gateways as well as each member's usual ones; an email to a list refused by Stalwart. Chapter 20: the commands. |
+| 1.7.0 | 2026-11-30 | Chapter 9 *Email to a list* (RP-6 1.5.0 §2.7): a list's mailbox at Stalwart, made with the list, keeping nothing; what the door asks of a list's email; the list's copy, from the list's address and sent from `postmaster@`; **Make mailbox** and `mailbox --address` for a list. Chapter 9 had said Stalwart refuses email to a list. |

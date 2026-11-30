@@ -85,16 +85,21 @@ fn message(name: &str) -> Message {
     Message::from_canonical(&m).expect("canonical")
 }
 
+/// A map of address lists, as the door's context gives accounts' accept lists and lists' senders.
+fn by_address(v: &Json) -> BTreeMap<String, Vec<String>> {
+    v.as_object()
+        .expect("a map")
+        .iter()
+        .map(|(a, l)| (a.clone(), strings(l)))
+        .collect()
+}
+
 #[test]
 fn the_door_answers_as_rp6_2_1_says() {
     let file = vectors("email-door.json");
     let ctx = &file["context"];
-    let accounts: BTreeMap<String, Vec<String>> = ctx["accounts"]
-        .as_object()
-        .expect("accounts")
-        .iter()
-        .map(|(a, l)| (a.clone(), strings(l)))
-        .collect();
+    let accounts = by_address(&ctx["accounts"]);
+    let lists = by_address(&ctx["lists"]);
     let known = strings(&ctx["known_post_offices"]);
     let sent = sent_ids(&ctx["sent_by_this_post_office"]);
     let is_sent = |id: &str| sent.contains_key(id);
@@ -108,6 +113,7 @@ fn the_door_answers_as_rp6_2_1_says() {
                 .or_else(|| ctx["max_email_bytes"].as_u64())
                 .expect("a limit"),
             sent: &is_sent,
+            lists: &lists,
         };
         let verdicts = Verdicts {
             dmarc: case["dmarc"].as_str().expect("dmarc"),
@@ -165,17 +171,182 @@ fn the_door_answers_as_rp6_2_1_says() {
     }
 }
 
+/// RP-6 §2.7: the door for a list, its senders in the place of an accept list, and shown.
+#[test]
+fn the_door_answers_for_a_list_as_rp6_2_7_says() {
+    let file = vectors("email-door.json");
+    let ctx = &file["context"];
+    let accounts = by_address(&ctx["accounts"]);
+    let lists = by_address(&ctx["lists"]);
+    let known = strings(&ctx["known_post_offices"]);
+    let never = |_: &str| false;
+    let cases = file["lists"].as_array().expect("lists");
+    assert_eq!(cases.len(), 14, "the list's cases to replay");
+    for case in cases {
+        let what = case["what"].as_str().expect("what");
+        let door = Door {
+            accounts: &accounts,
+            known_post_offices: &known,
+            max_email_bytes: case["max_email_bytes"]
+                .as_u64()
+                .or_else(|| ctx["max_email_bytes"].as_u64())
+                .expect("a limit"),
+            sent: &never,
+            lists: &lists,
+        };
+        let verdicts = Verdicts {
+            dmarc: case["dmarc"].as_str().expect("dmarc"),
+            dkim_pass: &strings(&case["dkim_pass"]),
+        };
+        let from = case["mail_from"].as_str().expect("from");
+        let to = case["rcpt_to"].as_str().expect("to");
+        let raw = case["email"].as_str().expect("email").as_bytes();
+        let (rcpt, data) = mail::door(from, to, raw, &verdicts, &door);
+        assert_eq!(rcpt, case["expect"]["rcpt"], "{what}: RCPT TO");
+        assert_eq!(
+            data.map_or(Json::Null, Json::from),
+            case["expect"]["data"],
+            "{what}: DATA"
+        );
+        let at_rcpt = mail::rcpt_why(from, to, &door);
+        let (reply, why) = if at_rcpt.0 == mail::OK_RCPT {
+            mail::data_why(from, to, raw, &verdicts, &door)
+        } else {
+            at_rcpt
+        };
+        assert_eq!(
+            reply,
+            data.unwrap_or(rcpt),
+            "{what}: the reply with a reason"
+        );
+        let want = match what {
+            "not a sender, though on Facundo's accept list"
+            | "a user of a known post office who is not a sender" => {
+                "the envelope sender is not one of the list's senders"
+            }
+            "the null sender" => "the null sender, to a list",
+            "envelope sender a sender, `From:` not" => {
+                "the From: address is not one of the list's senders"
+            }
+            "a sender, neither DMARC nor DKIM passes"
+            | "a sender, DKIM passes for another domain only"
+            | "a sender, DMARC fails" => "neither DMARC nor DKIM passes for the From: domain",
+            "a sender, over `max_email_bytes` (here 100)" => "larger than max_email_bytes",
+            "a sender, PGP/MIME" => "encrypted",
+            "a sender, an executable attachment" => "an executable attachment",
+            _ => "taken",
+        };
+        assert_eq!(why, want, "{what}: the reason");
+    }
+}
+
+/// RP-6 §2.6 and §2.7: a submission to a list, from one of its senders signed in as its `From:`.
+#[test]
+fn submissions_to_a_list_are_judged_as_rp6_2_7_says() {
+    let file = vectors("email-door.json");
+    let accounts = by_address(&file["context"]["accounts"]);
+    let lists = by_address(&file["context"]["lists"]);
+    let domains = ["radiopost.org".to_owned()];
+    let cases = file["list_submissions"]
+        .as_array()
+        .expect("list_submissions");
+    assert_eq!(cases.len(), 7, "the list submissions to replay");
+    for case in cases {
+        let what = case["what"].as_str().expect("what");
+        assert_eq!(case["expect"]["rcpt"], mail::OK_RCPT, "{what}: RCPT TO");
+        let raw = case["email"].as_str().expect("email").as_bytes();
+        let login = case["login"].as_str().expect("login");
+        let rcpt = strings(&case["rcpt_to"]);
+        let (reply, why) = mail::submitted_why(&rcpt, raw, &accounts, &lists, login, &domains);
+        assert_eq!(reply, case["expect"]["data"], "{what}: DATA");
+        let want = match what {
+            "Shelter 3, not a sender" => "the From: address is not one of the list's senders",
+            "Facundo, signed in, writing as Maria, a sender" => {
+                "the From: address is not the address signed in as"
+            }
+            "Facundo, a sender, PGP/MIME to the list alone" => "encrypted",
+            "Facundo, a sender, an executable to the list alone" => "an executable attachment",
+            _ => "taken",
+        };
+        assert_eq!(why, want, "{what}: the reason");
+        // a mail server may name the account by its local part alone
+        let local = login.split('@').next().expect("a local part");
+        assert_eq!(
+            mail::submitted_why(&rcpt, raw, &accounts, &lists, local, &domains).0,
+            reply,
+            "{what}: signed in by the local part"
+        );
+    }
+}
+
+/// RP-6 §2.7: who an email taken for lists reaches, and each list's copy, byte for byte.
+#[test]
+fn an_email_to_a_list_reaches_whom_rp6_2_7_says() {
+    let file = vectors("lists.json");
+    let ctx = &file["email_context"];
+    let attach: BTreeMap<String, u64> = ctx["accounts"]
+        .as_object()
+        .expect("accounts")
+        .iter()
+        .map(|(a, n)| (a.clone(), n.as_u64().expect("attach_bytes")))
+        .collect();
+    let lists: BTreeMap<String, radiopost_postoffice::lists::MailList> = ctx["lists"]
+        .as_object()
+        .expect("lists")
+        .iter()
+        .map(|(a, l)| {
+            let list = radiopost_postoffice::lists::MailList {
+                name: l["name"].as_str().expect("name").to_owned(),
+                senders: strings(&l["senders"]),
+                members: strings(&l["members"]),
+                ..Default::default()
+            };
+            (a.clone(), list)
+        })
+        .collect();
+    let cases = file["email"].as_array().expect("email");
+    assert_eq!(cases.len(), 7, "the emails to replay");
+    for case in cases {
+        let what = case["what"].as_str().expect("what");
+        let raw = case["email"].as_str().expect("email").as_bytes();
+        let (sender, named) = mail::sender_and_named(raw).expect("a From: address");
+        let reach = radiopost_postoffice::lists::email_reach(
+            &strings(&case["rcpt_to"]),
+            &sender,
+            &named,
+            &lists,
+            &|a| attach.contains_key(a),
+        );
+        let want = &case["expect"];
+        assert_eq!(reach.radio, strings(&want["radio"]), "{what}: by radio");
+        let smallest = reach.radio.iter().map(|a| attach[a]).min();
+        assert_eq!(
+            smallest.or_else(|| ctx["max_air_bytes"].as_u64()),
+            want["attach_bytes"].as_u64(),
+            "{what}: attach_bytes"
+        );
+        let copies = want["copies"].as_array().expect("copies");
+        assert_eq!(reach.copies.len(), copies.len(), "{what}: the copies");
+        for ((list, to), c) in reach.copies.iter().zip(copies) {
+            assert_eq!(list, c["list"].as_str().expect("list"), "{what}: the list");
+            assert_eq!(*to, strings(&c["to"]), "{what}: where {list}'s copy goes");
+            let copy = mail::list_copy(raw, list, &lists[list].name).expect("a copy");
+            assert_eq!(
+                String::from_utf8(copy).expect("text"),
+                c["email"].as_str().expect("the copy"),
+                "{what}: {list}'s copy"
+            );
+        }
+    }
+}
+
 /// RP-6 §2.6: mail a signed-in user submits. `RCPT TO` is never judged (the hook answers it
 /// before reading anything), and `DATA` by `submitted_why` alone.
 #[test]
 fn submissions_are_judged_as_rp6_2_6_says() {
     let file = vectors("email-door.json");
-    let accounts: BTreeMap<String, Vec<String>> = file["context"]["accounts"]
-        .as_object()
-        .expect("accounts")
-        .iter()
-        .map(|(a, l)| (a.clone(), strings(l)))
-        .collect();
+    let accounts = by_address(&file["context"]["accounts"]);
+    let lists = by_address(&file["context"]["lists"]);
     let cases = file["submissions"].as_array().expect("submissions");
     assert_eq!(cases.len(), 11, "the submissions to replay");
     for case in cases {
@@ -185,6 +356,9 @@ fn submissions_are_judged_as_rp6_2_6_says() {
             &strings(&case["rcpt_to"]),
             case["email"].as_str().expect("email").as_bytes(),
             &accounts,
+            &lists,
+            case["login"].as_str().expect("login"),
+            &["radiopost.org".to_owned()],
         );
         assert_eq!(reply, case["expect"]["data"], "{what}: DATA");
         let want = match what {

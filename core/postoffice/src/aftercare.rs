@@ -97,23 +97,38 @@ impl Running {
     /// The mailbox of an account, made now for the operator, who gives the password on: what was
     /// made (`address`, `made` and `password`, or `error`), or `None` when `address` is no
     /// account. Named as the account's email is, or by its address when it has no name.
+    ///
+    /// A list's (RP-6 §2.7) is made the same way, named as the list is, so that the mail server
+    /// takes its email; nobody signs in to it, so its password is neither shown nor kept, and the
+    /// record says `list`.
     pub(crate) fn mailbox_for(&self, address: &str) -> Option<Json> {
         let address = address.trim().to_lowercase();
-        let name = {
+        let (name, list) = {
             let office = self.office();
-            if !office.state.accounts.contains(&address) {
+            if let Some(l) = office.state.lists.get(&address) {
+                let name = if l.name.is_empty() {
+                    address.clone()
+                } else {
+                    l.name.clone()
+                };
+                (name, true)
+            } else if office.state.accounts.contains(&address) {
+                let name = office
+                    .state
+                    .names
+                    .iter()
+                    .find(|(a, _)| a.eq_ignore_ascii_case(&address))
+                    .map_or_else(|| address.clone(), |(_, n)| n.clone());
+                (name, false)
+            } else {
                 return None;
             }
-            office
-                .state
-                .names
-                .iter()
-                .find(|(a, _)| a.eq_ignore_ascii_case(&address))
-                .map_or_else(|| address.clone(), |(_, n)| n.clone())
         };
         let (mut record, password) = self.make_mailbox(&address, &name);
         record["address"] = json!(address);
-        if let Some(pw) = password {
+        if list {
+            record["list"] = json!(true);
+        } else if let Some(pw) = password {
             record["password"] = json!(pw);
         }
         Some(record)

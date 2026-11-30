@@ -350,6 +350,26 @@ pub struct Outgoing {
     /// When it was queued, Unix seconds.
     #[serde(default)]
     pub queued: u64,
+    /// A list's copy of an email (RP-6 §2.7), base64url: sent as it is, in the place of the
+    /// email RP-6 §3.1 makes of `air`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub email: Option<String>,
+    /// The envelope sender of `email`: `postmaster@` the list's domain.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub envelope_from: Option<String>,
+}
+
+impl Outgoing {
+    /// What an operator sees of it (`/office/outgoing`, the operator's `/outgoing`): all but a
+    /// list's copy, which may be megabytes.
+    #[must_use]
+    pub fn shown(&self) -> Json {
+        let mut item = serde_json::to_value(self).unwrap_or_default();
+        if let Some(o) = item.as_object_mut() {
+            o.remove("email");
+        }
+        item
+    }
 }
 
 /// What the mail server is still to be told so that a mail program shows what the radio did
@@ -1904,6 +1924,8 @@ impl PostOffice {
                 to,
                 route,
                 queued: self.now,
+                email: None,
+                envelope_from: None,
             });
         }
     }

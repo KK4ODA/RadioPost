@@ -341,6 +341,8 @@ fn email_comes_in_at_the_door_and_goes_out_by_smtp() {
             ..Route::default()
         }),
         queued: serve::now(),
+        email: None,
+        envelope_from: None,
     });
     let took = Arc::new(Mutex::new(Vec::new()));
     let smtp = smtp_server(took.clone());

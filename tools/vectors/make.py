@@ -8149,6 +8149,15 @@ DOOR_CONTEXT = {
     },
     "known_post_offices": ["radiopost.org", "hampost.org"],
     "max_email_bytes": 10485760,
+    # RP-6 §2.7: each list's senders, by its address
+    "lists": {
+        "ares@radiopost.org": [
+            "facundo@radiopost.org",
+            "maria@example.com",
+            "ana@hampost.org",
+            "club@radiopost.org",
+        ]
+    },
 }
 
 
@@ -8357,7 +8366,7 @@ def make_email_door() -> dict[str, Any]:
         },
         lambda c: (c["expect"]["rcpt"], c["expect"]["data"]),
     )
-    out = header("Email at the door: taken or refused", {"RP-6": "§2.1, §2.2, §2.6"})
+    out = header("Email at the door: taken or refused", {"RP-6": "§2.1, §2.2, §2.6, §2.7"})
     out["rule"] = (
         "A post office with `context`'s accounts, accept lists and known post offices, given the "
         "envelope, the email and the mail server's DMARC and DKIM verdicts, answers `RCPT TO` and "
@@ -8375,7 +8384,225 @@ def make_email_door() -> dict[str, Any]:
         "`250 2.0.0`. A case's `max_email_bytes` replaces the context's."
     )
     out["submissions"] = submissions(kinds)
+    out["lists_rule"] = (
+        "RP-6 §2.7: a recipient that is one of `context`'s lists, its senders given by its "
+        "address. `RCPT TO` is taken when the envelope sender is one of them (never the null "
+        "sender); `DATA` when the `From:` address is one of them and the mail server's verdicts "
+        "show it: DMARC `pass`, or a DKIM signature passing for the `From:` domain. Then §2.1's "
+        "size, encryption and executable checks, as for an account. Read as `cases` are."
+    )
+    out["lists"] = list_door_cases(kinds)
+    out["list_submissions_rule"] = (
+        "RP-6 §2.6 and §2.7: a submission naming a list is refused at `DATA` with `550 5.7.1` "
+        "unless its `From:` address is one of each list's senders and is the address the user "
+        "signed in as (`login`); a list counts as a recipient here for the encryption and "
+        "executable checks. Read as `submissions` are."
+    )
+    out["list_submissions"] = list_submissions(kinds)
     return out
+
+
+def list_door_cases(kinds: dict[str, tuple[str, str]]) -> list[dict[str, Any]]:
+    """`email-door.json`'s `lists` (RP-6 §2.7): mail from the Internet to DeKalb ARES's list."""
+    ares = "ares@radiopost.org"
+    shown = {"dmarc": "pass", "dkim_pass": ["example.com"]}
+    maria = door_email("Maria Alvarez <maria@example.com>", to=ares)
+    cases_in: list[tuple[str, str, bytes, dict[str, Any]]] = [
+        ("a sender, DMARC pass", "maria@example.com", maria, shown),
+        (
+            "a sender, a DKIM signature for the `From:` domain, no DMARC",
+            "maria@example.com",
+            maria,
+            {"dmarc": "none", "dkim_pass": ["example.com"]},
+        ),
+        (
+            "a sender with other capitals, DMARC pass",
+            "Maria@EXAMPLE.com",
+            door_email("Maria@EXAMPLE.com", to=ares),
+            shown,
+        ),
+        (
+            "a sender, neither DMARC nor DKIM passes",
+            "maria@example.com",
+            maria,
+            {"dmarc": "none", "dkim_pass": []},
+        ),
+        (
+            "a sender, DKIM passes for another domain only",
+            "maria@example.com",
+            maria,
+            {"dmarc": "none", "dkim_pass": ["mailer.example.net"]},
+        ),
+        (
+            "a sender, DMARC fails",
+            "maria@example.com",
+            maria,
+            {"dmarc": "fail", "dkim_pass": []},
+        ),
+        (
+            "not a sender, though on Facundo's accept list",
+            "jorge@redcross.example",
+            door_email("jorge@redcross.example", to=ares),
+            shown,
+        ),
+        (
+            "the null sender",
+            "",
+            door_email("MAILER-DAEMON@mx.example.com", to=ares),
+            {"dmarc": "none", "dkim_pass": []},
+        ),
+        (
+            "envelope sender a sender, `From:` not",
+            "maria@example.com",
+            door_email("stranger@example.net", to=ares),
+            shown,
+        ),
+        (
+            "a user of a known post office who is a sender, DKIM pass",
+            "ana@hampost.org",
+            door_email("Ana <ana@hampost.org>", to=ares),
+            {"dmarc": "pass", "dkim_pass": ["hampost.org"]},
+        ),
+        (
+            "a user of a known post office who is not a sender",
+            "luis@hampost.org",
+            door_email("Luis <luis@hampost.org>", to=ares),
+            {"dmarc": "pass", "dkim_pass": ["hampost.org"]},
+        ),
+        (
+            "a sender, over `max_email_bytes` (here 100)",
+            "maria@example.com",
+            maria,
+            shown | {"max_email_bytes": 100},
+        ),
+        (
+            "a sender, PGP/MIME",
+            "maria@example.com",
+            door_email("maria@example.com", *kinds["encrypted"], to=ares),
+            shown,
+        ),
+        (
+            "a sender, an executable attachment",
+            "maria@example.com",
+            door_email("maria@example.com", *kinds["exe"], to=ares),
+            shown,
+        ),
+    ]
+    cases = []
+    for what, sender, raw, verdicts in cases_in:
+        ctx = DOOR_CONTEXT | verdicts | {"sent_message_ids": {}}
+        case = {
+            "what": what,
+            "mail_from": sender,
+            "rcpt_to": ares,
+            "email": raw.decode("utf-8"),
+            "dmarc": verdicts["dmarc"],
+            "dkim_pass": verdicts["dkim_pass"],
+        }
+        if "max_email_bytes" in verdicts:
+            case["max_email_bytes"] = verdicts["max_email_bytes"]
+        replies = mail.door({"mail_from": sender, "rcpt_to": ares}, raw, ctx)
+        cases.append(case | {"expect": replies})
+    taken, at_data = ("250 2.1.5", "250 2.0.0"), "250 2.1.5"
+    confirm(  # RP-6 §2.7: the list's senders, shown; then §2.1's other checks
+        cases,
+        {
+            "a sender, DMARC pass": taken,
+            "a sender, a DKIM signature for the `From:` domain, no DMARC": taken,
+            "a sender with other capitals, DMARC pass": taken,
+            "a sender, neither DMARC nor DKIM passes": (at_data, "550 5.7.1"),
+            "a sender, DKIM passes for another domain only": (at_data, "550 5.7.1"),
+            "a sender, DMARC fails": (at_data, "550 5.7.1"),
+            "not a sender, though on Facundo's accept list": ("550 5.7.1", None),
+            "the null sender": ("550 5.7.1", None),
+            "envelope sender a sender, `From:` not": (at_data, "550 5.7.1"),
+            "a user of a known post office who is a sender, DKIM pass": taken,
+            "a user of a known post office who is not a sender": ("550 5.7.1", None),
+            "a sender, over `max_email_bytes` (here 100)": (at_data, "552 5.3.4"),
+            "a sender, PGP/MIME": (at_data, "554 5.7.1"),
+            "a sender, an executable attachment": (at_data, "554 5.7.1"),
+        },
+        lambda c: (c["expect"]["rcpt"], c["expect"]["data"]),
+    )
+    return cases
+
+
+def list_submissions(kinds: dict[str, tuple[str, str]]) -> list[dict[str, Any]]:
+    """`email-door.json`'s `list_submissions` (RP-6 §2.6, §2.7): users signed in to the mail
+    server writing to DeKalb ARES's list."""
+    ares = "ares@radiopost.org"
+    facundo = "Facundo <facundo@radiopost.org>"
+    cases_in: list[tuple[str, str, list[str], bytes]] = [
+        ("Facundo, a sender, as himself", "facundo", [ares], door_email(facundo, to=ares)),
+        (
+            "Facundo, a sender, to the list and Shelter 3",
+            "facundo",
+            [ares, "shelter3@radiopost.org"],
+            door_email(facundo, to=f"{ares}, shelter3@radiopost.org"),
+        ),
+        (
+            "Shelter 3, not a sender",
+            "shelter3",
+            [ares],
+            door_email("Shelter 3 <shelter3@radiopost.org>", to=ares),
+        ),
+        (
+            "Facundo, signed in, writing as Maria, a sender",
+            "facundo",
+            [ares],
+            door_email("Maria Alvarez <maria@example.com>", to=ares),
+        ),
+        (
+            "an email-only member who is a sender",
+            "club",
+            [ares],
+            door_email("Club <club@radiopost.org>", to=ares),
+        ),
+        (
+            "Facundo, a sender, PGP/MIME to the list alone",
+            "facundo",
+            [ares],
+            door_email(facundo, *kinds["encrypted"], to=ares),
+        ),
+        (
+            "Facundo, a sender, an executable to the list alone",
+            "facundo",
+            [ares],
+            door_email(facundo, *kinds["exe"], to=ares),
+        ),
+    ]
+    logins = {
+        "facundo": "facundo@radiopost.org",
+        "shelter3": "shelter3@radiopost.org",
+        "club": "club@radiopost.org",
+    }
+    cases = []
+    for what, who, rcpt, raw in cases_in:
+        login = logins[who]
+        case = {
+            "what": what,
+            "login": login,
+            "mail_from": login,
+            "rcpt_to": rcpt,
+            "email": raw.decode("utf-8"),
+        }
+        envelope = {"mail_from": login, "rcpt_to": rcpt, "login": login}
+        cases.append(case | {"expect": mail.submitted(envelope, raw, DOOR_CONTEXT)})
+    taken = ("250 2.1.5", "250 2.0.0")
+    confirm(  # RP-6 §2.7: a sender, as the address signed in as; then §2.6's checks
+        cases,
+        {
+            "Facundo, a sender, as himself": taken,
+            "Facundo, a sender, to the list and Shelter 3": taken,
+            "Shelter 3, not a sender": ("250 2.1.5", "550 5.7.1"),
+            "Facundo, signed in, writing as Maria, a sender": ("250 2.1.5", "550 5.7.1"),
+            "an email-only member who is a sender": taken,
+            "Facundo, a sender, PGP/MIME to the list alone": ("250 2.1.5", "554 5.7.1"),
+            "Facundo, a sender, an executable to the list alone": ("250 2.1.5", "554 5.7.1"),
+        },
+        lambda c: (c["expect"]["rcpt"], c["expect"]["data"]),
+    )
+    return cases
 
 
 def submissions(kinds: dict[str, tuple[str, str]]) -> list[dict[str, Any]]:
@@ -10507,10 +10734,143 @@ def local_cases() -> list[dict[str, Any]]:
     return out
 
 
+LIST_EMAIL_CONTEXT: dict[str, Any] = {
+    "max_air_bytes": 65536,
+    # the accounts here, with their `attach_bytes` (RP-5 §6.3)
+    "accounts": {
+        "kk4oda@radiopost.org": 65536,
+        "facundo@radiopost.org": 2000,
+        "shelter3@radiopost.org": 65536,
+    },
+    "lists": {
+        "ares@radiopost.org": {
+            "name": "DeKalb ARES",
+            "senders": ["kk4oda@radiopost.org", "facundo@radiopost.org", "maria@example.com"],
+            "members": [
+                "kk4oda@radiopost.org",
+                "facundo@radiopost.org",
+                "shelter3@radiopost.org",
+                "maria@example.com",
+                "club@radiopost.org",
+            ],
+        },
+        "go-teams@radiopost.org": {
+            "name": "Go teams",
+            "senders": ["kk4oda@radiopost.org", "maria@example.com"],
+            "members": ["shelter3@radiopost.org", "maria@example.com", "bob@example.org"],
+        },
+    },
+}
+
+
+def list_email(author: str, to: str, cc: str = "", extra: str = "") -> bytes:
+    """An email to a list, as the door is handed it."""
+    copied = f"Cc: {cc}\n" if cc else ""
+    return crlf(
+        f"Received: from mx.example.com by po.radiopost.org;\n {mail_date(T_SESSION, 0)}\n"
+        f"{extra}From: {author}\nTo: {to}\n{copied}Subject: Deployment, Condition 2\n"
+        f"Date: {mail_date(T_SESSION, 0)}\nMessage-ID: <c2-0412@example.com>\n"
+        'MIME-Version: 1.0\nContent-Type: text/plain; charset="utf-8"\n\n'
+        "Report to the EOC at 0800. Bring two days of food.\n"
+    )
+
+
+def list_email_cases() -> list[dict[str, Any]]:
+    """`lists.json`'s `email` (RP-6 §2.7): emails the door took for DeKalb ARES's lists, who
+    gets the one RadioPost message, and where each list's copy goes."""
+    ares, teams = "ares@radiopost.org", "go-teams@radiopost.org"
+    maria = "Maria Alvarez <maria@example.com>"
+    facundo = "Facundo <facundo@radiopost.org>"
+    signed = (
+        "DKIM-Signature: v=1; a=rsa-sha256; d=example.com; s=s1;\n"
+        " h=from:to:subject; bh=47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=; b=abc\n"
+        "Reply-To: Maria at home <maria.home@example.com>\n"
+        "Return-Path: <maria@example.com>\n"
+        "Sender: maria@example.com\n"
+        "List-Id: Old list <old.example.com>\n"
+    )
+    cases_in: list[tuple[str, list[str], bytes]] = [
+        ("Maria writes to the list", [ares], list_email(maria, ares)),
+        (
+            "Maria, signed and with her own `Reply-To:`",
+            [ares],
+            list_email(maria, ares, extra=signed),
+        ),
+        ("Facundo, a member and a sender, writes", [ares], list_email(facundo, ares)),
+        (
+            "to the list and Shelter 3 in one envelope, a sender with no name",
+            [ares, "shelter3@radiopost.org"],
+            list_email("maria@example.com", f"{ares}, shelter3@radiopost.org"),
+        ),
+        (
+            "a member elsewhere in `Cc:`",
+            [ares],
+            list_email(facundo, ares, cc="maria@example.com"),
+        ),
+        ("two lists", [ares, teams], list_email(maria, f"{ares}, {teams}")),
+        (
+            "the list in `Bcc:` alone",
+            [ares],
+            list_email(facundo, "facundo@radiopost.org"),
+        ),
+    ]
+    cases = []
+    for what, envelope, raw in cases_in:
+        reach = mail.list_reach(envelope, raw, LIST_EMAIL_CONTEXT)
+        cases.append(
+            {"what": what, "rcpt_to": envelope, "email": raw.decode("utf-8"), "expect": reach}
+        )
+    k, f, s3 = "kk4oda@radiopost.org", "facundo@radiopost.org", "shelter3@radiopost.org"
+    m, club, bob = "maria@example.com", "club@radiopost.org", "bob@example.org"
+    confirm(  # RP-6 §2.7: one message for every account here, the copy to the members by email
+        cases,
+        {
+            "Maria writes to the list": ([k, f, s3], 2000, [(ares, [k, f, s3, club])]),
+            "Maria, signed and with her own `Reply-To:`": (
+                [k, f, s3],
+                2000,
+                [(ares, [k, f, s3, club])],
+            ),
+            "Facundo, a member and a sender, writes": ([k, s3], 65536, [(ares, [k, s3, m, club])]),
+            "to the list and Shelter 3 in one envelope, a sender with no name": (
+                [s3, k, f],
+                2000,
+                [(ares, [k, f, club])],
+            ),
+            "a member elsewhere in `Cc:`": ([k, s3], 65536, [(ares, [k, s3, club])]),
+            "two lists": ([k, f, s3], 2000, [(ares, [k, f, s3, club]), (teams, [bob])]),
+            "the list in `Bcc:` alone": ([k, s3], 65536, [(ares, [k, s3, m, club])]),
+        },
+        lambda c: (
+            c["expect"]["radio"],
+            c["expect"]["attach_bytes"],
+            [(x["list"], x["to"]) for x in c["expect"]["copies"]],
+        ),
+    )
+    # the copy's fields as RP-6 §2.7 writes them, worked by hand for the first two
+    first = cases[0]["expect"]["copies"][0]["email"].split("\r\n")
+    assert first[:3] == [
+        "From: Maria Alvarez via DeKalb ARES <ares@radiopost.org>",
+        "Reply-To: maria@example.com",
+        "List-Id: DeKalb ARES <ares.radiopost.org>",
+    ], first[:3]
+    assert first[3].startswith("Received: "), first[3]
+    second = cases[1]["expect"]["copies"][0]["email"]
+    head = second.split("\r\n\r\n", 1)[0]
+    assert "Reply-To: Maria at home <maria.home@example.com>" in head
+    assert "Reply-To: maria@example.com" not in head
+    for gone in ("DKIM-Signature:", "Return-Path:", "Sender:", "List-Id: Old list"):
+        assert gone not in head, gone
+    assert second.endswith("\r\n\r\nReport to the EOC at 0800. Bring two days of food.\r\n")
+    third = cases[3]["expect"]["copies"][0]["email"]
+    assert third.startswith('From: "maria@example.com via DeKalb ARES" <ares@radiopost.org>\r\n')
+    return cases
+
+
 def make_lists() -> dict[str, Any]:
     out = header(
         "Lists: an address whose mail goes to its members, written to by its senders",
-        {"RP-5": "§5.4, §5.8, §6.9, §7.8", "RP-7": "§4.4"},
+        {"RP-5": "§5.4, §5.8, §6.9, §7.8", "RP-6": "§2.7", "RP-7": "§4.4"},
     )
     out["rule"] = (
         "As in api-exchanges.json: each exchange is a request to the post office at its clock and "
@@ -10679,6 +11039,15 @@ def make_lists() -> dict[str, Any]:
     out["story"] = story
     out["cases"] = cases
     out["local"] = local
+    out["email_rule"] = (
+        "RP-6 §2.7: an email the door took for lists, given its envelope recipients here "
+        "(`rcpt_to`) and `email_context`'s accounts (with their `attach_bytes`) and lists. "
+        "`radio` is the accounts that get its one RadioPost message, in order; `attach_bytes` "
+        "the smallest of theirs, which the message is made within (§2.4 step 5); `copies` each "
+        "list's copy, with where it goes and the email itself, compared byte for byte."
+    )
+    out["email_context"] = LIST_EMAIL_CONTEXT
+    out["email"] = list_email_cases()
     return out
 
 

@@ -24,6 +24,12 @@
 //! What the service itself submits, signed in as its own account, is radio mail going out,
 //! already filed: the door lets it pass and files nothing.
 //!
+//! **Lists** (RP-6 §2.7). A list's address is judged by its senders, at the door and in a
+//! submission; an email taken for lists becomes one RadioPost message for every account it
+//! reaches (`crate::lists`), and the hook's answer tells the mail server to deliver nothing at the
+//! list's own address (`hook_taking`), since the post office delivers it. Each member who did not
+//! have the email gets the list's copy, sent from `outgoing` as it is.
+//!
 //! **The sender.** Mail a user sent to addresses this post office does not serve waits in
 //! `outgoing`. Each is made into an email (§3.1) and submitted, one SMTP transaction for the
 //! recipients at RadioPost post offices it knows (with the message part, §4) and one for the
@@ -295,6 +301,45 @@ pub fn hook_answer(draft: bool, reply: &str, text: &str) -> (u16, String) {
     (200, answer.to_string())
 }
 
+/// The door's answer taking a message at `DATA` (RP-6 §2.7): a list among the envelope's
+/// `recipients` is left out of the mail server's delivery, since the post office delivers it.
+/// Stalwart is given a `deleteRecipient` for each, the MTA Hooks draft a `delete` of each one's
+/// place in `/envelope/to` (the last first, so the others keep theirs), and both the action
+/// `discard` when every recipient is a list. With no list, the plain answer.
+#[must_use]
+pub fn hook_taking(draft: bool, recipients: &[String], lists: &[String]) -> (u16, String) {
+    let at: Vec<usize> = recipients
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| lists.iter().any(|l| l.eq_ignore_ascii_case(r)))
+        .map(|(i, _)| i)
+        .collect();
+    if at.is_empty() {
+        return hook_answer(draft, mail::OK_DATA, "");
+    }
+    let every = at.len() == recipients.len();
+    let answer = match (draft, every) {
+        (true, true) => json!({"set": [{"path": "/action", "value": "discard"}]}),
+        (true, false) => {
+            let places: Vec<Json> = at
+                .iter()
+                .rev()
+                .map(|i| json!({"path": format!("/envelope/to/{i}")}))
+                .collect();
+            json!({"delete": places})
+        }
+        (false, true) => json!({"action": "discard"}),
+        (false, false) => {
+            let gone: Vec<Json> = at
+                .iter()
+                .map(|i| json!({"type": "deleteRecipient", "value": recipients[*i].to_lowercase()}))
+                .collect();
+            json!({"action": "accept", "modifications": gone})
+        }
+    };
+    (200, answer.to_string())
+}
+
 /// The first refusal for the post office's accounts among a hook call's recipients (RP-6 §2.1):
 /// at `RCPT TO` the recipient just added, at `DATA` each of `ours` in turn, checked again at
 /// `RCPT` and then the message; with its reply, why, and the recipient. What the post office's
@@ -385,6 +430,12 @@ pub fn refusal_text(reply: &str, recipient: &str, max_email_bytes: u64) -> Strin
     }
 }
 
+/// RP-6 §2.7: what a list's refusal says, in plain words.
+#[must_use]
+pub fn list_refusal_text(list: &str) -> String {
+    format!("<{list}> is a list: only its senders may write to it, each from their own address.")
+}
+
 /// The account here a mail-program user signed in as: the login itself when it is an address,
 /// or the login at one of the post office's domains (RP-6 §2.6). `None` when it is no account
 /// here, as an email-only member's is not (concept §3.1).
@@ -425,14 +476,17 @@ impl Running {
         }
         let settings = self.settings();
         let max = settings.info.max_email_bytes;
-        let accounts = {
+        let (accounts, lists) = {
             let mut office = self.office();
             office.at(now());
-            office.door_accounts()
+            (office.door_accounts(), office.door_lists())
         };
-        // The door judges the post office's accounts; any other address at its domains
-        // (postmaster@, abuse@) is the mail server's to deliver or refuse.
-        let account = |r: &String| accounts.contains_key(&r.to_lowercase());
+        // The door judges the post office's accounts and lists (RP-6 §2.7); any other address
+        // at its domains (postmaster@, abuse@) is the mail server's to deliver or refuse.
+        let account = |r: &String| {
+            let r = r.to_lowercase();
+            accounts.contains_key(&r) || lists.contains_key(&r)
+        };
         let ours: Vec<String> = hook
             .recipients
             .iter()
@@ -458,6 +512,7 @@ impl Running {
             known_post_offices: &known,
             max_email_bytes: max,
             sent: &sent,
+            lists: &lists,
         };
         let refused = first_refusal(&hook, &door, &account, &ours);
         drop(office);
@@ -473,7 +528,13 @@ impl Running {
                     why
                 )
             );
-            return hook_answer(hook.draft, reply, &refusal_text(reply, &recipient, max));
+            let text = if reply == mail::NOT_LISTED && lists.contains_key(&recipient.to_lowercase())
+            {
+                list_refusal_text(&recipient.to_lowercase())
+            } else {
+                refusal_text(reply, &recipient, max)
+            };
+            return hook_answer(hook.draft, reply, &text);
         }
         if hook.stage == "data"
             && !ours.is_empty()
@@ -486,6 +547,8 @@ impl Running {
             if let Err(e) = self.email_in(&hook.sender, &ours, raw) {
                 eprintln!("radiopost-po: an email taken but not made a message: {e}");
             }
+            let named: Vec<String> = lists.keys().cloned().collect();
+            return hook_taking(hook.draft, &hook.recipients, &named);
         }
         let ok = if hook.stage == "rcpt" {
             mail::OK_RCPT
@@ -516,20 +579,27 @@ impl Running {
         let Some(raw) = &hook.raw else {
             return hook_answer(hook.draft, ok, "");
         };
-        let (accounts, account) = {
+        let (accounts, lists, account) = {
             let mut office = self.office();
             office.at(now());
             let accounts = office.door_accounts();
             let account = signed_in_account(login, &settings.domains, &accounts);
-            (accounts, account)
+            (accounts, office.door_lists(), account)
         };
         let ours: Vec<String> = hook
             .recipients
             .iter()
             .map(|r| r.to_lowercase())
-            .filter(|r| accounts.contains_key(r))
+            .filter(|r| accounts.contains_key(r) || lists.contains_key(r))
             .collect();
-        let (reply, why) = mail::submitted_why(&hook.recipients, raw, &accounts);
+        let (reply, why) = mail::submitted_why(
+            &hook.recipients,
+            raw,
+            &accounts,
+            &lists,
+            login,
+            &settings.domains,
+        );
         if reply != mail::OK_DATA {
             eprintln!(
                 "radiopost-po: {}",
@@ -543,7 +613,11 @@ impl Running {
                 )
             );
             let here = ours.first().map_or("", String::as_str);
-            let text = refusal_text(reply, here, settings.info.max_email_bytes);
+            let list = ours.iter().find(|r| lists.contains_key(*r));
+            let text = match list {
+                Some(l) if reply == mail::NOT_LISTED => list_refusal_text(l),
+                _ => refusal_text(reply, here, settings.info.max_email_bytes),
+            };
             return hook_answer(hook.draft, reply, &text);
         }
         for r in &hook.recipients {
@@ -573,7 +647,8 @@ impl Running {
                 eprintln!("radiopost-po: an email submitted but not made a message: {e}");
             }
         }
-        hook_answer(hook.draft, ok, "")
+        let named: Vec<String> = lists.keys().cloned().collect();
+        hook_taking(hook.draft, &hook.recipients, &named)
     }
 
     /// At `DATA` for the post office's accounts, the sender checked (the door's own checks when
@@ -681,6 +756,17 @@ impl Running {
         raw: &[u8],
         submitted: bool,
     ) -> Result<(), String> {
+        let lists: Vec<String> = {
+            let office = self.office();
+            recipients
+                .iter()
+                .map(|r| r.to_lowercase())
+                .filter(|r| office.state.lists.contains_key(r))
+                .collect()
+        };
+        if !lists.is_empty() {
+            return self.file_list_email(recipients, &lists, raw);
+        }
         let settings = self.settings();
         let mut office = self.office();
         let at = now();
@@ -750,6 +836,90 @@ impl Running {
         Ok(())
     }
 
+    /// RP-6 §2.7: an email taken for `lists` (and maybe accounts here too, all in `recipients`)
+    /// becomes one RadioPost message for every account it reaches, made within the smallest of
+    /// their `attach_bytes`, or the message of §4's part when that part checks for the first
+    /// list; the post office delivers it as list mail, and the lists' copies wait in `outgoing`.
+    fn file_list_email(
+        &self,
+        recipients: &[String],
+        lists: &[String],
+        raw: &[u8],
+    ) -> Result<(), String> {
+        let settings = self.settings();
+        let max_air = settings.info.max_air_bytes;
+        let mut office = self.office();
+        let at = now();
+        office.at(at);
+        let message_id = mail::parse(raw)
+            .and_then(|m| m.message_id().map(|id| format!("<{id}>")))
+            .filter(|id| id.len() > 2);
+        let reach = office
+            .email_reach(recipients, raw)
+            .ok_or("no From: address")?;
+        let trust = office.trust();
+        let part = mail::find_part(raw).and_then(|p| mail::check_part(&p, &lists[0], &trust).ok());
+        let (message, third_party) = if let Some(m) = part {
+            (m, false)
+        } else {
+            let attach = reach
+                .radio
+                .iter()
+                .map(|a| office.attach_bytes(a, max_air))
+                .min()
+                .unwrap_or(max_air);
+            let found = mail::parse(raw).map_or(0, |m| m.attachment_count());
+            let held_refs: Vec<[u8; 8]> = (0..found)
+                .map(|_| {
+                    let mut r = [0u8; 8];
+                    getrandom::fill(&mut r).expect("the system's random numbers");
+                    r
+                })
+                .collect();
+            let sent = |id: &str| office.sent_content_id(id);
+            let made = mail::to_message(
+                raw,
+                &Arrival {
+                    arrival: at,
+                    attach_bytes: attach,
+                    max_air_bytes: max_air,
+                    sent: &sent,
+                    held_refs,
+                    compress: settings.compress,
+                },
+            )?;
+            for (r, name, kind, data) in &made.held {
+                let meta = json!({"address": lists[0], "name": name, "type": kind,
+                                  "size": data.len()});
+                let at = format!("held/{}", radiopost::cbor::hex(r));
+                if let Err(e) = self
+                    .files()
+                    .write_bytes(&at, data)
+                    .and_then(|()| self.files().write(&format!("{at}.json"), &meta.to_string()))
+                {
+                    eprintln!("radiopost-po: cannot keep a held attachment: {e}");
+                }
+            }
+            (made.message, true)
+        };
+        office.list_email_arrived(
+            &reach,
+            lists,
+            &message,
+            third_party,
+            message_id.as_deref(),
+            raw,
+        );
+        eprintln!(
+            "radiopost-po: list mail for {}: by radio to {}, the list's copy to {}",
+            lists.join(", "),
+            reach.radio.len(),
+            reach.copies.iter().map(|(_, to)| to.len()).sum::<usize>()
+        );
+        self.save(&office);
+        Ok(())
+    }
+
     /// Sends what waits in `outgoing` (RP-6 §3) through `send` (envelope sender, recipients,
     /// the email), and says what happened, one line each.
     pub fn send_waiting(&self, send: &Submit<'_>) -> Vec<String> {
@@ -759,7 +929,10 @@ impl Running {
             for r in &item.to {
                 self.met(&mail::domain_of(r), "outgoing"); // RP-1 §7.5: a domain written to
             }
-            let (left, lines) = self.send_one(&item, send);
+            let (left, lines) = match item.email.as_deref().and_then(base64url::decode) {
+                Some(copy) => Self::send_copy(&item, &copy, send),
+                None => self.send_one(&item, send),
+            };
             said.extend(lines);
             let mut office = self.office();
             office.at(now());
@@ -778,6 +951,51 @@ impl Running {
             self.save(&office);
         }
         said
+    }
+
+    /// A list's copy (RP-6 §2.7), sent as it is from `postmaster@` the list's domain: the
+    /// recipients still to try, and what was said. A recipient refused for good, or not reached
+    /// in three days, is said in the log; failure reports go to `postmaster@`, never the sender.
+    fn send_copy(item: &Outgoing, copy: &[u8], send: &Submit<'_>) -> (Vec<String>, Vec<String>) {
+        let from = item.envelope_from.clone().unwrap_or_default();
+        let mut left = Vec::new();
+        let mut said = Vec::new();
+        let mut tries = vec![item.to.clone()];
+        while let Some(to) = tries.pop() {
+            match send(&from, &to, copy) {
+                Ok(()) => said.push(format!(
+                    "{}: the list's copy sent to {}",
+                    item.id,
+                    to.join(", ")
+                )),
+                Err((true, _)) if to.len() > 1 => {
+                    tries.extend(to.iter().rev().map(|r| vec![r.clone()]));
+                }
+                Err((true, why)) => {
+                    said.push(format!(
+                        "{}: the list's copy refused for {}: {why}",
+                        item.id,
+                        to.join(", ")
+                    ));
+                }
+                Err((false, why)) if now().saturating_sub(item.queued) > GIVE_UP_S => {
+                    said.push(format!(
+                        "{}: the list's copy given up for {}: {why}",
+                        item.id,
+                        to.join(", ")
+                    ));
+                }
+                Err((false, why)) => {
+                    left.extend(to.iter().cloned());
+                    said.push(format!(
+                        "{}: will try the list's copy again for {}: {why}",
+                        item.id,
+                        to.join(", ")
+                    ));
+                }
+            }
+        }
+        (left, said)
     }
 
     /// One message: the recipients still to try, and what was said.
@@ -1103,6 +1321,50 @@ mod tests {
             ),
             "door: took <> to <a@radiopost.org>, <b@radiopost.org> at DATA, 250 2.0.0"
         );
+    }
+
+    /// RP-6 §2.7: the mail server is told to deliver nothing at a list's address, in either
+    /// shape: one recipient of several taken out, or the whole message discarded.
+    #[test]
+    fn a_lists_recipient_is_left_out_of_the_mail_servers_delivery() {
+        use super::hook_taking;
+        let lists = [
+            "ares@radiopost.org".to_owned(),
+            "nets@radiopost.org".to_owned(),
+        ];
+        let mixed = [
+            "ARES@radiopost.org".to_owned(),
+            "facundo@radiopost.org".to_owned(),
+            "nets@radiopost.org".to_owned(),
+        ];
+        let (_, body) = hook_taking(false, &mixed, &lists);
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&body).expect("JSON"),
+            json!({"action": "accept", "modifications": [
+                {"type": "deleteRecipient", "value": "ares@radiopost.org"},
+                {"type": "deleteRecipient", "value": "nets@radiopost.org"}]})
+        );
+        let (_, body) = hook_taking(true, &mixed, &lists);
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&body).expect("JSON"),
+            json!({"delete": [{"path": "/envelope/to/2"}, {"path": "/envelope/to/0"}]}),
+            "the last place first, so the others keep theirs"
+        );
+        let only = ["ares@radiopost.org".to_owned()];
+        assert_eq!(
+            hook_taking(false, &only, &lists).1,
+            r#"{"action":"discard"}"#
+        );
+        assert_eq!(
+            hook_taking(true, &only, &lists).1,
+            r#"{"set":[{"path":"/action","value":"discard"}]}"#
+        );
+        let none = ["facundo@radiopost.org".to_owned()];
+        assert_eq!(
+            hook_taking(false, &none, &lists).1,
+            r#"{"action":"accept"}"#
+        );
+        assert_eq!(hook_taking(true, &none, &lists).0, 204);
     }
 
     #[test]
