@@ -400,7 +400,9 @@ pub fn held_of(message: &Message) -> Vec<Held> {
 ///   the original's content ID (RP-2 §2, key 10), from which the post office restores
 ///   `In-Reply-To` and `References` (RP-6 §3.1). It never quotes the original: every byte goes on
 ///   the air, and the recipient's mail program shows the thread.
-/// * A reply to all adds the original's To and Cc as Cc, less `me` and anything already in To.
+/// * A reply to all adds the original's To and Cc as Cc, less `me`, anything already in To, and
+///   the `lists` this account is on (RP-5 §6.9): only a list's senders may write to it, and a
+///   sender rarely means to answer everyone.
 /// * A forward answers nothing: its subject is `Fwd: ` and the original's, its text
 ///   [`forwarded`], and it carries the original's files; the held ones are listed, not carried.
 ///
@@ -411,6 +413,7 @@ pub fn answer(
     me: &str,
     how: Answer,
     templates: &[radiopost::forms::Template],
+    lists: &[String],
 ) -> Started {
     let map = original.map();
     let list = |k| -> Vec<String> {
@@ -432,6 +435,7 @@ pub fn answer(
             if how == Answer::ReplyAll {
                 for a in list(key::TO).into_iter().chain(list(key::CC)) {
                     let taken = same(&a, me)
+                        || lists.iter().any(|l| same(l, &a))
                         || to.iter().any(|t| same(t, &a))
                         || cc.iter().any(|c| same(c, &a));
                     if !taken {
@@ -1057,6 +1061,37 @@ mod tests {
         assert!(bound.contains("a bound field"), "{bound}");
         // a form this client does not hold (ICS-209 is not published)
         assert!(form_from_args("ics-209", &[], &radiopost::forms::Template::published()).is_err());
+    }
+
+    #[test]
+    fn a_reply_to_all_leaves_out_a_list() {
+        // RP-5 §6.9: Shelter 3's message to the county's list, copied to Facundo by name
+        let path =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vectors/messages.json");
+        let v: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(path).expect("messages.json"))
+                .expect("JSON");
+        let hex = v["messages"]
+            .as_array()
+            .expect("messages")
+            .iter()
+            .find(|m| m["name"] == "shelter3-to-ares-cc")
+            .and_then(|m| m["canonical_hex"].as_str())
+            .expect("the message")
+            .to_owned();
+        let bytes = crate::store::unhex(&hex).expect("hex");
+        let m = radiopost::message::Message::from_canonical(&bytes).expect("a message");
+        let me = "facundo@radiopost.org";
+        let lists = vec!["ares@radiopost.org".to_owned()];
+        let all = super::answer(&m, me, super::Answer::ReplyAll, &[], &lists);
+        assert_eq!(all.to, ["shelter3@radiopost.org"]);
+        assert_eq!(all.cc, Vec::<String>::new(), "not the list, not Facundo");
+        let unknown = super::answer(&m, me, super::Answer::ReplyAll, &[], &[]);
+        assert_eq!(
+            unknown.cc,
+            ["ares@radiopost.org"],
+            "a list not kept is any address"
+        );
     }
 
     #[test]

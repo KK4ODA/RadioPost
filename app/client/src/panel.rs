@@ -97,11 +97,22 @@ const FILES: &[(&str, &str, &str)] = &[
     ),
 ];
 
+/// The lists kept for this home (RP-5 §6.9), for the page: each as the post office gave it, when
+/// they were fetched, and the account they were fetched for.
+fn lists_view(store: &Store) -> Value {
+    let me = store.me().map(|m| m.address).unwrap_or_default();
+    json!({
+        "lists": store.lists(),
+        "fetched": store.lists.as_ref().and_then(|l| l["fetched"].as_u64()),
+        "me": me,
+    })
+}
+
 /// How many gateways, and how many stations, the call box offers under ▾.
 const CALLED_KEPT: usize = 10;
 
 /// The panel's requests that reach the post office over the Internet (RP-5 §6).
-const ONLINE: [&str; 9] = [
+const ONLINE: [&str; 10] = [
     "/api/enroll",
     "/api/settings",
     "/api/post-office",
@@ -111,6 +122,7 @@ const ONLINE: [&str; 9] = [
     "/api/apply",
     "/api/application",
     "/api/application-forget",
+    "/api/lists",
 ];
 
 /// What the station is doing, for the panel.
@@ -1301,6 +1313,7 @@ impl Panel {
             (Method::Post, "/api/held") => self.ask_for_held(body),
             (Method::Post, "/api/save") => self.save_file(body),
             (_, "/api/addresses") => self.addresses(method, body),
+            (Method::Get, "/api/lists") => Ok(lists_view(&Store::open(&self.home())?)),
             (Method::Post, "/api/delete" | "/api/restore" | "/api/purge" | "/api/empty-trash") => {
                 self.trash(path, body)
             }
@@ -1506,6 +1519,24 @@ impl Panel {
         }
     }
 
+    /// RP-5 §6.9: the lists fetched again, an owner's change (`address`, `list`), or who has a
+    /// list's mail (`who`), over the Internet.
+    fn lists_online(&self, body: &Value) -> Result<Value, Error> {
+        if let Some(address) = body["who"].as_str() {
+            let store = Store::open(&self.home())?;
+            let messages = online::list_messages(&store, address)?;
+            return Ok(json!({"address": address, "messages": messages}));
+        }
+        self.busy()?;
+        let mut store = Store::open(&self.home())?;
+        if let Some(address) = body["address"].as_str() {
+            online::change_list(&mut store, address, &body["list"])?;
+        } else {
+            online::lists(&mut store)?;
+        }
+        Ok(lists_view(&store))
+    }
+
     /// The post office over the Internet (RP-5 §6): enrollment, the post office's address,
     /// renewal, reports and the accept list.
     fn online(&self, path: &str, body: &Value) -> Result<Value, Error> {
@@ -1557,6 +1588,7 @@ impl Panel {
                 let mut store = Store::open(&self.home())?;
                 online::check_application(&mut store)
             }
+            "/api/lists" => self.lists_online(body),
             "/api/application-forget" => {
                 self.busy()?;
                 let mut store = Store::open(&self.home())?;
@@ -1880,7 +1912,7 @@ impl Panel {
         }
         let original = store.message(&id)?;
         let held = crate::templates::held(store.home());
-        let started = compose::answer(&original, &me.address, how, &held);
+        let started = compose::answer(&original, &me.address, how, &held, &store.list_addresses());
         let serial = store
             .inbox
             .iter()

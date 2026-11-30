@@ -102,7 +102,8 @@ lists:
 Refusing the whole message is the simplest rule a sender can follow. Taking it for the other
 recipients and dropping the list would deliver it to some and not to others, and say nothing.
 
-The message on the air carries one address, the list's: 25 to 35 bytes instead of 815.
+The message on the air carries one address, the list's: about 20 bytes (21 for
+`dkares@radiopost.org` in CBOR) instead of 815 for 40 members.
 
 ### 3.3 Keeping a list
 
@@ -129,6 +130,10 @@ sent to the list, the same message keeps the members local.
 A gateway's record says how many users it holds copies for (`copies.users`); a list of more
 members than that fills it, and the gateway keeps copies for the first ones only. An operator
 sizes `copies.users` for the county's roster.
+
+Nothing here depends on the modem. A county's list gateways may answer on Aether HF, on 2 m packet
+through RadioPost's AGWPE adapter, on VARA FM, or on Aether FM once it is built (Aether's Phase
+10): the lists ride the post office's API and the copies, never the air.
 
 ---
 
@@ -236,8 +241,9 @@ over the Internet. With no Internet, the EC's client says it cannot ask.
   written out in `make.py` from the specification.
 * The post office replays the story and cases exactly (`postoffice/tests/vectors.rs`); the core
   library replays the gateway's expansion (`radiopost/tests/lists.rs`); the gateway keeps `list`
-  items and expands while cut off (`gateway/tests/lists.rs`); the client's panel reads and changes
-  lists against the real post office (`gateway/tests/online.rs`).
+  items, expands while cut off and refuses a non-sender (`gateway/tests/lists.rs`); the client
+  fetches and changes a list and asks who has its mail against the real post office service
+  (`app/client/tests/lists.rs`), and leaves a kept list out of **Reply all** (`compose.rs`).
 
 ---
 
@@ -260,4 +266,4 @@ own; members elsewhere get it as `sent-on`; **Reply all** leaves a list out; ema
 | Version | Date | Change |
 |---|---|---|
 | 0.1.0 | 2026-11-30 | First draft, from the author's question about DeKalb County ARES's contact plan: what exists, lists at the post office, list gateways, lists at a cut-off gateway, who has it. Accepted the same day (§11). |
-| 0.2.0 | 2026-11-30 | Built: RP-5 1.9.0 and RP-7 0.13.0 with `vectors/lists.json`; the post office, the gateway's expansion, the client's **Lists**, **Who has it** and the desk's **Lists** tab (manual 1.73.0, server guide 0.20.0). |
+| 0.2.0 | 2026-11-30 | Built: RP-5 1.9.0 and RP-7 0.13.0 with `vectors/lists.json`; the post office, the gateway's expansion, the client's **Lists**, **Who has it** and the desk's **Lists** tab (manual 1.75.0, server guide 1.6.0). |

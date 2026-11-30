@@ -383,7 +383,8 @@ const NOTIFY = {
   sounds: {on: true, volume: 60, events: {}},
   quiet: {on: true, from: "22:30", to: "06:30"},
   mail: {default: "normal", levels: {"address:dad@example.com": "time-sensitive",
-                                     "group:Shelter team": "important"}},
+                                     "group:Shelter team": "important",
+                                     "list:ares@radiopost.org": "time-sensitive"}},
   notify: true,
 };
 
@@ -415,7 +416,37 @@ const DEVICE = "8f3c2a1b9d0e4f5a6b7c8d9e0f1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c
 const MY_DEVICE = Buffer.from(DEVICE, "hex").toString("base64url");
 const cred = (operator, serial, days, device, revoked = false) =>
   ({operator, serial, expires: T + days * DAY, device, revoked});
+// the lists that name Ana (/api/lists, RP-5 §6.9): the county's ARES list, which she keeps and
+// writes to as its emergency coordinator, and the net control list she is a member of
+const ARES_MEMBERS = ["ana@radiopost.org", "facundo@radiopost.org", "lee@radiopost.org",
+  "pat@radiopost.org", "sam@radiopost.org", "jim@hampost.org", "n6call@hampost.org",
+  "maria.perez@example.com"];
+const LISTS = [
+  {address: "ares@radiopost.org", name: "County ARES", roles: ["owner", "sender", "member"],
+   owners: ["ana@radiopost.org"], senders: ["ana@radiopost.org", "lee@radiopost.org"],
+   members: ARES_MEMBERS, gateways: ["N2CALL-5", "N3CALL-10"]},
+  {address: "netcontrol@radiopost.org", name: "Net control", roles: ["member"]},
+];
+// who has the instructions Ana sent to the list an hour ago (/api/lists {who})
+const LIST_WHO = {address: "ares@radiopost.org", messages: [
+  {id: "9c1e4a7b2d5f8e0a3b6c", from: "ana@radiopost.org", subject: "Deployment: Condition 3-B",
+   taken: T - 3700, members: [
+     {address: "facundo@radiopost.org", state: "picked", at: T - 2900},
+     {address: "lee@radiopost.org", state: "picked", at: T - 1500},
+     {address: "pat@radiopost.org", state: "waiting"},
+     {address: "sam@radiopost.org", state: "picked", at: T - 3100},
+     {address: "jim@hampost.org", state: "sent-on"},
+     {address: "n6call@hampost.org", state: "sent-on"},
+     {address: "maria.perez@example.com", state: "sent-on"}]}]};
+
 const DESK_GET = {
+  "/office/lists": {lists: [
+    {address: "ares@radiopost.org", name: "County ARES", owners: ["ana@radiopost.org"],
+     senders: ["ana@radiopost.org", "lee@radiopost.org"], members: ARES_MEMBERS,
+     gateways: ["N2CALL-5", "N3CALL-10"]},
+    {address: "netcontrol@radiopost.org", name: "Net control", owners: ["lee@radiopost.org"],
+     senders: ["lee@radiopost.org"], members: ["ana@radiopost.org", "lee@radiopost.org",
+       "facundo@radiopost.org"], gateways: []}]},
   "/office/status": {domains: ["radiopost.org"], accounts: 23, applications: 1, codes: 2,
     sessions: 0, operators: ["KK4ODA"], version: "0.1.0-beta.21", outgoing: 0, seen: 1,
     health: {fails: 0}},
@@ -671,6 +702,8 @@ function clientApi(world) {
       case "settings": return {usual_gateways: ["KK4ODA-1"], radio_skips_read: false};
       case "accept": return {entries: ["maria@example.com", "jim@hampost.org", "@hampost.org"]};
       case "addresses": return {entries: ADDRESSES};
+      case "lists": return body && body.who ? LIST_WHO
+        : {lists: LISTS, fetched: T - 3600, me: ME.address};
       case "forms": return world.formsKept ? [...FORMS, ...FORMS_KEPT] : FORMS;
       case "form-position": return body ? FORM_POSITION_SHOWN : FORM_POSITION;
       case "reports": return REPORTS;
@@ -1554,6 +1587,29 @@ const SHOTS = {
     const page = await openDesk(browser, "accounts");
     await shotMain(page, "desk-accounts");
     await page.context().close();
+  },
+
+  async "desk-lists"(browser) {
+    const page = await openDesk(browser, "lists", 700);
+    await shotMain(page, "desk-lists");
+    await page.context().close();
+  },
+
+  // Addresses' Lists: the county's ARES list, and who has the instructions sent to it
+  async "client-lists"(browser) {
+    const {page, context} = await open(browser, {ui: CLIENT_UI, api: clientApi(clientWorld()),
+                                                 height: 1600});
+    await page.click("button[data-folder=addresses]");
+    await page.waitForTimeout(400);
+    await page.locator("#list-rows tr", {hasText: "County ARES"})
+      .getByRole("button", {name: "Who has it"}).click();
+    await page.waitForTimeout(300);
+    await page.evaluate(() => { document.getElementById("toast").hidden = true; });
+    await page.evaluate(() => document.getElementById("list-rows").scrollIntoView());
+    await page.screenshot({path: join(OUT, "client-lists.png"),
+      clip: await unionClip(page, ["#addresses-view h2:last-of-type", "#list-who"])});
+    console.log("docs/manual/screens/client-lists.png");
+    await context.close();
   },
 
   async "desk-gateways"(browser) {

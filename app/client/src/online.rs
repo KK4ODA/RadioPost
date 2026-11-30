@@ -579,6 +579,55 @@ pub fn accept_list(store: &Store, add: &[String], remove: &[String]) -> Result<V
         .collect())
 }
 
+/// RP-5 §6.9: the lists that name this account, fetched and kept for when there is no Internet.
+///
+/// # Errors
+///
+/// The post office could not be reached or refused: what was kept stays.
+pub fn lists(store: &mut Store) -> Result<Vec<Value>, Error> {
+    let answer = ask(store, "GET", "/lists", None)?;
+    let lists = answer["lists"].as_array().cloned().unwrap_or_default();
+    store.lists = Some(json!({"fetched": now(), "lists": lists}));
+    store.save()?;
+    Ok(lists)
+}
+
+/// RP-5 §6.9: an owner's change to a list, replacing its name and sets whole; the kept lists
+/// fetched again after.
+///
+/// # Errors
+///
+/// The post office could not be reached or refused (not an owner, an address or callsign that is
+/// none, no owner left, too many).
+pub fn change_list(store: &mut Store, address: &str, list: &Value) -> Result<Value, Error> {
+    let address = radiopost::address::lowercase(address.trim());
+    let body = json!({
+        "name": list["name"].as_str().unwrap_or(""),
+        "owners": list["owners"], "senders": list["senders"],
+        "members": list["members"], "gateways": list["gateways"],
+    });
+    let answer = ask(store, "PUT", &format!("/lists/{address}"), Some(&body))?;
+    lists(store)?;
+    Ok(answer)
+}
+
+/// RP-5 §6.9: who has each of a list's messages of the last 30 days, for its senders and owners.
+///
+/// # Errors
+///
+/// The post office could not be reached or refused (not a sender or an owner).
+pub fn list_messages(store: &Store, address: &str) -> Result<Vec<Value>, Error> {
+    let address = radiopost::address::lowercase(address.trim());
+    let answer = ask(store, "GET", &format!("/lists/{address}/messages"), None)?;
+    Ok(answer["messages"].as_array().cloned().unwrap_or_default())
+}
+
+fn now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
 /// RP-5 §6.6: the station-to-station sessions waiting, reported oldest first. Each session the
 /// post office answered leaves the home; the lines say what came of each.
 ///
