@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.77.0 |
+| **Version** | 1.77.1 |
 | **Updated** | 2026-11-30 |
 | **Describes** | RadioPost 0.1.0-beta.44 |
 | **Licence** | CC BY 4.0 |
@@ -3297,3 +3297,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.75.0 | 2026-11-30 | Three names in the client change. The folder **Alerts** is **Alerts and reports**, since it also sends reports to a circle (§6, §10.2, §10.5, Figure 32). **Reports** is the **Reports map** (§6; §9.1, now *Reports map*; §10.5). **Send reports**, under the Station box, is **Send session reports**, since the window now has two kinds of report (§10, Figure 25, the short guide). §6: the left column is never narrower than 220 pixels, so each folder's name and count stay on one line. Figures 5, 6, 7, 9, 10, 11, 12, 13, 14, 21, 22, 23, 24, 32 and 33 retaken with the new names. |
 | 1.76.0 | 2026-11-30 | Section 9.1, *Reports map*: **Fit** shows at least 10 degrees of longitude across (about 925 km at Atlanta's latitude), where coasts and the named Maidenhead squares show. It had zoomed in to about 5 km, where the map was one flat grey with often no grid line. **+** and the mouse wheel still zoom in to about 2 km. A square or subsquare cut by the map's edge is named at the edge, so the one in the middle is always named. Section 10: the map of the stations heard has **Fit**, **+** and **−**; it fits to 10 degrees at the least (it had stopped at 20) and zooms in to about 2 km (it had stopped at about 370 km). A station's details have **Show on the map** when its beacon gave a position: the map opens on that station, 2 degrees across, its dot picked. Figures 24, 30 and 31 retaken. |
 | 1.77.0 | 2026-11-30 | A report to one station is answered (RP-8 0.5.0, the author's decision). Section 10.5, *Send a report*: the station named in **To** says *heard* by itself as soon as the report arrives, as for an alert, unless **Answer by itself** is unticked there; RadioPost then says *N3CALL has heard your report*. A report to everyone in the circle is still not answered. Section 9.1: a report you sent by broadcast reads *To* and the station, and one sent to one station says *heard* and the time, *not heard yet*, *waiting for the modem* or *not sent*, in the list and under the map. Sections 10.2 and 36: **Answer by itself** answers such a report too. Figure 24 retaken. |
+| 1.77.1 | 2026-11-30 | Figure 25, *Station to station*: station B's box says **Listen for P2P** answers every call until switched off. It still said the switch answered one call and then stopped, as it did before 2026-11-18; section 10's steps were already right. |

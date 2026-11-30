@@ -393,7 +393,7 @@ def fig_direct() -> None:
         "client",
         tag="Station B listens",
         title="ana@hampost.org",
-        rows=["Listen for P2P: it answers", "one call, then stops"],
+        rows=["Listen for P2P: it answers", "every call until switched off"],
         icon="person",
         title_size=14.5,
     )
