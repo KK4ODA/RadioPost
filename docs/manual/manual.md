@@ -7,7 +7,7 @@
 | **Status** | Current |
 | **Version** | 1.81.0 |
 | **Updated** | 2026-12-02 |
-| **Describes** | RadioPost 0.1.0-beta.47 |
+| **Describes** | RadioPost 0.1.0-beta.48 |
 | **Licence** | CC BY 4.0 |
 
 This manual shows you how to send and receive email by radio with RadioPost, how to run a
