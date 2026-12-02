@@ -1244,6 +1244,9 @@ impl PostOffice {
                 return Response::ok(200, s.unwrap_or_else(|| json!({})));
             }
             ("POST", "/gateways") => return self.register(&user, body),
+            ("PUT", _) if parts.len() == 2 && parts[0] == "gateways" => {
+                return self.update_own(&user, parts[1], body);
+            }
             ("DELETE", _) if parts.len() == 2 && parts[0] == "gateways" => {
                 return self.withdraw_own(&user, parts[1]);
             }
@@ -2386,6 +2389,41 @@ impl PostOffice {
             .keys()
             .find(|c| c.eq_ignore_ascii_case(callsign))
             .cloned()
+    }
+
+    /// RP-5 §6.4: the user whose callsign is the record's `operator` replaces it, checked in
+    /// §6.4's order. No credential is issued: a gateway whose scan changed had registered again
+    /// with `POST`, and each time added a credential (sixteen for one gateway in two weeks).
+    fn update_own(&mut self, user: &Holder, callsign: &str, body: &Json) -> Response {
+        let Some(found) = self.registered(callsign) else {
+            return problem(ErrorCode::UnknownMessage, Some(404));
+        };
+        let Some(mut record) = body
+            .get("record")
+            .filter(|r| r.is_object())
+            .filter(|r| {
+                r.get("callsign")
+                    .and_then(Json::as_str)
+                    .is_some_and(|c| c.eq_ignore_ascii_case(&found))
+            })
+            .cloned()
+        else {
+            return problem(ErrorCode::Malformed, None);
+        };
+        let held = self.state.gateways[&found]
+            .get("operator")
+            .and_then(Json::as_str);
+        let new = record.get("operator").and_then(Json::as_str);
+        if held != Some(user.operator.as_str()) || new != Some(user.operator.as_str()) {
+            return problem(ErrorCode::NotAuthorized, None);
+        }
+        if let Some(m) = record.as_object_mut() {
+            m.remove("seen"); // the post office's to say (RP-5 §6.4)
+        }
+        record["callsign"] = found.clone().into(); // the spelling first registered
+        record["updated"] = self.now.into();
+        self.state.gateways.insert(found, record);
+        Response::empty()
     }
 
     /// RP-5 §6.4: the user whose callsign is the record's `operator` withdraws it.

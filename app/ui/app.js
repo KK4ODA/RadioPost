@@ -5219,19 +5219,27 @@ function drawAccounts() {
     const name = el("td", {}, el("span", {text: a.name || ""}),
       el("button", {class: "link", type: "button", text: a.name ? "Rename" : "Name it",
         title: "The name on the email this account sends", onclick: () => rename(a, name)}));
-    const devices = el("td", {}, ...a.credentials.map((c) => {
-      const mine = c.device === myDevice;
-      return el("div", {class: `dev${c.revoked ? " revoked" : ""}`},
-        el("span", {class: "mono", text: c.operator}),
-        el("span", {text: `until ${new Date(c.expires * 1000).toLocaleDateString()}`,
-          title: `Credential ${c.serial}, device key ${c.device}`}),
+    const devices = el("td", {}, ...byDevice(a.credentials).map((d) => {
+      const mine = d.device === myDevice;
+      const gateway = d.shown.some((c) => c.flags & GATEWAY_FLAG);
+      const day = (c) => new Date(c.expires * 1000).toLocaleDateString();
+      const each = d.all.map((c) => `${c.serial}: ${c.operator}, until ${day(c)}${c.revoked ? ", revoked" : ""}`);
+      return el("div", {class: `dev${d.live.length ? "" : " revoked"}`},
+        el("span", {class: "mono", text: [...new Set(d.shown.map((c) => c.operator))].join(", ")}),
+        el("span", {text: `until ${day(d.last)}`, title: `Device key ${d.device}\nCredential ${each.join("\nCredential ")}`}),
+        d.live.length > 1 ? el("span", {class: "note", text: `${d.live.length} credentials`,
+          title: gateway
+            ? "The gateway was registered more than once: each registration issued a credential for the same key, and the older ones run until they expire. Revoke takes them all"
+            : "A renewal issues a new credential for the same key, and the old one runs until it expires. Revoke takes them all"}) : null,
         mine ? el("span", {class: "pill", text: "this computer", title: "The device you are using now"}) : null,
-        c.revoked ? el("span", {text: "revoked"}) : el("button", {class: "quiet danger", type: "button", text: "Revoke",
+        !d.live.length ? el("span", {text: "revoked"}) : el("button", {class: "quiet danger", type: "button", text: "Revoke",
           title: mine
             ? "This is the computer you are using: revoked, it can no longer run the post office from here"
-            : "Revoke every credential of this device, as when it is lost: it can no longer log in or call",
+            : gateway
+              ? "Revoke every credential of this gateway's key: it can no longer log in or carry sessions until it is registered again"
+              : "Revoke every credential of this device, as when it is lost: it can no longer log in or call",
           onclick: (e) => armed(e.currentTarget, mine ? "Click again: your own computer" : "Click again to revoke",
-            () => revoke(c))}));
+            () => revoke(d))}));
     }));
     if (!a.credentials.length) devices.append(el("span", {class: "note", text: "No device yet"}));
     const mailbox = el("td", {});
@@ -5255,6 +5263,27 @@ function drawAccounts() {
     return el("tr", {}, address, name, devices,
       el("td", {class: "n", text: String(a.waiting || 0)}), mailbox);
   }));
+}
+
+// RP-1 §4's `gateway` flag: a gateway's credential
+const GATEWAY_FLAG = 8;
+
+// An account's credentials, one entry a device key: a gateway registered again, or a device that
+// renewed, holds several for one key, and the desk had listed each (sixteen lines for KK4ODA-1 at
+// radiopost.org, read as so many accounts). `live` are those not revoked; `shown` the live ones,
+// or all when every one is revoked; `last` the one that runs longest of those shown.
+function byDevice(credentials) {
+  const keys = new Map();
+  for (const c of credentials) {
+    if (!keys.has(c.device)) keys.set(c.device, []);
+    keys.get(c.device).push(c);
+  }
+  return [...keys].map(([device, all]) => {
+    const live = all.filter((c) => !c.revoked);
+    const shown = live.length ? live : all;
+    const last = shown.reduce((a, b) => (b.expires > a.expires ? b : a));
+    return {device, all, live, shown, last};
+  });
 }
 
 // a password for mail programs, shown once (the post office keeps none) and never to go by radio

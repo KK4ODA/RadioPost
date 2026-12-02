@@ -653,6 +653,8 @@ class PostOffice:
             return 200, self.settings.get(user[3], {})
         if (method, route) == ("POST", "/gateways"):
             return self.register(user, body or {})
+        if method == "PUT" and len(parts) == 2 and parts[0] == "gateways":
+            return self._update_own(user, parts[1], body or {})
         if method == "DELETE" and len(parts) == 2 and parts[0] == "gateways":
             return self._withdraw_own(user, parts[1])
         if (method, route) == ("POST", "/credentials"):
@@ -1520,6 +1522,7 @@ class PostOffice:
         signed = record["callsign"].encode("utf-8") + self.base_url.encode("utf-8")
         if not rp.verify(rp.CTX_GATEWAY, signed, signature, device):
             return problem("signature-invalid")
+        record.pop("seen", None)  # the post office's to say (RP-5 §6.4)
         record["updated"] = self.now
         self.gateways[record["callsign"]] = record
         flags = rp.FLAGS["send"] | rp.FLAGS["gateway"]
@@ -1529,6 +1532,27 @@ class PostOffice:
     def _registered(self, callsign: str) -> str | None:
         """The callsign a record is kept under, compared without regard to case (RP-0 §6.1)."""
         return next((c for c in self.gateways if c.upper() == callsign.upper()), None)
+
+    def _update_own(self, user: dict[int, Any], callsign: str, body: dict[str, Any]) -> Response:
+        """RP-5 §6.4: the record's operator replaces it, in §6.4's order of checks; no credential
+        is issued, and the gateway's stay as they are."""
+        found = self._registered(callsign)
+        if found is None:
+            return problem("unknown-message", 404)
+        record = body.get("record")
+        if not (
+            isinstance(record, dict)
+            and isinstance(record.get("callsign"), str)
+            and record["callsign"].upper() == found.upper()
+        ):
+            return problem("malformed")
+        if self.gateways[found].get("operator") != user[4] or record.get("operator") != user[4]:
+            return problem("not-authorized")
+        kept = {k: v for k, v in record.items() if k != "seen"}
+        kept["callsign"] = found  # the spelling first registered
+        kept["updated"] = self.now
+        self.gateways[found] = kept
+        return 204, None
 
     def _withdraw_own(self, user: dict[int, Any], callsign: str) -> Response:
         """RP-5 §6.4: the user whose callsign is the record's `operator` withdraws it."""
@@ -1809,6 +1833,19 @@ class PostOffice:
         listed["serials"].extend(s for s in serials if s not in listed["serials"])
         self.tokens = {k: v for k, v in self.tokens.items() if v["body"][2] not in serials}
         return list(serials)
+
+
+def gateways_list(office: PostOffice) -> dict[str, Any]:
+    """RP-5 §4.4: the payload of `GET /gateways` at the post office's clock: each record as
+    registered, by callsign, with `seen` to the minute once the gateway has reached the post
+    office with its own credential."""
+    out = []
+    for callsign, record in sorted(office.gateways.items()):
+        entry = dict(record)
+        if callsign in office.seen:
+            entry["seen"] = office.seen[callsign] // 60 * 60
+        out.append(entry)
+    return {"issued": office.now, "gateways": out}
 
 
 def status_list(office: PostOffice) -> dict[str, Any]:

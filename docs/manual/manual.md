@@ -5,8 +5,8 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.80.0 |
-| **Updated** | 2026-11-30 |
+| **Version** | 1.81.0 |
+| **Updated** | 2026-12-02 |
 | **Describes** | RadioPost 0.1.0-beta.47 |
 | **Licence** | CC BY 4.0 |
 
@@ -2245,7 +2245,7 @@ port and rate. The commands go in PowerShell. The gateway is off the air from st
 10. **Start.** Click **Start**. The log says:
 
     - *listening as KK4ODA-1 on ws://127.0.0.1:8515/v1 and 127.0.0.1:8601*;
-    - *registered again, since what it listens on changed: …*, when the gateway scanned before;
+    - *registration updated, since what it listens on changed: …*, when the gateway scanned before;
     - *also listening on 127.0.0.1:8601*: Mercury answers.
 
     The last line is the check. The **Modem** box names both modems as Setup has them, whether or
@@ -2451,11 +2451,15 @@ does not start the scan again by itself: you moved the radio for a reason. Click
 **Start** to scan again. A call to a partner ([section 22](#22-partners-forwarding-by-radio))
 stops the scan for the call and starts it again after.
 
-When a scan ends, the gateway registers again with the one channel the radio stays on, so your
-post office stops offering callers the others and a call that waits for a scan. Its log says
-*listening on 7.101 MHz only, until the scan runs again*, then *registered again*. When the scan
-runs again, it registers all its channels again. If the radio is on none of them, the log asks
-you to register the gateway with the channel it listens on.
+When a scan ends, the gateway updates its registration to the one channel the radio stays on, so
+your post office stops offering callers the others and a call that waits for a scan. Its log says
+*listening on 7.101 MHz only, until the scan runs again*, then *registration updated*. When the
+scan runs again, it lists all its channels again. If the radio is on none of them, the log asks
+you to register the gateway with the channel it listens on. An update keeps the gateway's
+credential. A post office older than RadioPost 0.1.0-beta.48 takes no updates, so the gateway
+registers again there, and each time the post office issues one more credential. If the post
+office no longer lists the gateway (its operators removed it), the log says so, and the gateway
+does not register again by itself.
 
 ## 20. Refusing a caller
 
@@ -2688,8 +2692,12 @@ Every account, one a row:
 - **Address**, the account.
 - **Name**, the name on the email the account sends. **Rename** (or **Name it**) changes it:
   type the name and click **Save**.
-- **Devices**: each computer enrolled for the account, with its callsign and until when its
-  credential runs. *this computer* marks the one you are using. A revoked one is crossed out.
+- **Devices**: each computer enrolled for the account, and each gateway registered from it, one
+  line a device key, with its callsign and until when its newest credential runs. *this computer*
+  marks the one you are using. A revoked one is crossed out. A key that holds more than one
+  credential says how many, such as *3 credentials*: a gateway registered more than once, or a
+  computer that renewed its credential. The older ones run until they expire. Point at the date
+  to see each credential's serial and end.
 - **Waiting**: messages waiting for the account's next call to a gateway.
 - **Mailbox**: *Yes* when the mail server has the account's mailbox, with **New password**, and
   *none* in red when it does not. Without one, email from outside is refused for the account.
@@ -2709,11 +2717,14 @@ password changes; the person's app passwords and passkeys stay. Give it to them 
 above. Their RadioPost devices are not affected: they do not use this password.
 
 **A lost or stolen computer.** Click **Revoke** beside its device, then again to confirm. Every
-credential of that device stops working: it can no longer log in or call a gateway. Gateways
+credential of that device key stops working, however many the line counts: it can no longer log
+in or call a gateway. Gateways
 learn of it from the post office's list of revoked credentials. The account itself stays; give
 its owner a code for their new computer ([section 28](#28-codes)).
 
 Revoking the computer you are using takes the desk away from it: the button says so first.
+Revoking a gateway's line stops the gateway until its operator registers it again. To take a
+gateway off the air for good, use **Unregister** on the **Gateways** tab instead.
 
 ### Gateways registered here
 
@@ -3128,7 +3139,7 @@ These notes follow the US rules (Part 97). Check your own country's.
 | *The radio is at … MHz, outside the segments …*, badge **Not answering here** | Aether's rules are off, so the gateway judges the dial itself. Turn the radio to the gateway's channel. |
 | *could not tune the radio back* | The radio stayed on the partner's or gateway's channel after a call. Tune it back in Aether. |
 | The radio stays in transmit after a session | RF in the CAT cable can garble the release. Aether 0.2.0-beta.185 and later send it again until the radio receives, and say so in Aether's Fault banner ([Aether's manual, step 2](https://github.com/KK4ODA/aether-hf/blob/master/docs/manual/manual.md#step-2-radio-interface)). Turn the power down and put ferrites on the cables. |
-| *listening on … MHz only, until the scan runs again* | The scan ended ([When a scan stops](#when-a-scan-stops)); the gateway registered again with that channel alone. Click **Stop** and **Start** to scan again. |
+| *listening on … MHz only, until the scan runs again* | The scan ended ([When a scan stops](#when-a-scan-stops)); the gateway's registration now lists that channel alone. Click **Stop** and **Start** to scan again. |
 | *… sent ERROR not-authorized: called for station-to-station mail, and a gateway answered* | A RadioPost client called the gateway's callsign for station-to-station mail. Nothing to do. To work you station to station, it calls your own callsign while your client listens. |
 | A post office *not found* | Its records are not published: name it in Setup, step 3. |
 | A post office *refused the gateway* | The credential ran out or was revoked: register again (Setup, step 2). |
@@ -3402,3 +3413,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.78.0 | 2026-11-30 | Lists (RP-5 1.9.0 §6.9; wishlist W60): §13 *Lists*, an address at the post office whose mail goes to its members, written to by its senders and kept by its owners; **Refresh**, writing to one from **To**, an owner's changes, its gateways, **Who has it** under Addresses and above a message sent to it, **Reply all** leaving a list out, and **Notify** for mail to a list (new Figure 42). §25, §27 *The post office's lists*: the desk's **Lists** tab, **Make list** and **Remove** (new Figure 54; later figures renumbered). §39: *List*. |
 | 1.79.0 | 2026-11-30 | Email to a list (RP-6 1.5.0 §2.7): §13 *Lists*, a sender writing from an ordinary mail program, what the post office asks of the email, the refusal's words, and the list's copy a member reads by email. §25, §27 *The post office's lists*: a list's mailbox at the mail server, the **Mailbox** column and **Make mailbox** (Figure 54 retaken). |
 | 1.80.0 | 2026-11-30 | From the on-air sessions of 2026-11-30. Section 8.2: when RadioPost starts, it tunes the radio to the channel in **Call**, as if you had picked it, once Aether answers, trying again every 5 seconds while Aether is not running; a station whose gateway scans keeps its scan. The client had opened with KK4ODA-1 on 7.101 MHz in **Call** and the radio on 7.268 MHz, and **Tuner tone** went out on 7.268 MHz. Section 10: the same for P2P's **Dial, MHz**. **Beacon**: a click shows at once, and the log says *beacon: repeating …* and *beacon: repeating stopped*; the switch had seemed stuck in. A tune or a tuner tone gives up after 20 seconds of silence from the modem. |
+| 1.81.0 | 2026-12-02 | Section 27: **Devices** shows one line a device key, with how many credentials it holds, and **Revoke** takes them all; a gateway's line, and what revoking it does. Sections 18, 19 and 37: when a scan changes, the gateway updates its registration and keeps its credential (RP-5 1.10.0), and registers again only at a post office that takes no updates; its log says *registration updated*. The desk had listed KK4ODA-1's sixteen credentials at radiopost.org as sixteen lines, read as so many accounts. |

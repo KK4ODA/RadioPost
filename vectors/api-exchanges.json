@@ -2706,6 +2706,528 @@
       ]
     },
     {
+      "what": "a gateway's record updated: refused to a gateway's token, to another callsign, for a callsign not registered, for a body with no record, a record naming another callsign and one naming another operator; replaced whole by its operator, `seen` its own, no credential issued; withdrawn, its one credential revoked",
+      "exchanges": [
+        {
+          "note": "Facundo registers KK4ODA-1, scanning two channels (RP-5 §6.4): a credential."
+        },
+        {
+          "at": 1794235220,
+          "who": "Facundo's laptop",
+          "request": {
+            "method": "POST",
+            "path": "/gateways",
+            "authorization": "Bearer tok__S0rLgmgVaVn3GOvq653Nwyi",
+            "body": {
+              "record": {
+                "callsign": "KK4ODA-1",
+                "operator": "KK4ODA",
+                "grid": "EM73",
+                "place": "Atlanta, GA",
+                "channels": [
+                  {
+                    "dial_hz": 3590000,
+                    "mode": "USB",
+                    "modem": "aether",
+                    "bandwidth_hz": 2300,
+                    "scan_s": 14
+                  },
+                  {
+                    "dial_hz": 7101000,
+                    "mode": "USB",
+                    "modem": "aether",
+                    "bandwidth_hz": 2300,
+                    "scan_s": 14
+                  }
+                ],
+                "hours": "always",
+                "internet": true,
+                "copies": {
+                  "users": 50,
+                  "days": 7,
+                  "max_air_bytes": 16384
+                }
+              },
+              "device": "L2s9kPkHedoS8O1-BJo5ldNc8ngoQyraV2NU22EELJs",
+              "signature": "ioPARb1BRU0yoTdDRYI7-mxDjO2WgPAUyN21-JAhQu1HBI2zPilmFCEw0G3Tc3eFu2tvHIs93oJzmhFay2d6DA"
+            }
+          },
+          "response": {
+            "status": 201,
+            "body": {
+              "credential": "hEmiATIERPu9X1ygWFmoAQECGQQaA3VmYWN1bmRvQHJhZGlvcG9zdC5vcmcEaEtLNE9EQS0xBVggL2s9kPkHedoS8O1-BJo5ldNc8ngoQyraV2NU22EELJsGGmrx21QHGmtoglQJCVhA4wVDl4PiEKzbV_H8xGrIGe07vvBlgPziScM_wJYQo2jf8dVnter519YBRQJDV7HXSN7NlONqNYFbDRpln8zkDA"
+            }
+          }
+        },
+        {
+          "at": 1794235230,
+          "who": "KK4ODA-1",
+          "request": {
+            "method": "POST",
+            "path": "/auth/challenge"
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "nonce": "YnIMfdL74LxF8F0CuKW2UTsDNl77F_AW6aiohypUgGs",
+              "expires": 1794235530
+            }
+          }
+        },
+        {
+          "at": 1794235230,
+          "who": "KK4ODA-1",
+          "request": {
+            "method": "POST",
+            "path": "/auth/token",
+            "body": {
+              "credential": "hEmiATIERPu9X1ygWFmoAQECGQQaA3VmYWN1bmRvQHJhZGlvcG9zdC5vcmcEaEtLNE9EQS0xBVggL2s9kPkHedoS8O1-BJo5ldNc8ngoQyraV2NU22EELJsGGmrx21QHGmtoglQJCVhA4wVDl4PiEKzbV_H8xGrIGe07vvBlgPziScM_wJYQo2jf8dVnter519YBRQJDV7HXSN7NlONqNYFbDRpln8zkDA",
+              "nonce": "YnIMfdL74LxF8F0CuKW2UTsDNl77F_AW6aiohypUgGs",
+              "signature": "fI8i2ala9dNOb5FatzxWe5xR9ChsmwRv_4GAHjZImcKcDttJ50dAJW1cvJauMW9PuUoVBix4QTWUD5SQgqh-BQ"
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "token": "tok_7FDsReE3n0Nfd47g83S1DcTo",
+              "expires": 1794238830,
+              "address": "facundo@radiopost.org",
+              "operator": "KK4ODA-1",
+              "flags": 9
+            }
+          }
+        },
+        {
+          "at": 1794235240,
+          "document": "/gateways",
+          "payload": {
+            "issued": 1794235240,
+            "gateways": [
+              {
+                "callsign": "KK4ODA-1",
+                "operator": "KK4ODA",
+                "grid": "EM73",
+                "place": "Atlanta, GA",
+                "channels": [
+                  {
+                    "dial_hz": 3590000,
+                    "mode": "USB",
+                    "modem": "aether",
+                    "bandwidth_hz": 2300,
+                    "scan_s": 14
+                  },
+                  {
+                    "dial_hz": 7101000,
+                    "mode": "USB",
+                    "modem": "aether",
+                    "bandwidth_hz": 2300,
+                    "scan_s": 14
+                  }
+                ],
+                "hours": "always",
+                "internet": true,
+                "copies": {
+                  "users": 50,
+                  "days": 7,
+                  "max_air_bytes": 16384
+                },
+                "updated": 1794235220,
+                "seen": 1794235200
+              }
+            ]
+          }
+        },
+        {
+          "note": "Another program tunes KK4ODA-1's radio: its scan ends, and it listens on 7.101 MHz only. Its record must say so, in the callsign's lowercase, with a `seen` of its own."
+        },
+        {
+          "note": "KK4ODA-1's own token may not change its record, nor Shelter 3, whose callsign N3CALL is not the record's operator. N2CALL-5 is not registered here. A body with no record, a record for another callsign and one naming another operator are refused."
+        },
+        {
+          "at": 1794235250,
+          "who": "KK4ODA-1",
+          "request": {
+            "method": "PUT",
+            "path": "/gateways/KK4ODA-1",
+            "authorization": "Bearer tok_7FDsReE3n0Nfd47g83S1DcTo",
+            "body": {
+              "record": {
+                "callsign": "kk4oda-1",
+                "operator": "KK4ODA",
+                "grid": "EM73",
+                "place": "Atlanta, GA",
+                "channels": [
+                  {
+                    "dial_hz": 7101000,
+                    "mode": "USB",
+                    "modem": "aether",
+                    "bandwidth_hz": 2300
+                  }
+                ],
+                "hours": "always",
+                "internet": true,
+                "copies": {
+                  "users": 50,
+                  "days": 7,
+                  "max_air_bytes": 16384
+                },
+                "seen": 1794148800
+              }
+            }
+          },
+          "response": {
+            "status": 403,
+            "body": {
+              "type": "about:blank",
+              "title": "Not authorized",
+              "status": 403,
+              "code": 10,
+              "name": "not-authorized"
+            }
+          }
+        },
+        {
+          "at": 1794235251,
+          "who": "Shelter 3 (N3CALL)",
+          "request": {
+            "method": "POST",
+            "path": "/auth/challenge"
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "nonce": "TfBr6ZDPHEjEd_4ejFm07gnHXoq-1VMN1Vj--BI9PZA",
+              "expires": 1794235551
+            }
+          }
+        },
+        {
+          "at": 1794235251,
+          "who": "Shelter 3 (N3CALL)",
+          "request": {
+            "method": "POST",
+            "path": "/auth/token",
+            "body": {
+              "credential": "hEmiATIERPu9X1ygWFioAQECGQQ1A3ZzaGVsdGVyM0ByYWRpb3Bvc3Qub3JnBGZOM0NBTEwFWCBfHY7YHDVavR3J7ZgAglth-pNqZhVWVI-pJHZuGC57GAYaauaBAAcaa10oAAkHWEDkx2PRUBVIe2zQJE3FYsu6ORyy11DFgeuM1KJS-T2Tt6P0F67Mb2GBMZGc97cCkyx3fQJoYSp403c492kgR5MG",
+              "nonce": "TfBr6ZDPHEjEd_4ejFm07gnHXoq-1VMN1Vj--BI9PZA",
+              "signature": "0ZtOf9C0UtySoRVyFu91hAzkbRJovPQuEJ7-t9zeNnq2czbDdMBPqHfpNYzgy_U2mJxuwvcVrO_p9RuCkmrtBg"
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "token": "tok_4ZCaC2EKWUg9gz5cxdvp2E4a",
+              "expires": 1794238851,
+              "address": "shelter3@radiopost.org",
+              "operator": "N3CALL",
+              "flags": 7
+            }
+          }
+        },
+        {
+          "at": 1794235252,
+          "who": "Shelter 3 (N3CALL)",
+          "request": {
+            "method": "PUT",
+            "path": "/gateways/KK4ODA-1",
+            "authorization": "Bearer tok_4ZCaC2EKWUg9gz5cxdvp2E4a",
+            "body": {
+              "record": {
+                "callsign": "kk4oda-1",
+                "operator": "N3CALL",
+                "grid": "EM73",
+                "place": "Atlanta, GA",
+                "channels": [
+                  {
+                    "dial_hz": 7101000,
+                    "mode": "USB",
+                    "modem": "aether",
+                    "bandwidth_hz": 2300
+                  }
+                ],
+                "hours": "always",
+                "internet": true,
+                "copies": {
+                  "users": 50,
+                  "days": 7,
+                  "max_air_bytes": 16384
+                },
+                "seen": 1794148800
+              }
+            }
+          },
+          "response": {
+            "status": 403,
+            "body": {
+              "type": "about:blank",
+              "title": "Not authorized",
+              "status": 403,
+              "code": 10,
+              "name": "not-authorized"
+            }
+          }
+        },
+        {
+          "at": 1794235260,
+          "who": "Facundo's laptop",
+          "request": {
+            "method": "PUT",
+            "path": "/gateways/N2CALL-5",
+            "authorization": "Bearer tok__S0rLgmgVaVn3GOvq653Nwyi",
+            "body": {
+              "record": {
+                "callsign": "N2CALL-5",
+                "operator": "KK4ODA",
+                "grid": "EM73",
+                "place": "Atlanta, GA",
+                "channels": [
+                  {
+                    "dial_hz": 7101000,
+                    "mode": "USB",
+                    "modem": "aether",
+                    "bandwidth_hz": 2300
+                  }
+                ],
+                "hours": "always",
+                "internet": true,
+                "copies": {
+                  "users": 50,
+                  "days": 7,
+                  "max_air_bytes": 16384
+                },
+                "seen": 1794148800
+              }
+            }
+          },
+          "response": {
+            "status": 404,
+            "body": {
+              "type": "about:blank",
+              "title": "Unknown message",
+              "status": 404,
+              "code": 15,
+              "name": "unknown-message"
+            }
+          }
+        },
+        {
+          "at": 1794235261,
+          "who": "Facundo's laptop",
+          "request": {
+            "method": "PUT",
+            "path": "/gateways/KK4ODA-1",
+            "authorization": "Bearer tok__S0rLgmgVaVn3GOvq653Nwyi",
+            "body": {}
+          },
+          "response": {
+            "status": 400,
+            "body": {
+              "type": "about:blank",
+              "title": "Malformed",
+              "status": 400,
+              "code": 2,
+              "name": "malformed"
+            }
+          }
+        },
+        {
+          "at": 1794235262,
+          "who": "Facundo's laptop",
+          "request": {
+            "method": "PUT",
+            "path": "/gateways/KK4ODA-1",
+            "authorization": "Bearer tok__S0rLgmgVaVn3GOvq653Nwyi",
+            "body": {
+              "record": {
+                "callsign": "N2CALL-5",
+                "operator": "KK4ODA",
+                "grid": "EM73",
+                "place": "Atlanta, GA",
+                "channels": [
+                  {
+                    "dial_hz": 7101000,
+                    "mode": "USB",
+                    "modem": "aether",
+                    "bandwidth_hz": 2300
+                  }
+                ],
+                "hours": "always",
+                "internet": true,
+                "copies": {
+                  "users": 50,
+                  "days": 7,
+                  "max_air_bytes": 16384
+                },
+                "seen": 1794148800
+              }
+            }
+          },
+          "response": {
+            "status": 400,
+            "body": {
+              "type": "about:blank",
+              "title": "Malformed",
+              "status": 400,
+              "code": 2,
+              "name": "malformed"
+            }
+          }
+        },
+        {
+          "at": 1794235263,
+          "who": "Facundo's laptop",
+          "request": {
+            "method": "PUT",
+            "path": "/gateways/KK4ODA-1",
+            "authorization": "Bearer tok__S0rLgmgVaVn3GOvq653Nwyi",
+            "body": {
+              "record": {
+                "callsign": "kk4oda-1",
+                "operator": "N3CALL",
+                "grid": "EM73",
+                "place": "Atlanta, GA",
+                "channels": [
+                  {
+                    "dial_hz": 7101000,
+                    "mode": "USB",
+                    "modem": "aether",
+                    "bandwidth_hz": 2300
+                  }
+                ],
+                "hours": "always",
+                "internet": true,
+                "copies": {
+                  "users": 50,
+                  "days": 7,
+                  "max_air_bytes": 16384
+                },
+                "seen": 1794148800
+              }
+            }
+          },
+          "response": {
+            "status": 403,
+            "body": {
+              "type": "about:blank",
+              "title": "Not authorized",
+              "status": 403,
+              "code": 10,
+              "name": "not-authorized"
+            }
+          }
+        },
+        {
+          "note": "Facundo's client updates the record. It is replaced whole, the callsign keeps its first spelling, and no credential is issued: KK4ODA-1's token still serves it."
+        },
+        {
+          "at": 1794235290,
+          "who": "Facundo's laptop",
+          "request": {
+            "method": "PUT",
+            "path": "/gateways/kk4oda-1",
+            "authorization": "Bearer tok__S0rLgmgVaVn3GOvq653Nwyi",
+            "body": {
+              "record": {
+                "callsign": "kk4oda-1",
+                "operator": "KK4ODA",
+                "grid": "EM73",
+                "place": "Atlanta, GA",
+                "channels": [
+                  {
+                    "dial_hz": 7101000,
+                    "mode": "USB",
+                    "modem": "aether",
+                    "bandwidth_hz": 2300
+                  }
+                ],
+                "hours": "always",
+                "internet": true,
+                "copies": {
+                  "users": 50,
+                  "days": 7,
+                  "max_air_bytes": 16384
+                },
+                "seen": 1794148800
+              }
+            }
+          },
+          "response": {
+            "status": 204
+          }
+        },
+        {
+          "at": 1794235300,
+          "document": "/gateways",
+          "payload": {
+            "issued": 1794235300,
+            "gateways": [
+              {
+                "callsign": "KK4ODA-1",
+                "operator": "KK4ODA",
+                "grid": "EM73",
+                "place": "Atlanta, GA",
+                "channels": [
+                  {
+                    "dial_hz": 7101000,
+                    "mode": "USB",
+                    "modem": "aether",
+                    "bandwidth_hz": 2300
+                  }
+                ],
+                "hours": "always",
+                "internet": true,
+                "copies": {
+                  "users": 50,
+                  "days": 7,
+                  "max_air_bytes": 16384
+                },
+                "updated": 1794235290,
+                "seen": 1794235200
+              }
+            ]
+          }
+        },
+        {
+          "at": 1794235310,
+          "who": "KK4ODA-1",
+          "request": {
+            "method": "GET",
+            "path": "/copies?after=&wait=0",
+            "authorization": "Bearer tok_7FDsReE3n0Nfd47g83S1DcTo"
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "cursor": "c_0",
+              "placing": false,
+              "items": []
+            }
+          }
+        },
+        {
+          "note": "Facundo withdraws KK4ODA-1: the one credential issued for it is revoked."
+        },
+        {
+          "at": 1794235320,
+          "who": "Facundo's laptop",
+          "request": {
+            "method": "DELETE",
+            "path": "/gateways/KK4ODA-1",
+            "authorization": "Bearer tok__S0rLgmgVaVn3GOvq653Nwyi"
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "callsign": "KK4ODA-1",
+              "revoked": [
+                1050
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
       "what": "a gateway's status: KK4ODA-1 reports, and the status list names it; reports refused to a user's token, for a callsign not registered here, to another post office's credential for KK4ODA-1, and malformed five ways; withdrawn twice, reported again, and dropped with the registration",
       "exchanges": [
         {

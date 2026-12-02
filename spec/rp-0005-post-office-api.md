@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | **Status** | Stable |
-| **Version** | 1.9.1 |
-| **Updated** | 2026-11-30 |
+| **Version** | 1.10.0 |
+| **Updated** | 2026-12-02 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | **Depends on** | RP-0, RP-1, RP-2, RP-3 |
@@ -759,8 +759,22 @@ A licensed user registers a gateway they operate:
   token's operator (otherwise `403` `not-authorized`) and the signature, and answers `201`
   `{"credential": "…"}` with the `send` and `gateway` flags, the gateway's callsign as
   `operator` and the user's address as `address`.
-  Registering a callsign again replaces its record, and issues a new credential.
-* **`PUT /gateways/{callsign}`** updates the record.
+  Registering a callsign again replaces its record, and issues a new credential. The earlier
+  credentials stay valid until they expire.
+* **`PUT /gateways/{callsign}`** with a user token: `{"record": {…}}`. It replaces the record of a
+  gateway already registered and issues no credential. A gateway's operator uses it when the
+  record changes and the gateway's credential need not, as when a scan changes the channels the
+  gateway listens on or their `scan_s` (§4.4). The callsign is compared without regard to case
+  (RP-0 §6.1), and the post office checks, in this order:
+
+  1. It holds a record for the callsign. Otherwise `404` `unknown-message`.
+  2. The body has a `record` whose `callsign` is the path's, compared the same way. Otherwise
+     `400` `malformed`.
+  3. The token's credential has the held record's `operator` as its `operator`, and so has the
+     new record. Otherwise `403` `not-authorized`.
+
+  The post office replaces the record whole, keeps the callsign's spelling as first registered,
+  sets `updated`, and answers `204`. The gateway's credentials stay as they are.
 * A record registered or updated with `seen` has it ignored: the post office sets `seen` (§4.4).
 * **`DELETE /gateways/{callsign}`** with a user token withdraws the registration: the gateway's
   operator takes it off the air, or moves it to another post office. The token's credential has
@@ -794,6 +808,12 @@ A post office that implements an earlier version of this document may answer a w
 `unknown-message` and keep the record. A gateway that meets a `404` looks for its callsign in the
 post office's gateway list (§4.4) before it forgets the registration, and asks the post office's
 operators (§7.7) when the list still names it.
+
+A post office of a version before 1.10.0 answers an update `404` `unknown-message` too. A gateway
+that meets a `404` for an update looks for its callsign in the gateway list: a list that names it
+says the post office takes no updates, and the gateway registers again with `POST /gateways`; a
+list that does not says the registration was withdrawn, and the gateway does not register again
+by itself.
 
 ### 6.5 The accept list
 
@@ -1205,9 +1225,10 @@ approval or postcard (§7.3) and a code for it (§7.5) are `409` `already-have`,
   operator's callsign as real, so an application naming one is refused rather than left to an
   operator's attention, and a code naming one for someone else's address is made only when asked
   for in so many words (§7.1).
-* A gateway's registration is withdrawn by its operator or by the post office's operators, and
-  never by the gateway's own credential (§6.4, §7.7): a stolen gateway key cannot take a gateway
-  off its users' lists. Withdrawing it revokes its credentials, so a gateway its post office no
+* A gateway's registration is updated or withdrawn by its operator, withdrawn by the post
+  office's operators too, and never by the gateway's own credential (§6.4, §7.7): a stolen gateway
+  key can neither change the channels its users are told to call nor take a gateway off their
+  lists. Withdrawing it revokes its credentials, so a gateway its post office no
   longer lists cannot go on logging in and carrying sessions as that post office's gateway.
 * A gateway's status (§4.6) is what the gateway said, signed by its post office as said, not
   checked on the air. Only a credential its own post office issued can report it (§5.9), so
@@ -1286,3 +1307,4 @@ read from the home's and every post office it knows) and `vectors/api.json` (the
 | 1.8.0 | 2026-11-24 | Templates by fingerprint ([the forms design](../docs/design/06-forms.md), step 4): §4.7 `GET /forms/{fingerprint}`, public and unsigned, the fingerprint being the proof; §6.8 `PUT /forms/{fingerprint}`, a client handing in a template its forms use; §1's `404` covers a template not held. Test vectors: `api-account.json`'s `forms` and `forms_cases`. MINOR, announced (RP-0 §8.4): new endpoints; a post office that offers neither answers `404`, and its email shows a form it lacks by number as before. Post offices should serve and take templates, clients should hand theirs in. |
 | 1.9.0 | 2026-11-30 | Lists ([lists, for instructions to a group](../docs/design/08-lists.md), D54; wishlist W60): §6.9, addresses whose mail goes to their members, written to by their senders, kept by their owners (`GET /lists`, `PUT /lists/{address}`, `GET /lists/{address}/messages`, who has each message); §7.8, the operators' `/office/lists`; §5.4, a message naming a list its sender may not write to is refused whole, `not-authorized`; §5.8, list mail is placed at the list's gateways too, `list` items tell the gateways in a list's reach who is on it, `placing` counts a list's gateways, and a gateway ignores an item of a kind it does not know; §6.6, the same refusal for station-to-station mail; §6.7, §7.3 and §7.5, a list's address is taken, `already-have`. From DeKalb County ARES's contact plan, which has the emergency coordinator send instructions to every member. Test vectors: `lists.json`. MINOR, announced (RP-0 §8.4): a post office that holds no lists, a gateway that ignores `list` items and a client that knows nothing of them work as before. |
 | 1.9.1 | 2026-11-30 | §6.9: a list's email is RP-6 1.5.0 §2.7's, and its address at the mail server keeps nothing; §6.9 had said a list holds no mailbox, which still holds for this post office's mailboxes. |
+| 1.10.0 | 2026-12-02 | §6.4: `PUT /gateways/{callsign}`, which 1.0.0 named and said no more of: for the record's operator, the checks in their order, the record replaced whole, `204`, and no credential issued; registering again leaves the earlier credentials valid until they expire; a gateway that meets a `404` for an update reads the gateway list before it registers again. §8: who may update a registration. A gateway registered itself again with `POST` whenever its scan changed, and each registration added a credential: sixteen for KK4ODA-1 at radiopost.org in two weeks (2026-12-02). Test vectors (`api-exchanges.json`). MINOR, announced (RP-0 §8.4): a post office of 1.9.1 answers an update `404`, and its gateways register again as before. Post offices SHOULD offer it, and gateways update with it. |

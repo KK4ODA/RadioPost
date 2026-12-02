@@ -414,8 +414,11 @@ function clientState(over = {}) {
 // The post office desk, for the screenshots of its tabs: an operator's view of radiopost.org.
 const DEVICE = "8f3c2a1b9d0e4f5a6b7c8d9e0f1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c";
 const MY_DEVICE = Buffer.from(DEVICE, "hex").toString("base64url");
-const cred = (operator, serial, days, device, revoked = false) =>
-  ({operator, serial, expires: T + days * DAY, device, revoked});
+const cred = (operator, serial, days, device, revoked = false, flags = 3) =>
+  ({operator, serial, expires: T + days * DAY, device, revoked, flags});
+// KK4ODA-1's key: registered three times from Facundo's account, so three credentials for it,
+// which the desk shows as one line
+const GATEWAY_KEY = "S0s0T0RBLTEtZ2F0ZXdheS1rZXktZXhhbXBsZQ";
 // the lists that name Ana (/api/lists, RP-5 §6.9): the county's ARES list, which she keeps and
 // writes to as its emergency coordinator, and the net control list she is a member of
 const ARES_MEMBERS = ["ana@radiopost.org", "facundo@radiopost.org", "lee@radiopost.org",
@@ -468,7 +471,10 @@ const DESK_GET = {
      credentials: [cred("N1CALL", 1220, 88, "Q2x1Yi1zdGF0aW9uLWtleS1leGFtcGxlLTEy")]},
     {address: "facundo@radiopost.org", name: "Facundo", waiting: 0, mailbox: true,
      credentials: [cred("KK4ODA", 1187, 63, MY_DEVICE),
-                   cred("KK4ODA", 1011, 12, "TW9iaWxlLWxhcHRvcC1rZXktZXhhbXBsZS0w", true)]},
+                   cred("KK4ODA", 1011, 12, "TW9iaWxlLWxhcHRvcC1rZXktZXhhbXBsZS0w", true),
+                   cred("KK4ODA-1", 1188, 63, GATEWAY_KEY, false, 9),
+                   cred("KK4ODA-1", 1194, 70, GATEWAY_KEY, false, 9),
+                   cred("KK4ODA-1", 1201, 79, GATEWAY_KEY, false, 9)]},
     {address: "lee@radiopost.org", name: "Lee Chen", waiting: 1, mailbox: true,
      credentials: [cred("N3CALL", 1215, 86, "TGVlLWNoZW4tZGV2aWNlLWtleS1leGFtcGxl")]},
     {address: "shelter3@radiopost.org", name: "Shelter 3", waiting: 0, mailbox: false,
@@ -479,7 +485,9 @@ const DESK_GET = {
   "/office/gateways": {gateways: [
     {callsign: "KK4ODA-1", operator: "KK4ODA", address: "facundo@radiopost.org",
      record: {place: "Atlanta, Georgia", grid: "EM73"}, placed: 2, last_poll: T - 40,
-     cut_off: false, credentials: [{serial: 1188, expires: T + 63 * DAY, revoked: false}]},
+     cut_off: false, credentials: [{serial: 1188, expires: T + 63 * DAY, revoked: false},
+       {serial: 1194, expires: T + 70 * DAY, revoked: false},
+       {serial: 1201, expires: T + 79 * DAY, revoked: false}]},
     {callsign: "N3CALL-1", operator: "N3CALL", address: "shelter3@radiopost.org",
      record: {place: "Shelter 3, Decatur", grid: "EM73"}, placed: 0, last_poll: null,
      cut_off: false, credentials: [{serial: 1231, expires: T + 89 * DAY, revoked: false}]},

@@ -102,13 +102,15 @@ or 2300 Hz; on an FM radio, the channel and its width, RP-5 §4.4). Tick **Scan 
 each, the first being home, and never leaves one while a call is arriving or anything is owed there.
 Two to four channels, all for the first **Modem**, on a radio Aether can tune. The record then
 carries each scanned channel's `scan_s` (RP-5 §4.4), how long a caller's call must keep trying; the
-gateway registers again by itself, from the same app's home, whenever its modem says another. List
+gateway updates its registration by itself, from the same app's home, whenever its modem says
+another (RP-5 1.10.0 §6.4: the record is replaced and its credential kept; a post office of an
+earlier release takes no updates, so the gateway registers again there). List
 only channels the gateway listens on. Tuning the radio yourself ends the scan, and the gateway does
 not start it again until it is stopped and started; a call to a partner stops it for the call and
 starts it again after. When the scan ends, or Aether drops a channel the radio will not take, the
-gateway registers again with what it still listens on: once the scan has ended, the channel the
-radio stays on alone, with no `scan_s`. When the scan runs again, it registers all its channels
-again. **Grid** and **Place** help callers choose
+gateway updates its registration to what it still listens on: once the scan has ended, the channel
+the radio stays on alone, with no `scan_s`. When the scan runs again, it lists all its channels
+again. A gateway its post office no longer lists is not registered again by itself. **Grid** and **Place** help callers choose
 a gateway near them; **Hours** says when it answers (`always`, or in words). **Listening times,
 UTC** says the same for callers' programs, so their lists can show whether the gateway listens now:
 each day's times such as `18:00-02:00`, several with commas, or empty if it listens always (RP-5

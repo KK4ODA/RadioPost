@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | **Status** | Draft |
-| **Version** | 0.3.67 |
-| **Updated** | 2026-11-30 |
+| **Version** | 0.3.68 |
+| **Updated** | 2026-12-02 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | **Follows** | [The detailed design](00-detailed-design.md), §9 and §10 |
@@ -1278,6 +1278,7 @@ document.
 | G22 | RP-4 §6 | Who hears a broadcast was not said: every host, or only those with callsigns, or only the program whose callsign it names. | A program listening for alerts between calls, with no callsign claimed, might hear none. | Every host that has said `hello`, callsigns or none; sending needs callsigns. **Settled** (2026-11-18): RP-4 1.3.0 §6, as the reference and the Aether adapter already did. | W52 |
 | G23 | RP-5 §6.4 | `DELETE /gateways/{callsign}` was named and nothing more said: who may, what happens to the gateway's credential and to the copies placed there, and what a post office answers. Neither implementation offered it, and the operators had no endpoint either. | A gateway registered by mistake stays listed, keeps a valid credential, and has users' copies placed at it; its operator cannot take it back. | Its operator withdraws it (the token's `operator` is the record's), and so may the post office's operators; its credentials are revoked and its items dropped; one post office at a time; a gateway that meets a `404` reads the list before it forgets. **Settled** (2026-11-18): RP-5 1.2.0 §6.4, §7.7. | W54 |
 | G24 | RP-6 §2.6 | Mail a user submits from a mail program is not judged at the door, yet each recipient here gets its RadioPost message, so §2.1's refusals of encryption and executables never applied to it, and §5.2's "nothing encrypted reaches the air" held only for mail from the Internet. | A user signed in to the mail server could put encrypted mail, or a program, on the air (§97.113(a)(4)). | Refuse it at `DATA` with the door's `554 5.7.1` when any recipient is an account here, for every recipient; a submission with no recipient here stays the mail server's. **Settled and built** (2026-11-26): RP-6 1.4.0 §2.6, §5.2. | W36 |
+| G25 | RP-5 §6.4 | `PUT /gateways/{callsign}` was named and nothing more said, and neither the post office nor the reference offered it, so a gateway whose scan changed registered again with `POST`, and each registration issued a credential. | Credentials pile up for one key, each valid 90 days: sixteen for KK4ODA-1 at radiopost.org in two weeks, which the desk listed as sixteen lines, read as so many accounts. | For the record's operator, as `DELETE` is; checked in order (`404`, `400`, `403`), replaced whole, `204`, no credential issued; a gateway that meets a `404` reads the list and registers again only while it lists the gateway. The desk shows one line a device key. **Settled and built** (2026-12-02): RP-5 1.10.0 §6.4. | W50, W54 |
 
 ---
 
@@ -1386,3 +1387,4 @@ not lost. A wish is reconsidered on new evidence, not on being asked again by th
 | 0.3.65 | 2026-11-30 | W33: the author's decision that a report to one station is answered with `heard` (RP-8 0.5.0). |
 | 0.3.66 | 2026-11-30 | W60, lists: instructions to a group, and who has them, accepted and implemented ([lists, for instructions to a group](08-lists.md), D54). W2's note and W34's coverage point to it. |
 | 0.3.67 | 2026-11-30 | W60: email to a list built too (D55, RP-6 1.5.0 §2.7). |
+| 0.3.68 | 2026-12-02 | G25: a gateway's record updated with `PUT`, no longer registered again at each change of its scan (RP-5 1.10.0 §6.4); the desk shows one line a device key. |

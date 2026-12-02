@@ -269,9 +269,10 @@ pub fn with_scan(record: &mut Json, store: &Store) {
     }
 }
 
-/// Registers the gateway in `dir` again, from the client's home it was last registered from, when
-/// the record would say another scan, or other channels, than the post office has: `None` when it
-/// says the same, or the gateway was never registered from this computer.
+/// Updates the gateway's record at its post office from the client's home it was last registered
+/// from, when the record would say another scan, or other channels, than the post office has:
+/// `None` when it says the same, or the gateway was never registered from this computer. See
+/// [`update`].
 #[must_use]
 pub fn register_again(dir: &Path) -> Option<Result<String, String>> {
     let kept: Json = serde_json::from_str(&std::fs::read_to_string(dir.join(RECORD)).ok()?).ok()?;
@@ -281,123 +282,225 @@ pub fn register_again(dir: &Path) -> Option<Result<String, String>> {
     let sent = kept.get("sent").unwrap_or(&record);
     let mut updated = record.clone();
     with_scan(&mut updated, &Store::load(dir));
-    (&updated != sent).then(|| register(dir, &home, record))
+    (&updated != sent).then(|| update(dir, &home, record))
+}
+
+/// A registration worked out before any request: where it goes, as whom, and the record.
+struct Registering {
+    callsign: String,
+    gateway: SigningKey,
+    /// The operator's account, logged in.
+    http: Http,
+    /// The body of the operator's credential.
+    user: radiopost::credential::Body,
+    domain: String,
+    base: String,
+    /// The record with all the operator's channels, to register again from.
+    all: Json,
+    /// The record as sent: only the channels it listens on, with the scan.
+    record: Json,
+}
+
+impl Registering {
+    /// The registration of the gateway in `dir` with the post office of the user whose client's
+    /// home is `home`, with `record`'s fields beside its callsign and operator.
+    fn new(dir: &Path, home: &Path, mut record: Json) -> Result<Registering, String> {
+        let settings = Settings::load(dir)?;
+        let gateway = station::key(dir)?;
+        let (user, credential) = user_of(home)?;
+        if !credential.body.address.contains('@') {
+            return Err("the credential has no address".into());
+        }
+        // in lowercase, as the settings keep post offices' domains
+        let domain = credential.body.domain();
+        let base = settings
+            .post_offices
+            .get(&domain)
+            .cloned()
+            .or_else(|| station::lookup(&settings.resolver, &domain))
+            .ok_or_else(|| {
+                format!("no post office found for {domain}: name it with `post-office --domain {domain} --url URL`")
+            })?;
+        let base = base.trim_end_matches('/').to_owned();
+        // RP-5 §6.4: one post office at a time, or a third reader finds the callsign ambiguous
+        if let Some(now) = registration(dir) {
+            let (at, address) = (text(&now, "domain"), text(&now, "address"));
+            if !at.eq_ignore_ascii_case(&domain) {
+                return Err(format!(
+                    "{} is registered with {at}'s post office now, for {address}: unregister it \
+                     there first (Setup, Unregister; or `radiopost-gateway unregister`), then \
+                     register it with {domain}'s",
+                    settings.callsign
+                ));
+            }
+        }
+        record["callsign"] = settings.callsign.clone().into();
+        record["operator"] = credential.body.operator.clone().into();
+        // RP-5 §4.4: the record says whether it holds copies placed ahead, and its limits
+        match &settings.copies {
+            Some(c) => record["copies"] = c.record(),
+            None => {
+                if let Some(o) = record.as_object_mut() {
+                    o.remove("copies");
+                }
+            }
+        }
+        // RP-7 §5: its windows, those its country's rules let it publish
+        let windows: Vec<Json> = settings
+            .windows
+            .iter()
+            .filter(|w| w.refused(&settings.country).is_none())
+            .map(station::WindowSettings::record)
+            .collect();
+        if let Some(o) = record.as_object_mut() {
+            if windows.is_empty() {
+                o.remove("forwarding");
+            } else {
+                o.insert("forwarding".into(), Json::Array(windows));
+            }
+        }
+        // all the operator's channels are kept, to publish again when a scan of them runs again
+        let all = record.clone();
+        with_scan(&mut record, &Store::load(dir));
+        let none = |r: &Json| r["channels"].as_array().is_none_or(Vec::is_empty);
+        if none(&record) && !none(&all) {
+            return Err(
+                "the radio is on none of the gateway's channels now: register it with the \
+                 channel it listens on"
+                    .into(),
+            );
+        }
+        Ok(Registering {
+            callsign: settings.callsign,
+            gateway,
+            http: Http::new(&base, Arc::new(user), Arc::new(Mutex::new(None))),
+            user: credential.body,
+            domain,
+            base,
+            all,
+            record,
+        })
+    }
+
+    /// Keeps what was registered, and from where, in `record.json`, so that a change of the scan
+    /// updates it as its operator did.
+    fn keep(&self, dir: &Path, home: &Path) -> Result<(), String> {
+        let kept = json!({
+            "home": home.to_string_lossy(), "address": self.user.address,
+            "operator": self.user.operator, "domain": self.domain, "post_office": self.base,
+            "record": self.all, "sent": self.record,
+        });
+        let kept = serde_json::to_string_pretty(&kept).map_err(|e| e.to_string())?;
+        station::write(dir, RECORD, &kept)
+    }
+
+    /// RP-5 §6.4's `POST /gateways`: the record, and a credential for the gateway's key.
+    fn post(mut self, dir: &Path, home: &Path) -> Result<String, String> {
+        let mut signed = self.callsign.clone().into_bytes();
+        signed.extend_from_slice(self.base.as_bytes());
+        let signature = crypto::sign(context::API_GATEWAY, &signed, &self.gateway);
+        let body = json!({
+            "record": self.record,
+            "device": base64url::encode(self.gateway.verifying_key().as_bytes()),
+            "signature": base64url::encode(&signature),
+        });
+        match self.http.call("POST", "/gateways", Some(&body)) {
+            Ok((201, Some(answer))) => {
+                let bytes = answer
+                    .get("credential")
+                    .and_then(Json::as_str)
+                    .and_then(base64url::decode)
+                    .ok_or("the post office's answer held no credential")?;
+                station::write(dir, "credential.hex", &radiopost::cbor::hex(&bytes))?;
+                self.keep(dir, home)?;
+                Ok(format!(
+                    "{} registered with {}'s post office ({}) for {}",
+                    self.callsign, self.domain, self.base, self.user.address
+                ))
+            }
+            Ok((status, body)) => Err(refused(status, body)),
+            Err(code) => Err(self.failed(code)),
+        }
+    }
+
+    /// RP-5 1.10.0 §6.4's `PUT /gateways/{callsign}`: the record replaced, no credential issued.
+    /// A post office that answers `404` while its gateway list names the gateway takes no updates
+    /// (RP-5 before 1.10.0): the gateway registers again, as it did before.
+    fn put(mut self, dir: &Path, home: &Path) -> Result<String, String> {
+        let path = format!("/gateways/{}", self.callsign);
+        let body = json!({"record": self.record});
+        match self.http.call("PUT", &path, Some(&body)) {
+            Ok((204, _)) => {
+                self.keep(dir, home)?;
+                Ok(format!(
+                    "{}'s record at {}'s post office ({}) updated; its credential is the same",
+                    self.callsign, self.domain, self.base
+                ))
+            }
+            Ok((404, _)) => match listed(&self.base, &self.callsign) {
+                Some(true) => self.post(dir, home).map(|said| {
+                    format!("the post office takes no updates (RP-5 before 1.10.0): {said}")
+                }),
+                Some(false) => Err(format!(
+                    "{} is no longer registered with {}'s post office: its operators may have \
+                     removed it. Register it again in Setup if it should be",
+                    self.callsign, self.domain
+                )),
+                None => Err(format!(
+                    "{}'s post office says {} is not registered there, and its gateway list \
+                     could not be read to check: try again later",
+                    self.domain, self.callsign
+                )),
+            },
+            Ok((403, _)) => Err(format!(
+                "{}'s post office refused: {} ({}) is not the operator {}'s record names",
+                self.domain, self.user.address, self.user.operator, self.callsign
+            )),
+            Ok((status, body)) => Err(refused(status, body)),
+            Err(code) => Err(self.failed(code)),
+        }
+    }
+
+    fn failed(&self, code: ErrorCode) -> String {
+        match code {
+            ErrorCode::PostOfficeUnreachable => format!("cannot reach {}", self.base),
+            code => format!("the login failed: {}", code.name()),
+        }
+    }
+}
+
+fn refused(status: u16, body: Option<Json>) -> String {
+    format!(
+        "the post office refused ({status}): {}",
+        body.map(|b| b.to_string()).unwrap_or_default()
+    )
 }
 
 /// Registers the gateway in `dir` with the post office of the user whose client's home is
 /// `home`, with `record`'s fields (channels, grid, place, hours) beside its callsign and
 /// operator, and keeps the credential the post office issues (`credential.hex`) and the record
 /// (`record.json`). A channel the gateway scans carries the `scan_s` its modem last answered
-/// (RP-5 §4.4); a gateway that scans and has not run yet gains it at its first scan, registered
-/// again from this computer.
+/// (RP-5 §4.4); a gateway that scans and has not run yet gains it at its first scan, its record
+/// updated from this computer. Each registration issues another credential, the earlier ones
+/// valid until they expire (RP-5 §6.4).
 ///
 /// # Errors
 ///
 /// No post office found for the user's domain, or it could not be reached or refused.
-pub fn register(dir: &Path, home: &Path, mut record: Json) -> Result<String, String> {
-    let settings = Settings::load(dir)?;
-    let gateway = station::key(dir)?;
-    let (user, credential) = user_of(home)?;
-    if !credential.body.address.contains('@') {
-        return Err("the credential has no address".into());
-    }
-    // in lowercase, as the settings keep post offices' domains
-    let domain = credential.body.domain();
-    let base = settings
-        .post_offices
-        .get(&domain)
-        .cloned()
-        .or_else(|| station::lookup(&settings.resolver, &domain))
-        .ok_or_else(|| {
-            format!("no post office found for {domain}: name it with `post-office --domain {domain} --url URL`")
-        })?;
-    let base = base.trim_end_matches('/').to_owned();
-    // RP-5 §6.4: one post office at a time, or a third reader finds the callsign ambiguous
-    if let Some(now) = registration(dir) {
-        let (at, address) = (text(&now, "domain"), text(&now, "address"));
-        if !at.eq_ignore_ascii_case(&domain) {
-            return Err(format!(
-                "{} is registered with {at}'s post office now, for {address}: unregister it \
-                 there first (Setup, Unregister; or `radiopost-gateway unregister`), then \
-                 register it with {domain}'s",
-                settings.callsign
-            ));
-        }
-    }
-    record["callsign"] = settings.callsign.clone().into();
-    record["operator"] = credential.body.operator.clone().into();
-    // RP-5 §4.4: the record says whether it holds copies placed ahead, and its limits
-    match &settings.copies {
-        Some(c) => record["copies"] = c.record(),
-        None => {
-            if let Some(o) = record.as_object_mut() {
-                o.remove("copies");
-            }
-        }
-    }
-    // RP-7 §5: its windows, those its country's rules let it publish
-    let windows: Vec<Json> = settings
-        .windows
-        .iter()
-        .filter(|w| w.refused(&settings.country).is_none())
-        .map(station::WindowSettings::record)
-        .collect();
-    if let Some(o) = record.as_object_mut() {
-        if windows.is_empty() {
-            o.remove("forwarding");
-        } else {
-            o.insert("forwarding".into(), Json::Array(windows));
-        }
-    }
-    // all the operator's channels are kept, to publish again when a scan of them runs again
-    let all = record.clone();
-    with_scan(&mut record, &Store::load(dir));
-    let none = |r: &Json| r["channels"].as_array().is_none_or(Vec::is_empty);
-    if none(&record) && !none(&all) {
-        return Err(
-            "the radio is on none of the gateway's channels now: register it with the channel \
-             it listens on"
-                .into(),
-        );
-    }
-    let mut signed = settings.callsign.clone().into_bytes();
-    signed.extend_from_slice(base.as_bytes());
-    let signature = crypto::sign(context::API_GATEWAY, &signed, &gateway);
-    let body = json!({
-        "record": record,
-        "device": base64url::encode(gateway.verifying_key().as_bytes()),
-        "signature": base64url::encode(&signature),
-    });
-    let mut http = Http::new(&base, Arc::new(user), Arc::new(Mutex::new(None)));
-    match http.call("POST", "/gateways", Some(&body)) {
-        Ok((201, Some(answer))) => {
-            let bytes = answer
-                .get("credential")
-                .and_then(Json::as_str)
-                .and_then(base64url::decode)
-                .ok_or("the post office's answer held no credential")?;
-            station::write(dir, "credential.hex", &radiopost::cbor::hex(&bytes))?;
-            // what was registered, and from where, so that a change of the scan registers it
-            // again as its operator did
-            let kept = json!({
-                "home": home.to_string_lossy(), "address": credential.body.address,
-                "operator": credential.body.operator, "domain": domain, "post_office": base,
-                "record": all, "sent": record,
-            });
-            let kept = serde_json::to_string_pretty(&kept).map_err(|e| e.to_string())?;
-            station::write(dir, RECORD, &kept)?;
-            Ok(format!(
-                "{} registered with {domain}'s post office ({base}) for {}",
-                settings.callsign, credential.body.address
-            ))
-        }
-        Ok((status, body)) => Err(format!(
-            "the post office refused ({status}): {}",
-            body.map(|b| b.to_string()).unwrap_or_default()
-        )),
-        Err(ErrorCode::PostOfficeUnreachable) => Err(format!("cannot reach {base}")),
-        Err(code) => Err(format!("the login failed: {}", code.name())),
-    }
+pub fn register(dir: &Path, home: &Path, record: Json) -> Result<String, String> {
+    Registering::new(dir, home, record)?.post(dir, home)
+}
+
+/// Replaces the record of the gateway in `dir` at its post office, logged in as the user whose
+/// client's home is `home` (RP-5 1.10.0 §6.4): no credential is issued, so the post office's
+/// operators do not see a new one for each change of the scan. A post office that takes no
+/// updates registers it again instead; one that no longer lists it is not asked to.
+///
+/// # Errors
+///
+/// As [`register`]; and the gateway no longer registered there.
+pub fn update(dir: &Path, home: &Path, record: Json) -> Result<String, String> {
+    Registering::new(dir, home, record)?.put(dir, home)
 }
 
 fn text<'a>(v: &'a Json, key: &str) -> &'a str {

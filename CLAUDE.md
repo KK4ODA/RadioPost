@@ -20,8 +20,12 @@ HF (`KK4ODA/aether-hf`), but RadioPost is modem-independent.
   `scan`, `connect`'s `call_s` with `caps.call_s`) and RP-5 1.1.0 (a channel's `scan_s`). The
   gateway's `Settings.scan` (*Scan these channels*) is scanned at start, partner calls stop and
   restart it, an end it did not ask for stays ended, and `record.json` (the record and the home it
-  was registered from) lets it register again when the modem's `scan_s` changes: there is no
-  `PUT /gateways/{callsign}`. The client takes `call_s` from its kept list (`Store::scan_s_of`).
+  was registered from) lets it update its record when the modem's `scan_s` changes
+  (`operator::update`, `PUT /gateways/{callsign}`, RP-5 1.10.0 §6.4: no credential issued; a
+  post office that answers `404` while its list names the gateway is registered with again by
+  `POST`, one that no longer lists it is not). Until 2026-12-02 it registered again by `POST` at
+  each change, and each registration added a credential: sixteen for KK4ODA-1 at radiopost.org in
+  two weeks. The client takes `call_s` from its kept list (`Store::scan_s_of`).
   The simulated channel scans with no clock (`SCAN_DWELL_S` 10 s a dial, as the reference); the
   tester's A-06 runs on it and passes over adapters without `caps.scan`; C-13 and G-10 wait for a
   gateway list in the test post office and dials in the test adapter.
@@ -106,7 +110,7 @@ HF (`KK4ODA/aether-hf`), but RadioPost is modem-independent.
   another bandwidth is said). A station call a gateway answers (no key 13 or 15 in
   `WELCOME`) is `Event::NotAStation`, said in plain words, its `ERROR` carrying `NOT_A_STATION`;
   the gateway's monitor logs a caller's `ERROR`. A gateway whose scan ends asks where the radio
-  stays (`Modem::stay_asked`: RP-4 says the end before the dial) and registers again with only
+  stays (`Modem::stay_asked`: RP-4 says the end before the dial) and updates its record to only
   what it listens on (`Store::scan_left`; `record.json` keeps all the operator's channels in
   `record` and what was sent in `sent`).
   `adapters/aether` (`radiopost-aether`, a member of the core workspace) is RP-4 §9.1: each host
@@ -372,7 +376,9 @@ HF (`KK4ODA/aether-hf`), but RadioPost is modem-independent.
   link one of them brought up meanwhile aborted at release (`Modem::hold`, `release`). Partner calls
   go on the first modem. `tests/several_modems.rs` taps two loopback channels' adapters to see the
   `listen`s. The registration's channels name their modem (the panel's `MODEMS`). A gateway's credential names the gateway as its operator (RP-5 §6.4) and lasts 90 days:
-  registering again replaces it. `tests/common` holds the gateway tests' post office and clients.
+  registering again issues another, the earlier ones valid until they expire. The desk's
+  **Accounts** shows an account's credentials one line a device key (`byDevice` in app.js, with
+  how many), since **Revoke** (`/office/revoke`) takes every credential of a key. `tests/common` holds the gateway tests' post office and clients.
   Callers refused (W24): `refused.rs`, `refused.json` beside the settings and read at each call
   (the settings are held while it answers; a refusal is wanted at once), handed to the engine as
   `GatewayConfig::refused`; `session::gateway::refused_caller` is the rule (an address whatever its

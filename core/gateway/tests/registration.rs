@@ -213,3 +213,167 @@ fn unregister_here_only_forgets_without_asking() {
     // the post office was not asked: its operators remove the record
     assert_eq!(registered(&own), ["KK4ODA-1"]);
 }
+
+/// A post office of RP-5 before 1.10.0, which takes no updates: `post_office` behind an HTTP
+/// stand-in that answers `PUT /gateways/…` `404`, as such a post office answers a path it does
+/// not know, and passes every other request on. The post office's base URL is the stand-in's.
+fn takes_no_updates(dir: &Path) -> (std::sync::Arc<Running>, String, PathBuf) {
+    use std::fmt::Write as _;
+    use std::io::{Read as _, Write as _};
+    let front = tiny_http::Server::http("127.0.0.1:0").expect("a port");
+    let base = format!(
+        "http://{}",
+        front.server_addr().to_ip().expect("an address")
+    );
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
+    let behind = listener.local_addr().expect("an address");
+    let (running, _, key) = common::post_office_at(&dir.join("po"), listener, &base);
+    std::thread::spawn(move || {
+        for mut request in front.incoming_requests() {
+            let (method, url) = (request.method().to_string(), request.url().to_owned());
+            if method == "PUT" && url.starts_with("/gateways/") {
+                let _ = request.respond(
+                    tiny_http::Response::from_string(
+                        r#"{"type":"about:blank","title":"Unknown message","status":404,"code":3,"name":"unknown-message"}"#,
+                    )
+                    .with_status_code(404),
+                );
+                continue;
+            }
+            let mut body = Vec::new();
+            let _ = request.as_reader().read_to_end(&mut body);
+            let mut head = format!(
+                "{method} {url} HTTP/1.1\r\nHost: {behind}\r\nConnection: close\r\n\
+                 Content-Length: {}\r\n",
+                body.len()
+            );
+            for h in request.headers() {
+                let name = h.field.as_str().as_str();
+                if ["authorization", "content-type"].contains(&name.to_ascii_lowercase().as_str()) {
+                    let _ = write!(head, "{name}: {}\r\n", h.value);
+                }
+            }
+            head.push_str("\r\n");
+            let mut far = std::net::TcpStream::connect(behind).expect("the post office");
+            far.write_all(head.as_bytes()).expect("sent");
+            far.write_all(&body).expect("sent");
+            let mut answer = Vec::new();
+            far.read_to_end(&mut answer).expect("an answer");
+            let split = answer
+                .windows(4)
+                .position(|w| w == b"\r\n\r\n")
+                .expect("a head");
+            let head = String::from_utf8_lossy(&answer[..split]).into_owned();
+            let status: u16 = head
+                .split_whitespace()
+                .nth(1)
+                .and_then(|s| s.parse().ok())
+                .expect("a status");
+            let mut out = tiny_http::Response::from_data(answer[split + 4..].to_vec())
+                .with_status_code(status);
+            if let Some(kind) = head.lines().find_map(|l| l.strip_prefix("Content-Type: ")) {
+                out = out.with_header(
+                    tiny_http::Header::from_bytes("Content-Type", kind.trim()).expect("a header"),
+                );
+            }
+            let _ = request.respond(out);
+        }
+    });
+    let client_home = dir.join("client");
+    let _me = client(
+        &client_home,
+        &running,
+        &key,
+        "kk4oda@test.example",
+        "KK4ODA",
+    );
+    (running, base, client_home)
+}
+
+fn credentials_for(running: &Running, callsign: &str) -> Vec<u64> {
+    let office = running.office();
+    let mut serials: Vec<u64> = office
+        .state
+        .credentials
+        .iter()
+        .filter(|(_, c)| c.operator == callsign)
+        .map(|(serial, _)| *serial)
+        .collect();
+    serials.sort_unstable();
+    serials
+}
+
+fn scan(gw: &Path, scan_s: u64) {
+    Shared::open(gw)
+        .change(|s| {
+            s.scan_dials = vec![7_101_000];
+            s.scan_s = Some(scan_s);
+        })
+        .expect("kept");
+}
+
+fn published_scan(running: &Running) -> Option<u64> {
+    running.office().state.gateways["KK4ODA-1"]["channels"][0]["scan_s"].as_u64()
+}
+
+/// RP-5 1.10.0 §6.4: a change of the scan updates the gateway's record and issues no credential;
+/// the post office's operators withdraw the gateway, and its next change of scan does not
+/// register it again. A gateway had registered again at each change, and each registration added
+/// a credential: sixteen for KK4ODA-1 at radiopost.org in two weeks (2026-12-02).
+#[test]
+fn a_change_of_scan_updates_the_record_and_keeps_the_credential() {
+    let dir = scratch("registration-update");
+    let (own, own_url, own_key) = post_office_for(&dir.join("po"), "own.test");
+    let base = dir.join("client");
+    let _me = client(&base, &own, &own_key, "kk4oda@own.test", "KK4ODA");
+    let gw = gateway(&dir, &[("own.test", &own_url)]);
+    let one = operator::account(&base, None).expect("the only account");
+    operator::register(&gw, &one.home, record()).expect("registered");
+    let first = serial(&gw);
+    assert_eq!(credentials_for(&own, "KK4ODA-1"), [first]);
+    assert!(operator::register_again(&gw).is_none(), "nothing changed");
+
+    scan(&gw, 12);
+    let said = operator::register_again(&gw)
+        .expect("the record changed")
+        .expect("updated");
+    assert!(said.contains("its credential is the same"), "{said}");
+    assert_eq!(published_scan(&own), Some(12));
+    assert_eq!(serial(&gw), first);
+    assert_eq!(credentials_for(&own, "KK4ODA-1"), [first]);
+    assert!(
+        operator::register_again(&gw).is_none(),
+        "the post office has it"
+    );
+
+    // its post office's operators withdraw it (RP-5 §7.7): the next change does not bring it back
+    let (status, answer) = own.admin("DELETE", "/gateways/KK4ODA-1", b"");
+    assert_eq!(status, 200, "{answer}");
+    scan(&gw, 14);
+    let refused = operator::register_again(&gw)
+        .expect("the record changed")
+        .expect_err("no longer registered");
+    assert!(refused.contains("no longer registered"), "{refused}");
+    assert_eq!(registered(&own), Vec::<String>::new());
+    assert_eq!(credentials_for(&own, "KK4ODA-1"), [first]);
+}
+
+/// RP-5 1.10.0 §6.4: a post office of an earlier version answers the update `404` and still lists
+/// the gateway, so the gateway registers again, as it did before.
+#[test]
+fn a_post_office_that_takes_no_updates_is_registered_with_again() {
+    let dir = scratch("registration-older");
+    let (running, base, home) = takes_no_updates(&dir);
+    let gw = gateway(&dir, &[("test.example", &base)]);
+    operator::register(&gw, &home, record()).expect("registered");
+    let first = serial(&gw);
+    scan(&gw, 12);
+    let said = operator::register_again(&gw)
+        .expect("the record changed")
+        .expect("registered again");
+    assert!(said.contains("takes no updates"), "{said}");
+    assert_eq!(published_scan(&running), Some(12));
+    let second = serial(&gw);
+    assert_ne!(second, first, "a new credential, as before 1.10.0");
+    assert_eq!(credentials_for(&running, "KK4ODA-1"), [first, second]);
+}

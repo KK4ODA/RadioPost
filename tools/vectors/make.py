@@ -3747,8 +3747,8 @@ class Exchanges:
     def document(self, at: int, path: str) -> dict[str, Any]:
         """A public document's payload as the post office serves it at `at` (RP-5 §4)."""
         self.po.now = at
-        assert path == "/gateways/status", path
-        payload = po.status_list(self.po)
+        lists = {"/gateways": po.gateways_list, "/gateways/status": po.status_list}
+        payload = lists[path](self.po)
         self.log.append({"at": at, "document": path, "payload": payload})
         return payload
 
@@ -4144,6 +4144,7 @@ def api_cases() -> list[dict[str, Any]]:
     cases.append(held_case(good))
     cases.append(across_case())
     cases.append(withdrawn_case())
+    cases.append(updated_case())
     cases.append(status_case())
     return cases
 
@@ -4309,6 +4310,97 @@ def withdrawn_case() -> dict[str, Any]:
     ex.call(T_SESSION + 210, gw, "GET", "/copies?after=&wait=0", None, kk)
     ex.call(T_SESSION + 220, laptop, "DELETE", path, None, facundo)
     return {"what": WITHDRAWN, "setup": WITHDRAWN_SETUP, "exchanges": ex.log}
+
+
+UPDATED = (
+    "a gateway's record updated: refused to a gateway's token, to another callsign, for a "
+    "callsign not registered, for a body with no record, a record naming another callsign and one "
+    "naming another operator; replaced whole by its operator, `seen` its own, no credential "
+    "issued; withdrawn, its one credential revoked"
+)
+
+
+def updated_case() -> dict[str, Any]:
+    """RP-5 §6.4: KK4ODA-1's record updated by Facundo, its operator, as when its scan ends."""
+    _, ex, tokens = case_office()
+    facundo, laptop, gw = tokens["facundo"], "Facundo's laptop", "KK4ODA-1"
+    gateway = "device:gateway-kk4oda-1"
+    reg = GATEWAY_RECORD["callsign"].encode() + PO_RADIOPOST.encode()
+    registration = {
+        "record": GATEWAY_RECORD,
+        "device": jws.b64u(PUBLIC[gateway]),
+        "signature": jws.b64u(rp.sign(rp.CTX_GATEWAY, reg, SECRET[gateway])),
+    }
+    ex.note("Facundo registers KK4ODA-1, scanning two channels (RP-5 §6.4): a credential.")
+    issued = ex.call(T_SESSION + 20, laptop, "POST", "/gateways", registration, facundo)
+    first = jws.unb64u(issued["credential"])
+    assert first is not None
+    kk = ex.login_with(T_SESSION + 30, gw, first, gateway)
+    ex.document(T_SESSION + 40, "/gateways")
+    ex.note(
+        "Another program tunes KK4ODA-1's radio: its scan ends, and it listens on 7.101 MHz only. "
+        "Its record must say so, in the callsign's lowercase, with a `seen` of its own."
+    )
+    listening = dict(
+        GATEWAY_RECORD,
+        callsign="kk4oda-1",
+        channels=[{"dial_hz": 7101000, "mode": "USB", "modem": "aether", "bandwidth_hz": 2300}],
+        seen=T_SESSION - DAY,
+    )
+    path = "/gateways/KK4ODA-1"
+    ex.note(
+        "KK4ODA-1's own token may not change its record, nor Shelter 3, whose callsign N3CALL is "
+        "not the record's operator. N2CALL-5 is not registered here. A body with no record, a "
+        "record for another callsign and one naming another operator are refused."
+    )
+    ex.call(T_SESSION + 50, gw, "PUT", path, {"record": listening}, kk)
+    shelter = ex.login(T_SESSION + 51, "Shelter 3 (N3CALL)", "shelter3-n3call")
+    theirs = {"record": dict(listening, operator="N3CALL")}
+    ex.call(T_SESSION + 52, "Shelter 3 (N3CALL)", "PUT", path, theirs, shelter)
+    other = {"record": dict(listening, callsign="N2CALL-5")}
+    ex.call(T_SESSION + 60, laptop, "PUT", "/gateways/N2CALL-5", other, facundo)
+    ex.call(T_SESSION + 61, laptop, "PUT", path, {}, facundo)
+    ex.call(T_SESSION + 62, laptop, "PUT", path, other, facundo)
+    ex.call(T_SESSION + 63, laptop, "PUT", path, theirs, facundo)
+    ex.note(
+        "Facundo's client updates the record. It is replaced whole, the callsign keeps its first "
+        "spelling, and no credential is issued: KK4ODA-1's token still serves it."
+    )
+    ex.call(T_SESSION + 90, laptop, "PUT", "/gateways/kk4oda-1", {"record": listening}, facundo)
+    ex.document(T_SESSION + 100, "/gateways")
+    ex.call(T_SESSION + 110, gw, "GET", "/copies?after=&wait=0", None, kk)
+    ex.note("Facundo withdraws KK4ODA-1: the one credential issued for it is revoked.")
+    ex.call(T_SESSION + 120, laptop, "DELETE", path, None, facundo)
+    return {"what": UPDATED, "exchanges": ex.log}
+
+
+def updated_said(c: dict[str, Any]) -> list[str]:
+    """A case's answers, each withdrawal's serials revoked, and each gateway list in a few words:
+    each record's callsign, dials with `scan_s`, `updated` and `seen` as UTC times."""
+
+    def hhmm(t: int) -> str:
+        """The time of day, UTC; with its seconds when it has any, so that they show."""
+        return time.strftime("%H:%M" if t % 60 == 0 else "%H:%M:%S", time.gmtime(t))
+
+    out = []
+    for e in c["exchanges"]:
+        if "document" in e:
+            entries = []
+            for g in e["payload"]["gateways"]:
+                dials = ", ".join(
+                    f"{ch['dial_hz']}" + (f" scan {ch['scan_s']} s" if "scan_s" in ch else "")
+                    for ch in g["channels"]
+                )
+                seen = f"; seen {hhmm(g['seen'])}" if "seen" in g else ""
+                entries.append(f"{g['callsign']}: {dials}; updated {hhmm(g['updated'])}{seen}")
+            out.append(" | ".join(entries) or "none")
+        elif "request" in e:
+            said = answer_of(e)
+            body = e["response"].get("body") or {}
+            if "revoked" in body:
+                said += f"; {body['callsign']} revoked {body['revoked']}"
+            out.append(said)
+    return out
 
 
 STATUS = (
@@ -4723,6 +4815,22 @@ def make_api_exchanges() -> dict[str, Any]:
                 "200",
                 "200",
             ],
+            UPDATED: [
+                "201",
+                "200",
+                "200",
+                "403 not-authorized",
+                "200",
+                "200",
+                "403 not-authorized",
+                "404 unknown-message",
+                "400 malformed",
+                "400 malformed",
+                "403 not-authorized",
+                "204",
+                "200",
+                "200",
+            ],
             STATUS: [
                 "201",  # registered
                 "200",
@@ -4801,6 +4909,33 @@ def make_api_exchanges() -> dict[str, Any]:
             ]
         },
         withdrawn_said,
+    )
+    confirm(  # RP-5 §6.4: an update, worked out from the specification
+        [c for c in cases if c["what"] == UPDATED],
+        {
+            UPDATED: [
+                "201",  # registered: credential 1050
+                "200",
+                "200",  # KK4ODA-1 logs in with it, at 14:40:30
+                # as registered: both dials scanned, 14 s; seen to the minute
+                "KK4ODA-1: 3590000 scan 14 s, 7101000 scan 14 s; updated 14:40:20; seen 14:40",
+                "403 not-authorized",  # a gateway's token, on a client endpoint (§2)
+                "200",
+                "200",  # Shelter 3 logs in
+                "403 not-authorized",  # N3CALL is not the held record's operator
+                "404 unknown-message",  # N2CALL-5 is not registered here
+                "400 malformed",  # no record
+                "400 malformed",  # a record for N2CALL-5, at KK4ODA-1's path
+                "403 not-authorized",  # the new record names N3CALL, not the token's KK4ODA
+                "204",  # updated: no body, no credential
+                # replaced whole: one dial, no `scan_s`; the post office's `seen`, not the record's;
+                # the callsign as first registered
+                "KK4ODA-1: 7101000; updated 14:41:30; seen 14:40",
+                "200",  # credential 1050's token still serves KK4ODA-1
+                "200; KK4ODA-1 revoked [1050]",  # the one credential issued for it
+            ]
+        },
+        updated_said,
     )
     confirm(  # RP-5 §4.4, §5.8: whose items, `placing`, an ambiguous callsign
         [c for c in cases if c["what"] == ACROSS],

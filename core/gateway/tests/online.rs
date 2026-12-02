@@ -272,12 +272,14 @@ fn the_gateway_answers_only_with_its_radio_in_an_automatic_segment() {
 }
 
 /// W50, RP-4 §4.2, RP-5 §4.4: a gateway set to scan two channels asks its modem to scan them
-/// at start, judging both dials itself (W40), registers again from its operator's enrollment so
-/// that its record says how long a call must keep trying, and answers a call. Another program's
-/// tune ends the scan: the operator wins, and the gateway does not start it again by itself. It
-/// registers again with the one channel it now listens on, the radio's, with no `scan_s`: on
-/// 2026-11-17 Aether ended a gateway's scan and the post office went on offering both channels
-/// and a 49 s call. Started again, it scans both, and its record lists both again.
+/// at start, judging both dials itself (W40), updates its record from its operator's enrollment
+/// so that it says how long a call must keep trying, and answers a call. Another program's tune
+/// ends the scan: the operator wins, and the gateway does not start it again by itself. Its record
+/// is updated to the one channel it now listens on, the radio's, with no `scan_s`: on 2026-11-17
+/// Aether ended a gateway's scan and the post office went on offering both channels and a 49 s
+/// call. Started again, it scans both, and its record lists both again. Each update keeps the
+/// credential it was registered with (RP-5 1.10.0 §6.4): registering again had added one at each
+/// change, sixteen for KK4ODA-1 at radiopost.org in two weeks.
 #[test]
 #[allow(clippy::too_many_lines, reason = "one story, told in order")]
 fn a_gateway_that_scans_publishes_how_long_a_call_must_last() {
@@ -333,11 +335,25 @@ fn a_gateway_that_scans_publishes_how_long_a_call_must_last() {
     };
     assert_eq!(published(), [None, None]);
 
-    // its operator registered it from this computer: the gateway registers again from there
+    let credentials = || {
+        let office = running.office();
+        let mut serials: Vec<u64> = office
+            .state
+            .credentials
+            .iter()
+            .filter(|(_, c)| c.operator == "KK4ODA-1")
+            .map(|(serial, _)| *serial)
+            .collect();
+        serials.sort_unstable();
+        serials
+    };
+    let registered = credentials();
+    assert_eq!(registered.len(), 1, "{registered:?}");
+    // its operator registered it from this computer: the gateway updates its record from there
     let (monitor, running_gw, rx) = answering(&gw);
     let mut heard = Vec::new();
     while let Ok(line) = rx.recv_timeout(Duration::from_secs(10)) {
-        let done = line.starts_with("registered again");
+        let done = line.starts_with("registration updated");
         heard.push(line);
         if done {
             break;
@@ -351,7 +367,7 @@ fn a_gateway_that_scans_publishes_how_long_a_call_must_last() {
     assert!(
         heard
             .last()
-            .is_some_and(|l| l.starts_with("registered again")),
+            .is_some_and(|l| l.starts_with("registration updated")),
         "{heard:?}"
     );
     assert_eq!(published(), [Some(10), Some(10)]);
@@ -401,7 +417,7 @@ fn a_gateway_that_scans_publishes_how_long_a_call_must_last() {
     assert_eq!(server.with_channel(|c| c.dial(1)), Some(7_101_000));
     let mut heard = Vec::new();
     while let Ok(line) = rx.recv_timeout(Duration::from_secs(10)) {
-        let done = line.starts_with("registered again");
+        let done = line.starts_with("registration updated");
         heard.push(line);
         if done {
             break;
@@ -413,9 +429,9 @@ fn a_gateway_that_scans_publishes_how_long_a_call_must_last() {
         "{heard:?}"
     );
     assert!(
-        heard
-            .last()
-            .is_some_and(|l| l.starts_with("registered again, since what it listens on changed")),
+        heard.last().is_some_and(
+            |l| l.starts_with("registration updated, since what it listens on changed")
+        ),
         "{heard:?}"
     );
     let listed = || {
@@ -443,7 +459,7 @@ fn a_gateway_that_scans_publishes_how_long_a_call_must_last() {
     let (monitor, running_gw, rx) = answering(&gw);
     let mut heard = Vec::new();
     while let Ok(line) = rx.recv_timeout(Duration::from_secs(10)) {
-        let done = line.starts_with("registered again");
+        let done = line.starts_with("registration updated");
         heard.push(line);
         if done {
             break;
@@ -452,10 +468,17 @@ fn a_gateway_that_scans_publishes_how_long_a_call_must_last() {
     assert!(
         heard
             .last()
-            .is_some_and(|l| l.starts_with("registered again")),
+            .is_some_and(|l| l.starts_with("registration updated")),
         "{heard:?}"
     );
     assert_eq!(listed(), [(3_590_000, Some(10)), (7_101_000, Some(10))]);
+    // three updates, and still the one credential, the one the gateway holds
+    assert_eq!(credentials(), registered);
+    let held = std::fs::read_to_string(gw.join("credential.hex")).expect("a credential");
+    let held =
+        radiopost::credential::Credential::decode(&station::unhex(held.trim()).expect("hex"))
+            .expect("a credential");
+    assert_eq!([held.body.serial], registered[..]);
     monitor.stop();
     running_gw
         .join()

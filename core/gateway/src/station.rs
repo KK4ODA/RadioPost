@@ -1766,7 +1766,7 @@ fn scan_at_start(
 }
 
 /// The modem's scan as it now runs (RP-4 §4.2): said, shown, its `scan_s` kept, and the gateway
-/// registered again when what its record publishes changed (RP-5 §4.4).
+/// record updated when what it publishes changed (RP-5 §4.4, §6.4).
 fn scanning(
     station: &mut Station,
     dials: Vec<u64>,
@@ -1789,8 +1789,8 @@ fn scanning(
     keep_scan(station, (dials, scan_s), None, tell);
 }
 
-/// Keeps the scan the modem answered, and registers the gateway again when its record no longer
-/// says it (RP-5 §4.4, §6.4), as its operator's enrollment on this computer lets it. The channels
+/// Keeps the scan the modem answered, and updates the gateway's record when it no longer says it
+/// (RP-5 §4.4, §6.4), as its operator's enrollment on this computer lets it. The channels
 /// it is set to scan and no longer listens on are left out of the record: dials the modem dropped,
 /// or, with no scan (`dials` empty), all but the one the radio `stays` on.
 fn keep_scan(
@@ -1821,7 +1821,7 @@ fn keep_scan(
         None => {}
         Some(Ok(said)) => {
             tell(&format!(
-                "registered again, since what it listens on changed: {said}"
+                "registration updated, since what it listens on changed: {said}"
             ));
             station.reload_credential();
         }

@@ -5,8 +5,8 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.7.0 |
-| **Updated** | 2026-11-30 |
+| **Version** | 1.8.0 |
+| **Updated** | 2026-12-02 |
 | **Describes** | RadioPost 0.1.0-beta.47 |
 | **Licence** | CC BY 4.0 |
 
@@ -515,6 +515,16 @@ radiopost-po --dir /var/lib/radiopost unregister --callsign N3CALL-1
 ```
 
 A radio route naming the gateway (chapter 14) stays until you change it.
+
+**A gateway's credentials.** Each registration issues the gateway a credential for its key, good
+for 90 days, and the earlier ones stay good until they run out. The **Accounts** tab shows them as
+one line under the account that registered the gateway, with how many there are. From
+0.1.0-beta.48 a gateway whose scan changes updates its record (RP-5 1.10.0 §6.4) and gets no new
+credential. A gateway of an earlier release, or one talking to a post office of an earlier
+release, registers again at each change: KK4ODA-1 gathered sixteen in two weeks. They do no harm,
+since they all name the same key, and they run out by themselves. Do not revoke them to tidy up:
+**Revoke** on that line revokes every one, the one in use too, and the gateway stops until its
+operator registers it again.
 
 **From releases before 0.1.0-beta.28** neither the desk nor `radiopost-po` can unregister a
 gateway. By hand: on the desk's **Accounts** tab, find the account that registered it; beside the
@@ -1214,3 +1224,4 @@ drawn by `tools/figures/server.py`; its screenshots of the desk are the user's m
 | 1.5.0 | 2026-11-26 | Chapter 15: mail a user sends from a mail program to another user here is refused when it is encrypted or carries a program (RP-6 1.4.0 §2.6), and the log names it; the door's checks list programs, which they always refused. Chapter 7's sixth test sends encrypted mail from a user's mail program too. Such mail had reached the radio unjudged. |
 | 1.6.0 | 2026-11-30 | Chapter 9 *Lists*: an address whose mail goes to its members, written to by its senders and kept by its owners (RP-5 1.9.0 §6.9); made and removed on the desk's **Lists** tab, or with `list --make` and `list --remove`, listed with `lists`; its mail placed at its gateways as well as each member's usual ones; an email to a list refused by Stalwart. Chapter 20: the commands. |
 | 1.7.0 | 2026-11-30 | Chapter 9 *Email to a list* (RP-6 1.5.0 §2.7): a list's mailbox at Stalwart, made with the list, keeping nothing; what the door asks of a list's email; the list's copy, from the list's address and sent from `postmaster@`; **Make mailbox** and `mailbox --address` for a list. Chapter 9 had said Stalwart refuses email to a list. |
+| 1.8.0 | 2026-12-02 | Chapter 9 *A gateway's credentials*: each registration issues one, the desk shows them as one line a key, a gateway from 0.1.0-beta.48 updates its record without a new one (RP-5 1.10.0 §6.4), and **Revoke** on that line stops the gateway. |
