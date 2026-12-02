@@ -755,6 +755,13 @@ HF (`KK4ODA/aether-hf`), but RadioPost is modem-independent.
   message or credential may still hold capitals: compare those with `address::same`, never
   refuse them. The post office folds mixed-case keys in `state.json` at start
   (`State::lowercase_addresses`); the client's address list and groups merge on read.
+- **Explain the work to the author** (the author's rule, 2026-12-02: "I want to be educated
+  about the inner workings of RadioPost"). A reply that reports a change or a finding ends with
+  a short explanation in simple terms: what went wrong or was missing, which parts of RadioPost
+  take part (the client, the gateway, the post office, the modem, a credential, a record) and
+  what each does there, and what the change makes them do now. It assumes no knowledge of the
+  code: a name from the code is explained the first time it appears, or left out. Numbers and
+  facts stay exact; only the words get simpler.
 - **Amateur radio rules**: nothing on the air is encrypted; every encoding is published; VARA is a
   black box — cite only its published documents (the TNC command list).
 - Figures: edit the generator, run it, check the render, commit the script and the SVGs together.
