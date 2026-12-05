@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.88.0 |
+| **Version** | 1.88.1 |
 | **Updated** | 2026-12-05 |
 | **Describes** | RadioPost 0.1.0-beta.51 |
 | **Licence** | CC BY 4.0 |
@@ -2286,8 +2286,11 @@ port and rate. The commands go in PowerShell. The gateway is off the air from st
    Session tab, under **Keying and drive**, **Key 1 s** keys the radio for one second with no
    audio.
 5. **Install Mercury** from [Mercury's releases](https://github.com/Rhizomatica/mercury/releases)
-   (`Mercury_HF_Modem_Setup.exe`). Open PowerShell in its folder, `C:\Program Files\MercuryHF`,
-   and run Mercury from there: it reads its settings from `mercury.ini` in the folder it starts in.
+   (`Mercury_HF_Modem_Setup.exe`), the release your callers run: Mercury 1.9.27 connects only to
+   1.9.27, and 1.9.25 and 1.9.26 only to each other (RP-4 §9.6). A caller on another release is
+   answered and never connected, and its Mercury logs that the versions do not connect. Open
+   PowerShell in its folder, `C:\Program Files\MercuryHF`, and run Mercury from there: it reads
+   its settings from `mercury.ini` in the folder it starts in.
    Use `mercury.exe`, the program without a window; `mercury-ui.exe` is the one with a window.
    List the sound cards:
 
@@ -3852,3 +3855,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.86.0 | 2026-12-05 | §31: Health checks the settings mail programs are given at `autoconfig.` and the post office's domain, IMAP on 993 and SMTP on 465, and says so in a grey line when they are missing (the server guide 1.9.0, chapter 10). |
 | 1.87.0 | 2026-12-05 | §4, §6, §18 and §35: Aether on another computer. Its address in **Modem**, its token in the new **Token** box (the client's under **Modem**, the gateway's in Setup, step 1), kept in `aether-tokens.json` and never shown again; Aether's `[control]` settings for it; what RadioPost says without the token; and `radiopost token` for the command line. §23: `radiopost-gateway modem --token`. §24: `aether-tokens.json`. |
 | 1.88.0 | 2026-12-05 | §37: what the client and the gateway say when Aether on another computer wants its token, refuses the one kept, or cannot be reached. §35: the SSH tunnel to Aether's window on port 8516, as in Aether's manual. |
+| 1.88.1 | 2026-12-05 | §18: install the Mercury release the callers run, since 1.9.27 connects only to 1.9.27, and 1.9.25 and 1.9.26 only to each other (RP-4 1.11.2 §9.6). A caller on Mercury 1.9.27 could not reach a gateway on an older one. |

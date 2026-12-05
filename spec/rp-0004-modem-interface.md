@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Stable |
-| **Version** | 1.11.1 |
+| **Version** | 1.11.2 |
 | **Updated** | 2026-12-05 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
@@ -765,8 +765,14 @@ left, not when the other host holds them.
 
 Mercury, Rhizomatica's open HF modem (GPL-3.0), offers a VARA-style TNC interface (its
 `docs/TNC.md`): commands and events as lines ended by CR on a control port (**8300** by default),
-the session's bytes on a data port, the next one. The adapter talks to it over TCP only. Mercury
-1.9.20 and later connect to each other on the air, and not to earlier ones.
+the session's bytes on a data port, the next one. The adapter talks to it over TCP only.
+
+Mercury connects on the air only to a Mercury of the same protocol revision, which its `CALL` and
+`ACCEPT` carry: 1.9.20 to 1.9.24 connect to each other, 1.9.25 and 1.9.26 to each other, and 1.9.27
+only to 1.9.27 (Mercury's `ARQ_CONNECT_MINOR_MIN`). An older Mercury still answers a newer one's
+call; the caller ignores the answer and logs that the versions do not connect, and neither host
+hears of a link. The adapter cannot tell which release it drives, since Mercury's `VERSION` names
+VARA. A gateway's Mercury and its callers' must therefore be of one group.
 
 | RPMI | Mercury |
 |---|---|
@@ -927,3 +933,4 @@ Data2G's broadcast groups and its KISS port are not carried by the adapter.
 | 1.10.0 | 2026-12-05 | §9.7, Data2G: its `DATA2G ON` and `VERSION` at `hello`, `BW1200`, callsigns of up to 10 characters with `/`, its reasons for an end, `SN` asked, `BUFFER` as delivery, `CQFRAME` for beacons and the stations heard, its own identification, and a link's `abort` as `DISCONNECT`, since its `ABORT` sends nothing on the air. Written from running RadioPost's adapter, and the conformance tester's A-01 to A-04, on two Data2G 1.0.0-beta1 joined by pipes. §9.2 names it. MINOR, announced (RP-0 §8.4): informative only, nothing for an implementation to do. |
 | 1.11.0 | 2026-12-05 | A call arriving, and a scan held for it (§4.2, §5): `caps.arriving` (§3) and the `arriving` event, which an adapter sends from its modem's `PENDING` and `CANCELPENDING` to a host that listens; `scan`'s `stay`, a stop that leaves the radio where it is; and what a host that drives other modems on a scanned radio does, from RadioPost Gateway answering on Aether, Mercury and Data2G on one radio (KK4ODA-1, 2026-12-05). §9.1: Aether's `scan.stop {stay: true}` and its scan kept still while the radio transmits for another program (its ADR-0129 §18). §9.2, §9.3, §9.6, §9.7: each modem's `PENDING` as `arriving`. §9.7: `call_s` as Data2G's `RETRIES`, from its tries timed on 1.0.0-beta1. Test vectors: `rpmi-conversations.json`'s scan conversation, a stop with `stay` and a malformed one. MINOR, announced (RP-0 §8.4): nothing for an implementation to do; a host ignores an event it does not know (§2), and an adapter that ignores `stay` sends the radio home as before. |
 | 1.11.1 | 2026-12-05 | §9.1: Aether on another computer. The adapter sends the token in Aether's settings (`[control] token`) as `Authorization: Bearer` on the WebSocket's opening request, keeps it apart from Aether's address, and answers a host whose Aether refused it for want of the token `no-modem` with a text that names the token. Asked for by an operator whose radio, and Aether, are in a barn and whose RadioPost runs in the house. PATCH, announced (RP-0 §8.4): nothing for an implementation to do. |
+| 1.11.2 | 2026-12-05 | §9.6: which Mercury releases connect to which, read from Mercury's source (`ARQ_CONNECT_MINOR_MIN`): 1.9.20 to 1.9.24, 1.9.25 and 1.9.26, and 1.9.27 alone. The sentence it replaces said 1.9.20 and later all connect. Found when a caller on Mercury 1.9.27 could not reach a gateway on an older Mercury. PATCH, announced (RP-0 §8.4): nothing for an implementation to do. |
