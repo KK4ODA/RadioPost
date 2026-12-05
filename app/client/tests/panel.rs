@@ -142,6 +142,49 @@ fn the_panel_keeps_other_pages_out() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Aether in the barn, RadioPost in the house: the Token box keeps the token an Aether on another
+/// computer asks for, says it is kept, never sends it back, and removes it when sent empty. Aether
+/// on this computer gets no Token box.
+#[test]
+fn a_token_is_kept_for_an_aether_on_another_computer() {
+    let dir = scratch("panel-token");
+    let base = dir.join("facundo");
+    store_for(&base, "device:facundo", "facundo");
+    let at = Panel::new(&base, None)
+        .start("127.0.0.1:0")
+        .expect("a port");
+    let c = Client { at };
+    let modem = |body: Value| c.post("/api/modem", &body);
+    let here = "ws://127.0.0.1:8515/v1";
+    assert_eq!(
+        modem(json!({"adapter": here})).expect("taken")["token"],
+        Value::Null,
+        "no Token box for Aether on this computer"
+    );
+    // an address for documentation (RFC 5737, TEST-NET-1), standing for the barn computer
+    let barn = "ws://192.0.2.20:8515/v1";
+    assert_eq!(
+        modem(json!({"adapter": barn})).expect("taken")["token"],
+        false
+    );
+    let kept = modem(json!({"adapter": barn, "token": "s3cret"})).expect("kept");
+    assert_eq!(kept["token"], true);
+    assert!(!kept.to_string().contains("s3cret"), "never sent back");
+    let tokens = radiopost_client::tokens::Tokens::in_dir(&base);
+    assert_eq!(tokens.token_for(barn).as_deref(), Some("s3cret"));
+    assert!(
+        modem(json!({"adapter": here, "token": "x"}))
+            .expect_err("refused")
+            .contains("asks a program on its own computer for no token")
+    );
+    assert_eq!(
+        modem(json!({"adapter": barn, "token": ""})).expect("removed")["token"],
+        false
+    );
+    assert_eq!(tokens.token_for(barn), None);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// What a user types in To and Cc: a name with its address in angle brackets, a quoted name with
 /// a comma in it, and semicolons between them; the message holds the addresses alone.
 #[test]

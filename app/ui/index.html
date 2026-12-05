@@ -120,6 +120,9 @@
         <label title="Aether HF's control API (ws://127.0.0.1:8515/v1, as Aether runs it), or an RPMI adapter's address: radiopost-tcp for a rehearsal over the Internet, rpmi-loopback for tests with no radio">Modem
           <input id="adapter" value="ws://127.0.0.1:8515/v1" spellcheck="false">
         </label>
+        <label id="token-row" hidden title="The token in the settings of the Aether named in Modem ([control] token). Aether on another computer asks for it; Aether on this computer does not. Kept on this computer for that address alone, and never shown again: type a new one to change it, or press Enter in the empty box to remove it">Token
+          <input id="aether-token" type="password" autocomplete="off" spellcheck="false">
+        </label>
         <p class="note" id="reports" title="Station-to-station sessions kept to report to the post office when there is Internet (RP-5 §6.6)"></p>
         <button class="quiet" id="report" title="Send the sessions kept to your post office over the Internet, so your mailbox and sent mail agree with what crossed the air (RP-5 §6.6)" hidden>Send session reports</button>
       </section>

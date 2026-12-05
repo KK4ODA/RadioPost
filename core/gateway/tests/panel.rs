@@ -149,6 +149,50 @@ fn the_panel_keeps_other_pages_out() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Aether in the barn, the gateway in the house: Setup's Token keeps the token the Aether named in
+/// Modem asks for, beside the gateway's settings and never in them, and says it is kept without
+/// sending it back. Left empty, it keeps the one kept; Aether on this computer is given none.
+#[test]
+fn setup_keeps_a_token_for_an_aether_on_another_computer() {
+    let dir = scratch("panel-token");
+    let gw = dir.join("gateway");
+    let page = Page {
+        at: Panel::new(Arc::new(Runner::new(&gw)), None)
+            .start("127.0.0.1:0")
+            .expect("a port"),
+    };
+    // an address for documentation (RFC 5737, TEST-NET-1), standing for the barn computer
+    let barn = "ws://192.0.2.20:8515/v1";
+    let setup = |modem: &str, token: &str| {
+        page.post(
+            "/api/setup",
+            &json!({"callsign": "KK4ODA-1", "modem": modem, "token": token}),
+        )
+    };
+    let state = setup(barn, "s3cret").expect("made");
+    assert_eq!(state["token"], true);
+    assert!(!state.to_string().contains("s3cret"), "never sent back");
+    let settings = std::fs::read_to_string(gw.join("gateway.json")).expect("the settings");
+    assert!(
+        !settings.contains("s3cret"),
+        "not in the settings: {settings}"
+    );
+    let tokens = radiopost_gateway::tokens::Tokens::in_dir(&gw);
+    assert_eq!(tokens.token_for(barn).as_deref(), Some("s3cret"));
+    // saved again with the box empty: the token stays
+    assert_eq!(setup(barn, "").expect("saved")["token"], true);
+    assert_eq!(tokens.token_for(barn).as_deref(), Some("s3cret"));
+    // Aether on this computer asks for none: no Token box, and a token is refused
+    let here = "ws://127.0.0.1:8515/v1";
+    assert_eq!(setup(here, "").expect("saved")["token"], Value::Null);
+    assert!(
+        setup(here, "x")
+            .expect_err("refused")
+            .contains("asks a program on its own computer for no token")
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Sets the gateway up through its panel, from nothing, as its operator does: its callsign and
 /// `modem`, its post office at `base` (before DNS has it), and its registration as KK4ODA with a
 /// client home that post office enrolled. Each step refused until the one before is done.

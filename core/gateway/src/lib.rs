@@ -13,6 +13,9 @@
 pub const LOG_FILE: &str = "gateway.log";
 
 pub use radiopost::logfile;
+/// The token an Aether on another computer asks for, kept in the gateway's folder
+/// ([`radiopost_aether::tokens`]): a program names the folder at its start, as it names its log.
+pub use radiopost_aether::tokens;
 
 pub mod forward;
 pub mod keys;

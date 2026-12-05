@@ -22,9 +22,13 @@ use rpmi::polled::PolledStream;
 use rpmi::tcp::MAX_LINE;
 use rpmi::wire::line_of;
 use tungstenite::client::IntoClientRequest;
+use tungstenite::handshake::HandshakeError;
+use tungstenite::http::StatusCode;
+use tungstenite::http::header::AUTHORIZATION;
 use tungstenite::{Message as Ws, WebSocket};
 
 use crate::bridge::{Bridge, Out};
+use crate::tokens;
 
 /// How long a read of Aether waits before the host's lines are looked at again.
 const POLL: Duration = Duration::from_millis(10);
@@ -119,28 +123,84 @@ pub fn listen_noting(
     Ok(local)
 }
 
+/// Why Aether could not be reached.
+enum Unreached {
+    /// Nothing answered at its address: Aether is not running there, or the address is wrong.
+    Nobody(String),
+    /// Aether turned the connection away for want of the token in its settings (HTTP 401):
+    /// `given`, whether one was sent, and the address it is kept under.
+    Token { given: bool, key: String },
+    /// Anything else, as it was said.
+    Other(String),
+}
+
+impl Unreached {
+    /// What the program's log is told: the whole of it.
+    fn detail(&self) -> String {
+        match self {
+            Unreached::Nobody(why) | Unreached::Other(why) => why.clone(),
+            Unreached::Token { .. } => self.for_host(),
+        }
+    }
+
+    /// What the host's `no-modem` says, in its user's words.
+    fn for_host(&self) -> String {
+        match self {
+            Unreached::Nobody(_) => "is it running?".to_owned(),
+            Unreached::Token { given: false, key } => format!(
+                "Aether asks for the token in its settings ([control] token), and none is kept \
+                 here for {key}"
+            ),
+            Unreached::Token { given: true, key } => format!(
+                "Aether refused the token kept here for {key}: it is not the one in its \
+                 settings ([control] token)"
+            ),
+            Unreached::Other(why) => why.clone(),
+        }
+    }
+}
+
 /// Opens the WebSocket to Aether's control API at `url` (`ws://`, on this machine or the
 /// station's network): the handshake waits up to [`HANDSHAKE`] for each read, and every read after
-/// it up to [`POLL`].
-fn open_aether(url: &str) -> Result<WebSocket<PolledStream>, String> {
-    let request = url.into_client_request().map_err(|e| e.to_string())?;
+/// it up to [`POLL`]. An Aether on another computer is given the token kept for it
+/// ([`tokens::for_aether`]) on the opening request, as `Authorization: Bearer`.
+fn open_aether(url: &str) -> Result<WebSocket<PolledStream>, Unreached> {
+    let mut request = url
+        .into_client_request()
+        .map_err(|e| Unreached::Other(e.to_string()))?;
     if request.uri().scheme_str() != Some("ws") {
-        return Err(format!("{url} is not a ws:// address"));
+        return Err(Unreached::Other(format!("{url} is not a ws:// address")));
     }
     let host = request
         .uri()
         .host()
-        .ok_or("the address names no host")?
+        .ok_or_else(|| Unreached::Other("the address names no host".into()))?
         .trim_start_matches('[')
         .trim_end_matches(']')
         .to_owned();
     let port = request.uri().port_u16().unwrap_or(80);
+    let token = tokens::for_aether(url);
+    if let Some(token) = &token {
+        let value = tokens::checked(token).map_err(Unreached::Other)?;
+        request.headers_mut().insert(AUTHORIZATION, value);
+    }
     let tcp = TcpStream::connect((host.as_str(), port))
-        .map_err(|e| format!("cannot connect to {host}:{port}: {e}"))?;
-    tcp.set_nodelay(true).map_err(|e| e.to_string())?;
-    let stream =
-        PolledStream::new(&tcp, Some(HANDSHAKE), "aether-ws-reader").map_err(|e| e.to_string())?;
-    let (ws, _) = tungstenite::client(request, stream).map_err(|e| e.to_string())?;
+        .map_err(|e| Unreached::Nobody(format!("cannot connect to {host}:{port}: {e}")))?;
+    tcp.set_nodelay(true)
+        .map_err(|e| Unreached::Other(e.to_string()))?;
+    let stream = PolledStream::new(&tcp, Some(HANDSHAKE), "aether-ws-reader")
+        .map_err(|e| Unreached::Other(e.to_string()))?;
+    let (ws, _) = tungstenite::client(request, stream).map_err(|e| match e {
+        HandshakeError::Failure(tungstenite::Error::Http(answer))
+            if answer.status() == StatusCode::UNAUTHORIZED =>
+        {
+            Unreached::Token {
+                given: token.is_some(),
+                key: tokens::key(url).unwrap_or_else(|| format!("{host}:{port}")),
+            }
+        }
+        e => Unreached::Other(e.to_string()),
+    })?;
     ws.get_ref().set_wait(Some(POLL));
     Ok(ws)
 }
@@ -194,6 +254,7 @@ fn serve_reaching(host: &TcpStream, aether: &str, note: &Note, log: Option<&Path
     };
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || read_host(reader, &tx));
+    let mut unreached_why = None;
     let mut ws = match open_aether(aether) {
         Ok(ws) => {
             if reach.reached() {
@@ -201,17 +262,18 @@ fn serve_reaching(host: &TcpStream, aether: &str, note: &Note, log: Option<&Path
             }
             Some(ws)
         }
-        Err(why) => {
+        Err(unreached) => {
+            let why = unreached.detail();
             if reach.missed(&why) {
                 note(&format!("Aether at {aether} could not be reached: {why}"));
             }
+            unreached_why = Some(unreached.for_host());
             None
         }
     };
-    let mut bridge = if ws.is_some() {
-        Bridge::new().offering_log(log.map(|p| p.display().to_string()))
-    } else {
-        Bridge::without_modem()
+    let mut bridge = match unreached_why {
+        None => Bridge::new().offering_log(log.map(|p| p.display().to_string())),
+        Some(why) => Bridge::without_modem_because(&why),
     };
     if let Some(why) = run(&mut bridge, &mut ws, host, &rx) {
         note(&format!(

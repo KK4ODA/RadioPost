@@ -15,6 +15,8 @@ use rpmi::tcp::Connection;
 use serde_json::{Value, json};
 use socket2::{Domain, Socket, Type};
 use tungstenite::Message;
+use tungstenite::handshake::server::{ErrorResponse, Request, Response};
+use tungstenite::http::StatusCode;
 
 /// A port of this machine that refuses every connection, as one with no Aether on it does, and
 /// that nothing else can take while the socket is kept: bound, not listening. A port that is only
@@ -196,12 +198,142 @@ fn an_aether_that_cannot_be_reached_is_said_so() {
         r#"{"op":"hello","id":1,"version":[1,1],"app":"radiopost-gateway test"}"#,
     );
     assert_eq!(hello["code"], "no-modem", "{hello}");
+    assert_eq!(hello["text"], "is it running?", "{hello}");
     let said = said.lock().expect("notes").clone();
     assert!(
         said.iter()
             .any(|l| l.starts_with(&format!("Aether at {aether} could not be reached: "))),
         "{said:?}"
     );
+}
+
+/// A stand-in Aether bound to the network, as `[control] bind` and `token` set it: a connection
+/// that does not present `Bearer <token>` on its opening request is answered HTTP 401, as
+/// Aether's control server answers it. What each opening request carried comes out of the
+/// receiver.
+fn aether_asking_for(token: &'static str) -> (String, mpsc::Receiver<Option<String>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
+    let url = format!("ws://{}/v1", listener.local_addr().expect("bound"));
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let tx = tx.clone();
+            thread::spawn(move || {
+                #[expect(
+                    clippy::result_large_err,
+                    reason = "the shape tungstenite's accept_hdr asks of its callback"
+                )]
+                let check = |request: &Request, response: Response| {
+                    let given = request
+                        .headers()
+                        .get("authorization")
+                        .and_then(|v| v.to_str().ok())
+                        .map(str::to_owned);
+                    let _ = tx.send(given.clone());
+                    if given.as_deref() == Some(&format!("Bearer {token}")) {
+                        Ok(response)
+                    } else {
+                        let mut refused = ErrorResponse::new(Some(
+                            r#"{"ok":false,"error":{"code":"unauthorised"}}"#.to_owned(),
+                        ));
+                        *refused.status_mut() = StatusCode::UNAUTHORIZED;
+                        Err(refused)
+                    }
+                };
+                let Ok(mut ws) = tungstenite::accept_hdr(stream, check) else {
+                    return;
+                };
+                while let Ok(message) = ws.read() {
+                    let Message::Text(text) = message else {
+                        continue;
+                    };
+                    let request: Value = serde_json::from_str(&text).expect("JSON");
+                    if ws
+                        .send(Message::text(answer(&request).to_string()))
+                        .is_err()
+                    {
+                        return;
+                    }
+                }
+            });
+        }
+    });
+    (url, rx)
+}
+
+/// Aether in the barn, RadioPost in the house: the token kept for its address goes on the
+/// WebSocket's opening request, and an Aether that wants one and gets none, or another, is said
+/// to want its token, not to be away.
+#[test]
+fn an_aether_on_the_network_is_given_its_token() {
+    let (aether, given) = aether_asking_for("s3cret");
+    let dir = std::env::temp_dir().join(format!("radiopost-aether-token-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("a folder");
+    radiopost_aether::tokens::keep_in(&dir);
+    let key = radiopost_aether::tokens::key(&aether).expect("a ws:// address");
+    let keep = |token: Option<&str>| {
+        let file = token.map_or_else(|| json!({}), |t| json!({ &key: t }));
+        std::fs::write(dir.join(radiopost_aether::tokens::FILE), file.to_string())
+            .expect("written");
+    };
+    let (note, said) = notes();
+    let at = radiopost_aether::serve::listen_noting("127.0.0.1:0", &aether, note, None)
+        .expect("an adapter");
+    let hello = r#"{"op":"hello","id":1,"version":[1,1],"app":"RadioPost client test"}"#;
+
+    keep(None);
+    let mut host = Connection::open(at).expect("the adapter");
+    let refused = ask(&mut host, hello);
+    assert_eq!(refused["code"], "no-modem", "{refused}");
+    assert_eq!(
+        refused["text"],
+        format!(
+            "Aether asks for the token in its settings ([control] token), and none is kept \
+             here for {key}"
+        )
+    );
+    assert_eq!(given.recv().expect("an opening"), None);
+    host.close();
+
+    keep(Some("not it"));
+    let mut host = Connection::open(at).expect("the adapter");
+    let refused = ask(&mut host, hello);
+    assert_eq!(
+        refused["text"],
+        format!(
+            "Aether refused the token kept here for {key}: it is not the one in its settings \
+             ([control] token)"
+        )
+    );
+    assert_eq!(
+        given.recv().expect("an opening").as_deref(),
+        Some("Bearer not it")
+    );
+    host.close();
+
+    // set meanwhile, the token goes with the next connection: the adapter runs on
+    keep(Some("s3cret"));
+    let mut host = Connection::open(at).expect("the adapter");
+    assert_eq!(ask(&mut host, hello)["op"], "hello");
+    assert_eq!(
+        given.recv().expect("an opening").as_deref(),
+        Some("Bearer s3cret")
+    );
+
+    // the program's log names the refusals and never the token
+    let said = said.lock().expect("notes").clone();
+    assert!(said.iter().any(|l| l.contains("none is kept")), "{said:?}");
+    assert!(
+        said.iter().any(|l| l.contains("refused the token")),
+        "{said:?}"
+    );
+    assert!(
+        said.iter()
+            .all(|l| !l.contains("s3cret") && !l.contains("not it")),
+        "{said:?}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// A host that opens the modem again every few seconds while Aether is away (a gateway waiting for

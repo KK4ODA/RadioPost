@@ -454,6 +454,12 @@ impl Panel {
         let at_start = body["answer_at_start"].as_bool().unwrap_or(true);
         let report_status = body["report_status"].as_bool().unwrap_or(true);
         let copies = copies_of(&body["copies"])?;
+        // the token an Aether on another computer asks for (RP-4 §9.1), kept apart from the
+        // settings and never sent back; left empty, the one kept stays
+        let token = text(body, "token");
+        if !token.is_empty() {
+            radiopost_aether::tokens::Tokens::in_dir(dir).set(&modem, token)?;
+        }
         match Settings::load(dir) {
             Ok(mut s) => {
                 s.callsign = callsign;
@@ -656,6 +662,12 @@ impl Panel {
             "last_record": operator::last_record(dir),
             "held": held_summary(dir),
             "aether": AETHER,
+            // whether a token is kept for the first modem, an Aether on another computer: null
+            // for an Aether on this computer or another modem, which ask for none
+            "token": settings.as_ref().and_then(|s| {
+                radiopost_aether::tokens::elsewhere(&s.modem)
+                    .then(|| radiopost_aether::tokens::Tokens::in_dir(dir).has(&s.modem))
+            }),
             "update": self.updates.status(),
         })
     }

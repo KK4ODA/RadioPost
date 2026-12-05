@@ -131,6 +131,19 @@ HF (`KK4ODA/aether-hf`), but RadioPost is modem-independent.
   --release -p aetherd`, which needs `libasound2-dev`). Writing it settled five details of §9.1
   (RP-4 0.4.1). `clippy.toml` is at the repository's root, so every crate finds it. CI's clippy is
   the newest stable (1.99 added `assert_is_empty`): run `rustup update stable` before linting.
+  **Aether on another computer** (RP-4 1.11.1 §9.1, 2026-12-05; asked for by an operator whose radio
+  and Pi are in a barn): Aether binds off loopback only with `[control] token` and asks another
+  computer for `Authorization: Bearer <token>`. `radiopost_aether::tokens` keeps the token in
+  `aether-tokens.json` (0600) by host and port, never in the address, which the gateway's page
+  shows in large type and the logs carry; each program names the folder at its start beside its
+  log (`tokens::keep_in`: the client's first home, the gateway's folder; the shells too). The
+  adapter reads it at each WebSocket it opens, and says a 401 as `no-modem` naming the token
+  (`Unreached`, `Bridge::without_modem_because`); the client then says `the modem at … cannot be
+  reached: <the adapter's text>`. The client's **Token** under **Modem** (`/api/modem {token}`,
+  answered `token` true, false, or null for no box), the gateway's in Setup (the state's `token`),
+  `radiopost token ADDR` and `radiopost-gateway modem --token ADDR` (the token from standard
+  input), the standalone adapter's `--tokens DIR`. Aether's own panel cannot send a token from a
+  browser, so it is still reached at the radio's computer or through an SSH tunnel.
   `app/client` (`radiopost-client`, the `radiopost` program, a member of the core workspace) is
   the client: home directory store, composing (NFC, LF), and `session::call`/`answer` over any
   RPMI adapter; `rpmi-loopback` serves the simulated channel for running two clients by hand. A

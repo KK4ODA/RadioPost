@@ -716,9 +716,14 @@ impl Modem {
                     let op = request.get("op").and_then(Value::as_str).unwrap_or("");
                     self.note(|t| t.refused(op, code));
                     if code == "no-modem" {
+                        // the adapter says why when it knows: an Aether on another computer
+                        // that wants its token is running, and must not be asked whether it is
                         return Err(format!(
-                            "the modem at {} cannot be reached: is it running?",
-                            self.name
+                            "the modem at {} cannot be reached: {}",
+                            self.name,
+                            text.as_deref()
+                                .filter(|t| !t.is_empty())
+                                .unwrap_or("is it running?")
                         ));
                     }
                     return Err(format!(

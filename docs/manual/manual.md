@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.86.0 |
+| **Version** | 1.87.0 |
 | **Updated** | 2026-12-05 |
 | **Describes** | RadioPost 0.1.0-beta.50 |
 | **Licence** | CC BY 4.0 |
@@ -267,8 +267,9 @@ them:
 Stop the adapters running from the folder first, and start them again after.
 
 **Where RadioPost keeps your things.** In the folder `.radiopost` in your home folder. On
-Windows that is `C:\Users\<you>\.radiopost`. It holds your key, your credential, your mail and
-the log `radiopost.log`. Back it up as you would any mail.
+Windows that is `C:\Users\<you>\.radiopost`. It holds your key, your credential, your mail,
+the log `radiopost.log`, and the token of an Aether on another computer, `aether-tokens.json`.
+Back it up as you would any mail.
 
 Your favourites, blocks and gateways of your own are in `selection/gateways.json`. RadioPost
 also keeps a record of every call you place, in its folder `selection/attempts`: the station
@@ -412,7 +413,9 @@ again with a new code**.
    click it and it stays in, its lamp lit, and reads **Listening for P2P**. RadioPost then answers
    station-to-station calls to your callsign until you click it again. **Modem** is where
    RadioPost finds Aether, `ws://127.0.0.1:8515/v1`. Change it only if Aether's control port is
-   not the usual one, or to call with another modem ([8.4](#84-calling-with-mercury)).
+   not the usual one, to call with another modem ([8.4](#84-calling-with-mercury)), or when
+   Aether runs on another computer. A **Token** box then shows under it
+   ([35](#35-radiopost-and-aether-hf)).
 6. **The folder or message you are looking at.** Click a row to read it. A paperclip marks a
    message with files. A faded one means its files are held at the post office
    ([9](#9-reading-your-mail)). Rest the mouse on it to see how many and how large.
@@ -2033,7 +2036,9 @@ Click **Set up the gateway**. Setup has three steps.
 1. **Callsign**: yours with an SSID, such as `KK4ODA-1`. Callers call this.
 2. **Modem**: leave `ws://127.0.0.1:8515/v1`, where Aether listens on the same computer. For a
    gateway on another modem, give its adapter's address, such as `127.0.0.1:8600`
-   ([A gateway on another modem](#a-gateway-on-another-modem)).
+   ([A gateway on another modem](#a-gateway-on-another-modem)). For Aether on another computer,
+   give its address, such as `ws://barn-pi:8515/v1`, and Aether's token in **Token**, which shows
+   under it ([35](#35-radiopost-and-aether-hf)). Left empty, **Token** keeps the one kept.
 3. **More modems**: leave it empty, unless the gateway is to answer on other modems too
    ([More than one modem](#more-than-one-modem)).
 4. **Country**: where the gateway operates, in two letters, such as `US`. It decides which
@@ -2966,6 +2971,7 @@ Useful commands:
 | `radiopost-gateway forward --to N1CALL-10` | Call a partner once, when the gateway is not answering. |
 | `radiopost-gateway windows` | The forwarding windows, and whether each may be published. |
 | `radiopost-gateway scan --dial 3.590 --dial 7.101` | Scan these channels from the next start, the first home (`--off` to stop; `scan` alone lists them). |
+| `radiopost-gateway modem --token ws://barn-pi:8515/v1` | Keep the token the Aether there asks for, typed on the next line, so that it is in no command line. An empty line removes it. |
 | `radiopost-gateway status --off` | Stop reporting the gateway's status, and withdraw what it reported (`--on` to report again; `status` alone says which). |
 | `sudo radiopost-gateway update` | Install the newest release, then restart the service. |
 
@@ -2982,6 +2988,7 @@ In the folder `.radiopost-gateway` in your home folder (Setup's last line says w
 | `store.json` | Copies placed ahead, sessions waiting to be reported, and what it knows of partners. Keep it. |
 | `sessions.json` | The last 200 sessions. |
 | `refused.json` | The callers you refuse. |
+| `aether-tokens.json` | The token of each Aether on another computer, by its address. Only you can read it. |
 | `gateway.log` | The log, with the date and time (UTC). Past 2 MB it becomes `gateway.log.old`. |
 
 ---
@@ -3426,6 +3433,32 @@ RadioPost is the mail program. Aether HF is the modem. Each is set up in its own
 into Aether. Aether's Setup step 1 keeps the **Aether callsign**, for Aether standalone use; while
 a RadioPost program holds a callsign, the note after that box names it and the program.
 
+**Aether on another computer.** Aether runs on the computer at the radio: it needs the sound card
+and the radio's keying. RadioPost can run on another computer on your network, with the radio in
+a barn and RadioPost in the house, say. Aether takes a connection from another computer only with
+a token in its settings. On the radio's computer, give the `[control]` section of Aether's
+`station.toml` ([where Aether keeps its files](https://github.com/KK4ODA/aether-hf/blob/master/docs/manual/manual.md#4-installing-aether))
+every address of the computer and a long random token of your own, then restart Aether:
+
+```toml
+[control]
+bind = "0.0.0.0:8515"
+token = "a long random string"
+```
+
+In RadioPost, put the radio computer's name or address in **Modem**, such as
+`ws://barn-pi:8515/v1`. A **Token** box shows under it. Type the token and press Enter. RadioPost
+keeps it on this computer, in `aether-tokens.json` in its folder, and never shows it again: the
+box says *kept*. To remove it, press Enter in the empty box. RadioPost Gateway has its **Token**
+under **Modem** in Setup, step 1. On the command line, `radiopost token ws://barn-pi:8515/v1` and
+`radiopost-gateway modem --token ws://barn-pi:8515/v1` keep the token typed on the next line.
+Without the token, or with another, RadioPost says that Aether asks for its token, and does not
+call. The token crosses your network unencrypted. It keeps others on your network from keying
+your radio. It is no protection across the Internet: reach Aether there through a VPN or an SSH
+tunnel. Aether's own window cannot send the token from a browser on another computer. Open it at
+the radio's computer, or through an SSH tunnel (`ssh -L 8515:127.0.0.1:8515 barn-pi`, then
+`http://127.0.0.1:8515/`).
+
 **External programs.** Leave Aether's **External programs** (its Setup step 5) unchecked for
 RadioPost: they are programs written for VARA, such as Winlink Express, VarAC and RMS Trimode,
 and RadioPost is not one. Tick it only when one of them runs on the station too.
@@ -3813,3 +3846,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.84.0 | 2026-12-05 | Section 18: *Aether, Mercury and Data2G on one radio*, the whole set-up in order, with each program's ports, the gateway's Setup for three modems, the log's lines and one `gateway-helpers.bat` that starts all five helpers (new Figure 48; later figures renumbered); *More than one modem*'s table points to it. Sections 8.5 and 18: Data2G 1.0 is a pre-release, v1.0.0-beta1, listed below v0.6.1, which GitHub marks *Latest*; an adapter that prints only its usage, ending `[--fm]`, is from before 0.1.0-beta.49. Section 4: `radiopost update` brings the tools folder up to date. |
 | 1.85.0 | 2026-12-05 | Section 18: *Scanning with more than one modem*, a gateway that scans with Mercury and Data2G on Aether's radio: the scan holds on the dial where one of their calls arrives and starts again 15 s after it ends, with the log's lines; Aether 0.2.0-beta.191 and later keep the radio still while it transmits for another program; how to list the channels, and how long each modem's callers keep trying (Data2G's adapter asks for more tries; Mercury cannot be asked). **Scan these channels** takes the dials of Aether's channels, and other modems may list the same dials; *Aether and Mercury on one radio* and the three-modem set-up clear it only for the first test. |
 | 1.86.0 | 2026-12-05 | §31: Health checks the settings mail programs are given at `autoconfig.` and the post office's domain, IMAP on 993 and SMTP on 465, and says so in a grey line when they are missing (the server guide 1.9.0, chapter 10). |
+| 1.87.0 | 2026-12-05 | §4, §6, §18 and §35: Aether on another computer. Its address in **Modem**, its token in the new **Token** box (the client's under **Modem**, the gateway's in Setup, step 1), kept in `aether-tokens.json` and never shown again; Aether's `[control]` settings for it; what RadioPost says without the token; and `radiopost token` for the command line. §23: `radiopost-gateway modem --token`. §24: `aether-tokens.json`. |

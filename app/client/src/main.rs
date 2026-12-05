@@ -107,6 +107,9 @@ usage: radiopost [--home DIR] [--as CALLSIGN] COMMAND ...
   listen [SESSION OPTIONS] answer one P2P call, station to station (RP-3 §10), then stop
   panel [--port N] [--ui DIR]
                            serve the client's panel on this computer (port 8620) and say where
+  token ws://HOST:PORT/v1  keep the token the Aether there, on another computer, asks for
+                           ([control] token in its settings), read from standard input so that
+                           it is in no command line; an empty line removes the one kept
   update                   replace radiopost, and the other RadioPost programs beside it, with the
                            newest release's, their signature checked with the project's key
                            (the desktop application updates itself from its own window)
@@ -763,6 +766,8 @@ fn run(words: &[String]) -> Result<(), Error> {
     // what the program says, and any panic, in a file of the home's: a window's log is gone
     // once it closes (2026-11-12)
     radiopost::logfile::keep_in(&base.join(radiopost_client::LOG_FILE));
+    // the token an Aether on another computer asks for, kept with the computer's own files
+    radiopost_aether::tokens::keep_in(&base);
     let mut store = Store::open(&match &as_flag {
         Some(who) => callsigns::find(&base, who)?.home,
         None => callsigns::chosen(&base),
@@ -1281,6 +1286,21 @@ fn run(words: &[String]) -> Result<(), Error> {
             println!("the panel is at http://{at}/");
             loop {
                 std::thread::park();
+            }
+        }
+        "token" => {
+            // from standard input, not the command line, which other users of the computer can
+            // read while it runs and the shell keeps
+            let at = args.rest.first().ok_or("token ws://HOST:PORT/v1")?;
+            let mut token = String::new();
+            std::io::stdin()
+                .read_line(&mut token)
+                .map_err(|e| format!("the token from standard input: {e}"))?;
+            radiopost_aether::tokens::Tokens::in_dir(&base).set(at, &token)?;
+            if token.trim().is_empty() {
+                println!("no token is kept for {at}");
+            } else {
+                println!("the token for {at} is kept, and goes with the next connection");
             }
         }
         "listen" => {

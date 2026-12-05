@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Stable |
-| **Version** | 1.11.0 |
+| **Version** | 1.11.1 |
 | **Updated** | 2026-12-05 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
@@ -537,6 +537,18 @@ is down answers nobody, though probes are still answered. A one-shot `POST /v1/<
 holds no claim. Aether says it has claims by `status.claims`; for an Aether without them, see the
 end of this section.
 
+**Aether on another computer.** A station whose radio, and so Aether, is in a barn can run
+RadioPost on the computer in the house, with Aether's address in the network
+(`ws://barn-pi:8515/v1`). Aether binds its control API to another interface only with a token in
+its settings (`[control] token`). It asks a connection from another computer for that token, as
+`Authorization: Bearer <token>` on the WebSocket's opening request, and answers HTTP 401 without
+it; a connection from its own computer needs none. The adapter sends the token its program keeps
+for Aether's host and port. It keeps the token apart from Aether's address, which programs show
+and write in their logs. A host whose Aether answered 401 is answered `no-modem` with a text that
+names the token, since such an Aether is running. The token crosses the network in the clear: it
+keeps others on the station's own network from keying the radio, and is no protection across the
+Internet.
+
 | RPMI | Aether control API |
 |---|---|
 | `hello` | `status` and `capabilities`: `caps.shared` is true when `status.claims` is present, and `caps.bandwidths` are the ones Aether runs (`capabilities.bandwidths_hz`, or `bandwidth_hz` alone where an Aether lists none). `delivery`, `broadcast`, `quality`, `busy`, `regulatory` and `tone` are true, and `max_links` is 1. `modem` is `Aether HF` and `status.version`. Then, when shared, `hello {app}` with the host's `app` (below, *A host between calls*). |
@@ -914,3 +926,4 @@ Data2G's broadcast groups and its KISS port are not carried by the adapter.
 | 1.9.0 | 2026-11-28 | `beacon-sent`'s and `heard`'s `form` and `width_hz` (§4.4, §5): how a beacon went on the air, apart from the bandwidth the station runs, which a beacon states. An operator on the air read his listening station's 2300 Hz as the width of its beacon, which is 400 Hz on Aether's tone floor at either bandwidth, and looked for a way to change it. §9.1: Aether's beacon's `rung`, `kind` and `width_hz`, and a heard beacon's mode from `capabilities.modes`. The simulated modem sends neither member, so the test vectors are unchanged. MINOR, announced (RP-0 §8.4): nothing for an implementation to do; a host that ignores the members shows what it did. |
 | 1.10.0 | 2026-12-05 | §9.7, Data2G: its `DATA2G ON` and `VERSION` at `hello`, `BW1200`, callsigns of up to 10 characters with `/`, its reasons for an end, `SN` asked, `BUFFER` as delivery, `CQFRAME` for beacons and the stations heard, its own identification, and a link's `abort` as `DISCONNECT`, since its `ABORT` sends nothing on the air. Written from running RadioPost's adapter, and the conformance tester's A-01 to A-04, on two Data2G 1.0.0-beta1 joined by pipes. §9.2 names it. MINOR, announced (RP-0 §8.4): informative only, nothing for an implementation to do. |
 | 1.11.0 | 2026-12-05 | A call arriving, and a scan held for it (§4.2, §5): `caps.arriving` (§3) and the `arriving` event, which an adapter sends from its modem's `PENDING` and `CANCELPENDING` to a host that listens; `scan`'s `stay`, a stop that leaves the radio where it is; and what a host that drives other modems on a scanned radio does, from RadioPost Gateway answering on Aether, Mercury and Data2G on one radio (KK4ODA-1, 2026-12-05). §9.1: Aether's `scan.stop {stay: true}` and its scan kept still while the radio transmits for another program (its ADR-0129 §18). §9.2, §9.3, §9.6, §9.7: each modem's `PENDING` as `arriving`. §9.7: `call_s` as Data2G's `RETRIES`, from its tries timed on 1.0.0-beta1. Test vectors: `rpmi-conversations.json`'s scan conversation, a stop with `stay` and a malformed one. MINOR, announced (RP-0 §8.4): nothing for an implementation to do; a host ignores an event it does not know (§2), and an adapter that ignores `stay` sends the radio home as before. |
+| 1.11.1 | 2026-12-05 | §9.1: Aether on another computer. The adapter sends the token in Aether's settings (`[control] token`) as `Authorization: Bearer` on the WebSocket's opening request, keeps it apart from Aether's address, and answers a host whose Aether refused it for want of the token `no-modem` with a text that names the token. Asked for by an operator whose radio, and Aether, are in a barn and whose RadioPost runs in the house. PATCH, announced (RP-0 §8.4): nothing for an implementation to do. |

@@ -27,6 +27,10 @@ directory, as the RadioPost Gateway app has it.
   modem --add ADDR | --remove ADDR
                      answer on one more modem, or no longer on it (W26): one session at a
                      time, the other modems not answering while one carries a session
+  modem --token ADDR
+                     keep the token the Aether at ADDR, on another computer, asks for
+                     ([control] token in its settings), read from standard input so that
+                     it is in no command line; an empty line removes the one kept
   modems             the modems the gateway answers on, the first first
   accounts [--home HOME]
                      the accounts of the RadioPost app on this computer (HOME, else
@@ -467,6 +471,24 @@ fn modems(dir: &Path, a: &Args, command: &str) -> Result<(), String> {
         }
         return Ok(());
     }
+    if let Some(m) = a.one("--token") {
+        // from standard input, not the command line, which other users of the computer can
+        // read while it runs and the shell keeps
+        let mut token = String::new();
+        std::io::stdin()
+            .read_line(&mut token)
+            .map_err(|e| format!("the token from standard input: {e}"))?;
+        radiopost_aether::tokens::Tokens::in_dir(dir).set(&m, &token)?;
+        println!(
+            "{}",
+            if token.trim().is_empty() {
+                format!("no token is kept for {m}")
+            } else {
+                format!("the token for {m} is kept, and goes with the gateway's next connection")
+            }
+        );
+        return Ok(());
+    }
     if let Some(m) = a.one("--add") {
         if m == s.modem || s.more_modems.contains(&m) {
             return Err(format!("the gateway answers on {m} already"));
@@ -694,6 +716,8 @@ fn main() -> ExitCode {
     // what the gateway says, and any panic, in its own folder's log file
     radiopost::logfile::keep_in(&dir.join(radiopost_gateway::LOG_FILE));
     radiopost::logfile::record_panics();
+    // the token an Aether on another computer asks for, kept in the gateway's folder
+    radiopost_aether::tokens::keep_in(&dir);
     match run(&dir, &a, &command) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {

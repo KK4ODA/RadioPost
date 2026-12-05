@@ -4658,7 +4658,34 @@ function adapter() {
 // holds a connection to Aether that names it there (app/client/src/presence.rs). Quiet: a panel
 // that cannot take it says nothing here.
 function tellModem() {
-  api("modem", {adapter: adapter()}).catch(() => { /* the next change or call tells it */ });
+  api("modem", {adapter: adapter()})
+    .then((r) => showToken(r && r.token))
+    .catch(() => { /* the next change or call tells it */ });
+}
+
+// The Token box, under Modem, for an Aether on another computer alone (`kept` null: Aether on
+// this computer, or another modem). The panel keeps the token and never sends it back: the box
+// says whether one is kept, and is emptied once a token typed in it is taken (`taken`), never
+// while one is being typed (the Modem box's change comes as the Token box is clicked).
+function showToken(kept, taken = false) {
+  const box = $("aether-token");
+  $("token-row").hidden = kept === null || kept === undefined;
+  if (taken) box.value = "";
+  box.placeholder = kept ? "kept" : "none kept";
+}
+
+// a token typed for the Aether named in Modem, or Enter in the empty box to remove the one kept
+async function tellToken() {
+  const box = $("aether-token");
+  const token = box.value;
+  if (!token && box.placeholder !== "kept") return;
+  try {
+    const r = await api("modem", {adapter: adapter(), token});
+    showToken(r && r.token, true);
+    toast(token ? "Token kept for this Aether" : "Token removed");
+  } catch (e) {
+    toast(e.message, true);
+  }
 }
 
 // A call. A P2P call to a listed gateway's callsign is not placed: the panel says whom to call
@@ -6897,6 +6924,10 @@ function wire() {
   } catch { /* not kept */ }
   tellModem();
   $("adapter").addEventListener("change", tellModem);
+  $("aether-token").addEventListener("change", tellToken);
+  $("aether-token").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !$("aether-token").value) tellToken();
+  });
   for (const b of document.querySelectorAll("[data-folder]")) {
     b.addEventListener("click", () => openFolder(b.dataset.folder));
   }

@@ -294,12 +294,37 @@ function scanLine(scan) {
   return `Scanning ${scan.dials.length} channels${at}.${last}`;
 }
 
+// Whether a token is kept for the first modem, an Aether on another computer (the state's
+// `token`): the panel keeps it and never sends it back.
+let tokenKept = false;
+
+// Whether `url` names Aether on another computer: a ws:// address whose host is not this
+// computer's own. Only such an Aether asks for a token (RP-4 §9.1).
+function aetherElsewhere(url) {
+  let u;
+  try { u = new URL(url.trim()); } catch { return false; }
+  if (u.protocol !== "ws:") return false;
+  const host = u.hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  return !(host === "localhost" || /^127\./.test(host) || host === "::1");
+}
+
+// The Token box under Modem: shown while Modem names Aether on another computer, empty, saying
+// whether one is kept for the address the gateway was saved with.
+function showToken() {
+  const g = $("gateway-form").elements;
+  $("token-row").hidden = !aetherElsewhere(g.modem.value);
+  g.token.value = "";
+  g.token.placeholder = tokenKept ? "kept" : "none kept";
+}
+
 function fillForms(s) {
   formsFilled = true;
   const g = $("gateway-form").elements;
   const settings = s.settings;
   g.callsign.value = settings ? settings.callsign : "";
   g.modem.value = settings ? settings.modem : s.aether;
+  tokenKept = s.token === true;
+  showToken();
   g.more_modems.value = settings ? (settings.more_modems || []).join("\n") : "";
   g.country.value = settings ? settings.country : "US";
   g.operator_checks_rules.checked = settings ? settings.operator_checks_rules : false;
@@ -882,12 +907,16 @@ $("setup-open").addEventListener("click", () => show("setup"));
 $("setup-go").addEventListener("click", () => show("setup"));
 $("back").addEventListener("click", () => show("station"));
 $("add-channel").addEventListener("click", () => addChannel());
+$("gateway-form").elements.modem.addEventListener("input", () => {
+  $("token-row").hidden = !aetherElsewhere($("gateway-form").elements.modem.value);
+});
 
 $("gateway-form").addEventListener("submit", (e) => {
   e.preventDefault();
   const f = e.target.elements;
   act("setup", {
     callsign: f.callsign.value, modem: f.modem.value, country: f.country.value,
+    token: $("token-row").hidden ? "" : f.token.value,
     more_modems: f.more_modems.value.split("\n").map((m) => m.trim()).filter(Boolean),
     operator_checks_rules: f.operator_checks_rules.checked,
     answer_at_start: f.answer_at_start.checked,
@@ -896,7 +925,12 @@ $("gateway-form").addEventListener("submit", (e) => {
       ? {users: Number(f.copies_users.value), days: Number(f.copies_days.value),
          max_air_bytes: Math.round(Number(f.copies_kb.value) * 1024)}
       : null,
-  }, (s) => { render(s); toast(s.credential ? "Saved. Register again so the post office knows." : "Saved."); });
+  }, (s) => {
+    render(s);
+    tokenKept = s.token === true;
+    showToken();
+    toast(s.credential ? "Saved. Register again so the post office knows." : "Saved.");
+  });
 });
 
 // a record's daily listening windows (RP-5 §4.4) as the form types them: 18:00-02:00, 08:00-10:00

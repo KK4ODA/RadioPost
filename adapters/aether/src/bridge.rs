@@ -163,6 +163,8 @@ struct Link {
 pub struct Bridge {
     hello: bool,
     modem_lost: bool,
+    /// Why Aether could not be reached when the host connected, as its `no-modem` says it.
+    unreached: Option<String>,
     shared: bool,
     app: String,
     bandwidth_hz: Option<i64>,
@@ -384,6 +386,16 @@ impl Bridge {
         }
     }
 
+    /// [`Bridge::without_modem`], its `no-modem` saying `why`: an Aether on another computer that
+    /// asks for a token is no Aether that is not running, and the host's user is told which.
+    #[must_use]
+    pub fn without_modem_because(why: &str) -> Bridge {
+        Bridge {
+            unreached: Some(why.to_owned()),
+            ..Bridge::without_modem()
+        }
+    }
+
     /// The program's own log file, offered to Aether once the host has said hello, for the files
     /// a station shares when something went wrong (Aether's `share.include`, from 0.2.0-beta.150;
     /// an earlier Aether says it has no such method, and the answer is not awaited). The log is
@@ -458,11 +470,11 @@ impl Bridge {
             ];
         }
         if self.modem_lost {
-            return vec![Out::Host(error(
-                rid_ref,
-                "no-modem",
-                "Aether cannot be reached",
-            ))];
+            let text = self
+                .unreached
+                .as_deref()
+                .unwrap_or("Aether cannot be reached");
+            return vec![Out::Host(error(rid_ref, "no-modem", text))];
         }
         match request {
             Request::Hello { app, .. } => {

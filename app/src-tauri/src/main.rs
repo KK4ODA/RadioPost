@@ -362,6 +362,8 @@ fn main() {
     // what the panel says, and any panic, in the home's log file: the window's log is gone
     // once it closes (2026-11-12)
     radiopost_client::logfile::keep_in(&home.join(radiopost_client::LOG_FILE));
+    // the token an Aether on another computer asks for, kept with the computer's own files
+    radiopost_client::tokens::keep_in(&home);
     radiopost_client::logfile::record_panics();
     radiopost_client::logfile::line(&format!("RadioPost {} starts", env!("CARGO_PKG_VERSION")));
     // the context first: it says where the installer put the program's resources, the engine,

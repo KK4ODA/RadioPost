@@ -1345,11 +1345,22 @@ impl Panel {
             }
             (Method::Post, "/api/modem") => {
                 // the page's Modem box, when it loads and when it changes: the app's connection
-                // between calls follows it (only to Aether), and the modem is asked its name
+                // between calls follows it (only to Aether), and the modem is asked its name.
+                // With `token`, its Token box: what an Aether on another computer asks for,
+                // kept for that address (an empty one removes it) and never sent back
                 let adapter = modem_or_default(&text("adapter"));
+                let tokens = radiopost_aether::tokens::Tokens::in_dir(&self.base);
+                if let Some(token) = body["token"].as_str() {
+                    tokens.set(&adapter, token)?;
+                }
                 self.presence.set_modem(&adapter);
                 self.learn_modem(&adapter, true);
-                Ok(json!({}))
+                // the Token box shows for an Aether on another computer alone; `token` says
+                // whether one is kept for it
+                let elsewhere = radiopost_aether::tokens::elsewhere(&adapter);
+                Ok(json!({
+                    "token": elsewhere.then(|| tokens.has(&adapter)),
+                }))
             }
             (_, "/api/gateways" | "/api/grid" | "/api/waiting" | "/api/fetch") => {
                 self.gateway_side(method, path, body, param("at").parse().ok())

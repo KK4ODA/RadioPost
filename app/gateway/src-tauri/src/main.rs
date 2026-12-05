@@ -143,6 +143,8 @@ fn main() {
     // what the gateway says, and any panic, in its folder's log file: the window's log is gone
     // once it closes (2026-11-12)
     radiopost_gateway::logfile::keep_in(&dir.join(radiopost_gateway::LOG_FILE));
+    // the token an Aether on another computer asks for, kept in the gateway's folder
+    radiopost_gateway::tokens::keep_in(&dir);
     radiopost_gateway::logfile::record_panics();
     radiopost_gateway::logfile::line(&format!(
         "RadioPost Gateway {} starts",
