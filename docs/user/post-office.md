@@ -5,8 +5,8 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.8.0 |
-| **Updated** | 2026-12-02 |
+| **Version** | 1.9.0 |
+| **Updated** | 2026-12-05 |
 | **Describes** | RadioPost 0.1.0-beta.50 |
 | **Licence** | CC BY 4.0 |
 
@@ -243,11 +243,15 @@ address agree, so:
 1. **At your DNS host**, add an **A** record: name `po`, value the server's IPv4 address
    (`hostname -I` on the server shows it first). If the server has an IPv6 address, add an
    **AAAA** record too.
-2. **At your server's provider**, set the **reverse DNS** (PTR) of each address to
+2. **At your DNS host** as well, add a **CNAME** record: name `autoconfig`, value
+   `po.radiopost.org`. Thunderbird and other mail programs ask `autoconfig.radiopost.org` for a
+   user's settings, so that a user types only an address and a password.
+3. **At your server's provider**, set the **reverse DNS** (PTR) of each address to
    `po.radiopost.org`. At Hostinger: hPanel, **VPS**, **Settings**, **IP address**, **Set PTR
    record**.
 
-Caddy needs the A record to get its certificate in step 4. Type `y` and **Enter** once both are in.
+Caddy needs both names to get their certificates in step 4. Type `y` and **Enter** once all three
+are in.
 
 ### 5.2 Step 5: the mail server's setup page
 
@@ -322,7 +326,7 @@ keeps closed to the Internet. You reach it through your SSH connection:
 The world finds your post office, and trusts its mail, by its DNS records. The installer prints the
 RadioPost records for your domain; publish them with the others below.
 
-![A table of the records: A and AAAA, MX, two SPF records, two DKIM records, DMARC, the _radiopost record and the PTR, each with who reads it](fig/dns.svg)
+![A table of the records: A and AAAA, the autoconfig CNAME, MX, two SPF records, two DKIM records, DMARC, the _radiopost record and the PTR, each with who reads it](fig/dns.svg)
 
 *Figure 4. The DNS records and who reads them.*
 
@@ -330,6 +334,7 @@ RadioPost records for your domain; publish them with the others below.
 
    ```
    po.radiopost.org.             A     (the server's address: already done in step 2)
+   autoconfig.radiopost.org.     CNAME po.radiopost.org.   (already done in step 2)
    radiopost.org.                MX    10 po.radiopost.org.
    radiopost.org.                TXT   "v=spf1 mx -all"
    po.radiopost.org.             TXT   "v=spf1 a -all"
@@ -344,9 +349,10 @@ RadioPost records for your domain; publish them with the others below.
    `v1-ed25519-…`) to your DNS host. Note their names, the *selectors*: you give them to the desk
    later.
 3. Leave out the zone file's **TLSA** records unless your domain is signed with DNSSEC, and its
-   CalDAV, CardDAV, JMAP and `ua-auto-config` records: RadioPost does not use them. The `_imaps` and
-   `_submissions` SRV records and the `autoconfig` and `autodiscover` names help users' mail
-   programs find their settings: add them if you like.
+   CalDAV, CardDAV, JMAP and `ua-auto-config` records: RadioPost does not use them. Leave out its
+   `autodiscover` name too: Caddy does not answer for it. The `autoconfig` name is in the list
+   above. The `_imaps` and `_submissions` SRV records help a few more mail programs find their
+   settings: add them if you like.
 4. Type `y` and **Enter**.
 
 > **Note.** Start DMARC at `p=quarantine`. After a few weeks of clean reports to
@@ -355,9 +361,10 @@ RadioPost records for your domain; publish them with the others below.
 ### 5.4 Step 8: the check
 
 The installer ends with the check: the post office seen from outside, as the world sees it. It
-looks at the `_radiopost` records, MX, SPF, DMARC and the DKIM keys, the reverse DNS, the post
-office's signed information over HTTPS, the door, and the mail server's submission port (it signs
-in and asks to send, then stops: no mail is sent).
+looks at the `_radiopost` records, MX, SPF, DMARC and the DKIM keys, the reverse DNS, the settings
+mail programs are given at `autoconfig.radiopost.org`, the post office's signed information over
+HTTPS, the door, and the mail server's submission port (it signs in and asks to send, then stops:
+no mail is sent).
 
 Each line says `ok`, `FAIL` with what to change, or `note`. The last line says `ready` when nothing
 failed. DNS changes take time to reach the world: if a record you just published fails, wait a few
@@ -639,6 +646,54 @@ line to `/etc/caddy/Caddyfile`, just above `handle /rp/v1/*` (section 18.2), the
 It applies to the status list only, which anyone can read already; the rest of the API is
 unchanged.
 
+**Set up before 0.1.0-beta.51:** mail programs cannot find their settings by themselves, so users
+type them by hand, and a mail program left to guess may send through port 993, which is for
+reading. The check says so in a `note` about `autoconfig.radiopost.org`. Updating leaves Caddy's
+settings alone, so add the name yourself:
+
+1. **At your DNS host**, add a **CNAME** record: name `autoconfig`, value `po.radiopost.org`.
+   Wait until it answers: `getent hosts autoconfig.radiopost.org` on the server prints the
+   server's address.
+2. **Add the site to Caddy**, as root on the server. Keep a copy of the file, then add this
+   block at its end:
+
+   ```
+   cp /etc/caddy/Caddyfile /root/Caddyfile.before
+   cat >> /etc/caddy/Caddyfile <<'END'
+
+   autoconfig.radiopost.org {
+       tls {
+           issuer acme
+       }
+       handle /mail/config-v1.1.xml {
+           reverse_proxy 127.0.0.1:8080 {
+               header_up Host po.radiopost.org
+           }
+       }
+       handle {
+           respond 404
+       }
+   }
+   END
+   ```
+
+3. **Check it and load it.** The first command's last line says `Valid configuration`:
+
+   ```
+   caddy validate --config /etc/caddy/Caddyfile
+   systemctl reload caddy
+   ```
+
+   If it reports an error instead, put the copy back (`cp /root/Caddyfile.before
+   /etc/caddy/Caddyfile`); Caddy goes on serving its old settings meanwhile.
+4. **See the certificate come.** Within a minute `journalctl -u caddy -n 30 --no-pager` shows
+   `certificate obtained successfully` for `autoconfig.radiopost.org`, and the check's line
+   about it says `ok`.
+
+The new site passes one file to Stalwart, the settings, and answers `404` to anything else, so
+Stalwart's web page stays at `po.radiopost.org` alone. Its certificate is a second one, so the
+certificate Stalwart's mail ports use is unchanged.
+
 ## 11. Backups and restoring
 
 ![Each night the server makes two backups; your computer fetches each one by itself, or you download one by hand; either restores on a new server](fig/backups.svg)
@@ -904,7 +959,7 @@ You need a second server, at another provider if you can.
 
 | Program | Ports | Does |
 |---|---|---|
-| Caddy | 80, 443 | Gets and renews the certificate for `po.radiopost.org`; sends `https://po.radiopost.org/rp/v1/…` to the post office and everything else to Stalwart's web page; lets any web page read the gateways' status list. |
+| Caddy | 80, 443 | Gets and renews the certificates for `po.radiopost.org` and `autoconfig.radiopost.org`; sends `https://po.radiopost.org/rp/v1/…` to the post office and everything else to Stalwart's web page; lets any web page read the gateways' status list; passes the mail settings asked for at `autoconfig.radiopost.org` to Stalwart. |
 | Stalwart | 25 (email in and out), 465 (mail programs sending), 993 (mail programs reading); its web page on `127.0.0.1:8080`, behind Caddy | Email in and out, the mailboxes, DKIM signing. |
 | `radiopost-po` | 8770 (the API, behind Caddy), 8771 (the operator's commands), 8772 (the door): all on `127.0.0.1` | Accounts, credentials, gateways' sessions, the radio mailboxes, the door, email in and out. |
 
@@ -982,9 +1037,25 @@ po.radiopost.org {
         reverse_proxy 127.0.0.1:8080
     }
 }
+
+autoconfig.radiopost.org {
+    tls {
+        issuer acme
+    }
+    handle /mail/config-v1.1.xml {
+        reverse_proxy 127.0.0.1:8080 {
+            header_up Host po.radiopost.org
+        }
+    }
+    handle {
+        respond 404
+    }
+}
 ```
 
-Then `systemctl reload caddy`. The certificate appears under
+The second site is where mail programs ask for their settings: it passes that one file to
+Stalwart and answers `404` to anything else. Then `systemctl reload caddy`. The certificate
+for `po.radiopost.org` appears under
 `/var/lib/caddy/.local/share/caddy/certificates/acme-v02.api.letsencrypt.org-directory/po.radiopost.org/`.
 
 Stalwart needs the same certificate for its mail ports. `/usr/local/sbin/stalwart-certs` copies it
@@ -1141,7 +1212,8 @@ All are `radiopost-po --dir /var/lib/radiopost COMMAND`, but `install` and `upda
 |---|---|
 | The port 25 check does not say `open` | The provider blocks outgoing mail. Ask them to open it, or choose another provider. |
 | The installer stops at a command | Put right what it names, then run the installer again: what is done stays done. |
-| Caddy gets no certificate | `po.radiopost.org` does not point at the server yet. Check the A record (section 5.1), wait for DNS, then `systemctl reload caddy`. |
+| Caddy gets no certificate | `po.radiopost.org` or `autoconfig.radiopost.org` does not point at the server yet. Check the A and CNAME records (section 5.1), wait for DNS, then `systemctl reload caddy`. |
+| A user's mail program cannot send, and quotes `* OK [CAPABILITY IMAP4rev2 …] Stalwart IMAP4rev2 at your service` | Its outgoing server is set to port 993, where Stalwart answers mail programs that read. Set it to 465, SSL/TLS, normal password ([the user's manual, section 9.2](../manual/manual.md#92-in-a-mail-program)). Serve `autoconfig.radiopost.org` (chapter 10) and mail programs find this by themselves. |
 | The check says a record `FAIL` | Publish it as the line says. DNS takes minutes to an hour to reach the world: check again later. |
 | Users' mail out is refused: *501 5.5.4 You are not allowed to send from this address* | Stalwart's **Must Match Sender** rule names only one form of the `radiopost` account. Name both (section 5.2, setting 7) and restart Stalwart. |
 | Stalwart refuses the post office's login as `radiopost` | Give the full address in `config.json`'s `smtp`, written `radiopost%40radiopost.org`. |
@@ -1225,3 +1297,4 @@ drawn by `tools/figures/server.py`; its screenshots of the desk are the user's m
 | 1.6.0 | 2026-11-30 | Chapter 9 *Lists*: an address whose mail goes to its members, written to by its senders and kept by its owners (RP-5 1.9.0 §6.9); made and removed on the desk's **Lists** tab, or with `list --make` and `list --remove`, listed with `lists`; its mail placed at its gateways as well as each member's usual ones; an email to a list refused by Stalwart. Chapter 20: the commands. |
 | 1.7.0 | 2026-11-30 | Chapter 9 *Email to a list* (RP-6 1.5.0 §2.7): a list's mailbox at Stalwart, made with the list, keeping nothing; what the door asks of a list's email; the list's copy, from the list's address and sent from `postmaster@`; **Make mailbox** and `mailbox --address` for a list. Chapter 9 had said Stalwart refuses email to a list. |
 | 1.8.0 | 2026-12-02 | Chapter 9 *A gateway's credentials*: each registration issues one, the desk shows them as one line a key, a gateway from 0.1.0-beta.48 updates its record without a new one (RP-5 1.10.0 §6.4), and **Revoke** on that line stops the gateway. |
+| 1.9.0 | 2026-12-05 | Mail programs find their settings from a user's address: the installer asks for a CNAME `autoconfig.radiopost.org` beside the A record in step 2, lists it in step 7, and its Caddyfile gains a site that passes Stalwart's settings file on and answers `404` to the rest (section 18.2, chapter 17, figure 4). The check notes when that name does not give mail programs IMAP on 993 and SMTP on 465. Chapter 10 adds it to a post office set up before 0.1.0-beta.51; troubleshooting has the error a mail program shows when it sends through 993. A user's Thunderbird had its outgoing server on 993, and could not send. |

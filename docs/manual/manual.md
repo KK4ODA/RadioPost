@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.85.0 |
+| **Version** | 1.86.0 |
 | **Updated** | 2026-12-05 |
 | **Describes** | RadioPost 0.1.0-beta.50 |
 | **Licence** | CC BY 4.0 |
@@ -3252,8 +3252,9 @@ Each line is one check:
 | ✗ (red) | Something to fix. The **Health** tab shows how many. |
 | • (grey) | For your information, such as a newer release. |
 
-It checks the post office's DNS records, its certificate and its API from outside, the door
-where mail comes in, the mail server, free disk space, mail stuck going out, last night's backups,
+It checks the post office's DNS records, its certificate and its API from outside, the settings
+mail programs are given at `autoconfig.` and your domain (a grey line when they are missing: users
+then type them by hand), the door where mail comes in, the mail server, free disk space, mail stuck going out, last night's backups,
 whether every account has its mailbox at the mail server, when a backup last left the server,
 whether the jobs runner is installed, the DKIM keys' age and a key rotation waiting on you, and
 each known post office's records.
@@ -3811,3 +3812,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.83.0 | 2026-12-05 | Section 18: *A gateway on another modem*, a gateway on Data2G alone, step by step, and on Mercury alone; *More than one modem* opens with a table of the setups (Aether alone, Data2G or Mercury alone, Aether with Mercury, with Data2G, with both, HF and VHF on two radios); *Data2G as well* no longer needs Mercury first. Section 19: *The gateway on its own, and beside the client*: the client registers the gateway and need not stay open; both on one Aether; a client call ends a gateway's scan; with more modems on one radio, stop the gateway before calling from the client. Sections 3 and 17 and the quick reference name the other modems. |
 | 1.84.0 | 2026-12-05 | Section 18: *Aether, Mercury and Data2G on one radio*, the whole set-up in order, with each program's ports, the gateway's Setup for three modems, the log's lines and one `gateway-helpers.bat` that starts all five helpers (new Figure 48; later figures renumbered); *More than one modem*'s table points to it. Sections 8.5 and 18: Data2G 1.0 is a pre-release, v1.0.0-beta1, listed below v0.6.1, which GitHub marks *Latest*; an adapter that prints only its usage, ending `[--fm]`, is from before 0.1.0-beta.49. Section 4: `radiopost update` brings the tools folder up to date. |
 | 1.85.0 | 2026-12-05 | Section 18: *Scanning with more than one modem*, a gateway that scans with Mercury and Data2G on Aether's radio: the scan holds on the dial where one of their calls arrives and starts again 15 s after it ends, with the log's lines; Aether 0.2.0-beta.191 and later keep the radio still while it transmits for another program; how to list the channels, and how long each modem's callers keep trying (Data2G's adapter asks for more tries; Mercury cannot be asked). **Scan these channels** takes the dials of Aether's channels, and other modems may list the same dials; *Aether and Mercury on one radio* and the three-modem set-up clear it only for the first test. |
+| 1.86.0 | 2026-12-05 | §31: Health checks the settings mail programs are given at `autoconfig.` and the post office's domain, IMAP on 993 and SMTP on 465, and says so in a grey line when they are missing (the server guide 1.9.0, chapter 10). |

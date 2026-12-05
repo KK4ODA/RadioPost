@@ -158,15 +158,32 @@ pub struct Secrets {
 /// The Caddyfile for the post office's host. The gateways' status list (RP-5 §4.6) is public, and
 /// any web page may read it: radiopost.org's directory reads each post office's from the visitor's
 /// browser, which needs `Access-Control-Allow-Origin` on the answer.
+///
+/// `autoconfig.<domain>` is where Thunderbird and other mail programs ask for a domain's mail
+/// settings. Stalwart writes them, but it answers only at the mail host, so the second site passes
+/// that one file on, as asked of the mail host, and answers 404 to the rest: Stalwart's web page
+/// stays at the mail host alone. Its certificate is a second one, so the mail host's, which
+/// `stalwart-certs` copies, keeps its folder.
 #[must_use]
-pub fn caddyfile(host: &str) -> String {
+pub fn caddyfile(host: &str, domain: &str) -> String {
     format!(
         "{host} {{\n    tls {{\n        issuer acme\n    }}\n    \
          header /rp/v1/gateways/status Access-Control-Allow-Origin \"*\"\n    \
          handle /rp/v1/* {{\n        \
          reverse_proxy 127.0.0.1:8770\n    }}\n    handle {{\n        reverse_proxy \
-         127.0.0.1:8080\n    }}\n}}\n"
+         127.0.0.1:8080\n    }}\n}}\n\n\
+         {autoconfig} {{\n    tls {{\n        issuer acme\n    }}\n    \
+         handle /mail/config-v1.1.xml {{\n        reverse_proxy 127.0.0.1:8080 {{\n            \
+         header_up Host {host}\n        }}\n    }}\n    handle {{\n        respond 404\n    \
+         }}\n}}\n",
+        autoconfig = autoconfig_host(domain)
     )
+}
+
+/// Where mail programs ask for the domain's mail settings: `autoconfig.<domain>`.
+#[must_use]
+pub fn autoconfig_host(domain: &str) -> String {
+    format!("autoconfig.{domain}")
 }
 
 /// The script that copies Caddy's certificate to Stalwart when it changed.
@@ -312,9 +329,11 @@ fn step_server_name(o: &Options, _s: &Secrets, p: &dyn Probe) -> Step {
         actions,
         by_hand: Some(format!(
             "At your domain's DNS host, point {host} at this server now (an A record to the\n\
-             address `hostname -I` shows first; AAAA too if it has IPv6), so that Caddy can get\n\
-             its certificate in step 4. At your server's provider, set the reverse DNS (PTR) of\n\
-             each address to {host} (Hostinger: VPS, Settings, IP address, Set PTR record)."
+             address `hostname -I` shows first; AAAA too if it has IPv6), and add a CNAME record\n\
+             {autoconfig} to {host}, so that Caddy can get both certificates in step 4.\n\
+             At your server's provider, set the reverse DNS (PTR) of each address to {host}\n\
+             (Hostinger: VPS, Settings, IP address, Set PTR record).",
+            autoconfig = autoconfig_host(&o.domain)
         )),
     }
 }
@@ -383,14 +402,16 @@ fn step_caddy(o: &Options, _s: &Secrets, p: &dyn Probe) -> Step {
         ]);
     }
     actions.extend([
-        write("/etc/caddy/Caddyfile", caddyfile(&host), 0o644),
+        write("/etc/caddy/Caddyfile", caddyfile(&host, &o.domain), 0o644),
         run(&["systemctl", "reload-or-restart", "caddy"]),
     ]);
     Step {
         title: "The web server and its certificate (Caddy)".into(),
         why: format!(
-            "Caddy gets and renews the certificate for {host} and sends the post office's API to \
-             it, everything else to the mail server's web page."
+            "Caddy gets and renews the certificates for {host} and {autoconfig}, sends the post \
+             office's API to it, everything else to the mail server's web page, and the mail \
+             settings asked for at {autoconfig} to the mail server.",
+            autoconfig = autoconfig_host(&o.domain)
         ),
         done: caddy_ok.then(|| "already done: Caddy serves the post office".into()),
         actions,
@@ -523,6 +544,7 @@ fn step_dns(o: &Options, _s: &Secrets, _p: &dyn Probe) -> Step {
         by_hand: Some(format!(
             "At your domain's DNS host, publish:\n\
              {host}.  A     (this server's address: hostname -I shows it)\n\
+             autoconfig.{d}.  CNAME {host}.\n\
              {d}.  MX    10 {host}.\n\
              {d}.  TXT   \"v=spf1 mx -all\"\n\
              {host}.  TXT   \"v=spf1 a -all\"\n\
@@ -712,8 +734,9 @@ mod tests {
             fresh[1]
                 .by_hand
                 .as_deref()
-                .is_some_and(|h| h.contains("A record")),
-            "DNS before Caddy"
+                .is_some_and(|h| h.contains("A record")
+                    && h.contains("CNAME record\nautoconfig.radiopost.test to po.radiopost.test")),
+            "both names in DNS before Caddy asks for their certificates"
         );
         assert!(
             fresh[3]
@@ -765,13 +788,17 @@ mod tests {
 
     #[test]
     fn the_caddyfile_lets_web_pages_read_the_status_list_and_nothing_else() {
-        let c = caddyfile("po.example.org");
+        let c = caddyfile("po.example.org", "example.org");
         assert_eq!(
             c,
             "po.example.org {\n    tls {\n        issuer acme\n    }\n    \
              header /rp/v1/gateways/status Access-Control-Allow-Origin \"*\"\n    \
              handle /rp/v1/* {\n        reverse_proxy 127.0.0.1:8770\n    }\n    \
-             handle {\n        reverse_proxy 127.0.0.1:8080\n    }\n}\n",
+             handle {\n        reverse_proxy 127.0.0.1:8080\n    }\n}\n\n\
+             autoconfig.example.org {\n    tls {\n        issuer acme\n    }\n    \
+             handle /mail/config-v1.1.xml {\n        reverse_proxy 127.0.0.1:8080 {\n            \
+             header_up Host po.example.org\n        }\n    }\n    \
+             handle {\n        respond 404\n    }\n}\n",
             "the guide's section 18.2 shows this file"
         );
         assert_eq!(
@@ -779,6 +806,15 @@ mod tests {
             1,
             "only the status list: the rest of the API is for RadioPost's programs"
         );
+        let (_, second) = c
+            .split_once("\n\nautoconfig.example.org {")
+            .expect("a second site");
+        assert_eq!(
+            second.matches("reverse_proxy").count(),
+            1,
+            "the settings file alone reaches the mail server's web page"
+        );
+        assert!(second.contains("respond 404"), "the rest is answered 404");
     }
 
     #[test]
@@ -793,6 +829,10 @@ mod tests {
         assert!(text.contains("[1/8] Updates and the firewall"), "{text}");
         assert!(text.contains("$ ufw --force enable"));
         assert!(text.contains("write /etc/caddy/Caddyfile"));
+        assert!(
+            text.contains("autoconfig.radiopost.test.  CNAME po.radiopost.test."),
+            "step 7 lists the name mail programs ask"
+        );
         assert!(text.contains("By hand:") && text.contains("Bearer hook"));
         assert!(
             !text.contains("radiopost:pw@"),

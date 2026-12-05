@@ -376,8 +376,11 @@ HF (`KK4ODA/aether-hf`), but RadioPost is modem-independent.
   both. Verdicts are never read from the message's own
   `Authentication-Results`. `radiopost-po check` (`postoffice/src/check.rs`) looks at a post
   office from outside: DNS (`radiopost_api::query`, any record type by DNS over HTTPS), reverse
-  DNS, `info` over HTTPS, the door with its token, and the submission port signed in to and
-  asked for `MAIL FROM` but never sent to; its judgements are functions of what was found. The
+  DNS, `info` over HTTPS, the door with its token, the mail settings at `autoconfig.<domain>`
+  (`check::autoconfig`: IMAP 993 and SMTP 465 at the mail host, a note otherwise; the installer's
+  Caddyfile passes Stalwart's file on there since 2026-12-05, when a user's Thunderbird sent
+  through 993), and the submission port signed in to and asked for `MAIL FROM` but never sent
+  to; its judgements are functions of what was found. The
   door logs each decision with addresses and a reason (`mail::rcpt_why`, `data_why`), never
   the message.
   The backup mail server (W38, `backup_mx.rs`): `radiopost-po backup-door` on a second machine

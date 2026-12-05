@@ -342,6 +342,7 @@ def fig_mail() -> None:
 
 RECORDS = [
     ("po.radiopost.org", "A, AAAA", "The server's address", "all"),
+    ("autoconfig.radiopost.org", "CNAME", "Where mail programs find settings", "programs"),
     ("radiopost.org", "MX", "Where email for the domain goes", "mail"),
     ("radiopost.org", "TXT (SPF)", "Which servers may send its email", "mail"),
     ("po.radiopost.org", "TXT (SPF)", "The mail host itself may send", "mail"),
@@ -354,8 +355,8 @@ RECORDS = [
 
 
 def fig_dns() -> None:
-    f = Plate(1000, 384, "The DNS records and who reads them")
-    f.panel(24, 20, 952, 350, "The records a post office publishes")
+    f = Plate(1000, 414, "The DNS records and who reads them")
+    f.panel(24, 20, 952, 380, "The records a post office publishes")
     for x, head in [(40, "Name"), (292, "Type"), (420, "What it says"), (760, "Read by")]:
         f.text(x, 64, head, size=12, weight=700, color=MUTED)
     f.add(f'<path d="M 40 74 L 960 74" stroke="{HAIR}" stroke-width="1"/>')
@@ -363,6 +364,7 @@ def fig_dns() -> None:
         "all": ("Everyone", "neutral"),
         "mail": ("Mail servers", "mail"),
         "rp": ("RadioPost programs", "client"),
+        "programs": ("Mail programs", "mail"),
     }
     y = 100
     for name, kind, what, who in RECORDS:

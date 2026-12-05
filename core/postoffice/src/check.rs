@@ -2,8 +2,9 @@
 //! `radiopost-po check`: a post office looked at from outside, as on the day it goes live. Its
 //! DNS records (RP-1 §7.1, RP-6 §1) and the reverse DNS of its mail host; its API over HTTPS,
 //! with the signed `info` document checked against its own key; the door, called with its
-//! token; and the mail server's submission port, signed in to as the post office and asked to
-//! take mail from a user's address, then told to forget it, so no mail is sent.
+//! token; the mail settings mail programs are given at `autoconfig.<domain>`; and the mail
+//! server's submission port, signed in to as the post office and asked to take mail from a
+//! user's address, then told to forget it, so no mail is sent.
 //!
 //! The judgements are functions of what was found, so that each can be tested; the lookups and
 //! connections around them are thin.
@@ -256,6 +257,67 @@ pub fn info(url: &str, status: u16, body: &str, public: &[u8; 32]) -> Line {
     }
 }
 
+/// The text of the first `<tag ...>` element whose opening tag holds `with`, up to its end tag.
+fn element<'a>(xml: &'a str, tag: &str, with: &str) -> Option<&'a str> {
+    let open = format!("<{tag}");
+    let close = format!("</{tag}>");
+    let mut rest = xml;
+    while let Some(at) = rest.find(&open) {
+        let after = &rest[at + open.len()..];
+        let head_end = after.find('>')?;
+        let body = &after[head_end + 1..];
+        let end = body.find(&close)?;
+        if after[..head_end].contains(with) {
+            return Some(&body[..end]);
+        }
+        rest = &body[end..];
+    }
+    None
+}
+
+/// What one server element of a mail settings file names: its host and its port.
+fn server_of(element: Option<&str>) -> Option<(String, u16)> {
+    let e = element?;
+    let host = self::element(e, "hostname", "")?
+        .trim()
+        .to_ascii_lowercase();
+    let port = self::element(e, "port", "")?.trim().parse().ok()?;
+    Some((host, port))
+}
+
+/// The mail settings a mail program is given at `autoconfig.<domain>` (Thunderbird's
+/// autoconfiguration, which other mail programs read too): Stalwart's file, passed on by Caddy.
+/// A mail program takes the first server of each kind. Without the file it guesses, and may
+/// send through the port mail is read on. Only a note either way: mail programs can be set by
+/// hand, and the desk emails nobody for it.
+#[must_use]
+pub fn autoconfig(url: &str, status: u16, body: &str, host: &str) -> Line {
+    let later = "mail programs ask there for their settings, and without them users type them \
+                 by hand (the server guide, chapter 10)";
+    if status != 200 {
+        return note(format!("{url}: HTTP {status}: {later}"));
+    }
+    let smtp = server_of(element(body, "outgoingServer", "type=\"smtp\""));
+    let imap = server_of(element(body, "incomingServer", "type=\"imap\""));
+    let host = host.to_ascii_lowercase();
+    match (smtp, imap) {
+        (Some(s), Some(i)) if s == (host.clone(), 465) && i == (host.clone(), 993) => ok(format!(
+            "{url}: mail programs are told IMAP at {host}:993, SMTP at {host}:465"
+        )),
+        (s, i) => {
+            let said = |kind: &str, server: Option<(String, u16)>| {
+                server.map_or(format!("no {kind}"), |(h, p)| format!("{kind} at {h}:{p}"))
+            };
+            note(format!(
+                "{url}: mail programs are told {}, {}; the firewall opens 993 and 465 at {host} \
+                 (the server guide, chapter 17)",
+                said("IMAP", i),
+                said("SMTP", s)
+            ))
+        }
+    }
+}
+
 /// The door's answer to a call for `postmaster@` (RP-6 §2.1), which it lets through.
 #[must_use]
 pub fn door_answer(at: &str, status: u16, body: &str) -> Line {
@@ -407,6 +469,11 @@ pub fn run(
         })
     };
     let api_host = host_of(&settings.base_url);
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs(15)))
+        .http_status_as_error(false)
+        .build()
+        .into();
     for domain in &settings.domains {
         let txt = ask(&format!("_radiopost.{domain}"), "TXT", &mut out);
         out.extend(radiopost_records(domain, &txt, &settings.base_url, public));
@@ -435,11 +502,12 @@ pub fn run(
                 "{domain}: no RSA DKIM key among the selectors (RP-6 §1)"
             )));
         }
-        let mail_hosts = if hosts.iter().any(|h| !h.is_empty()) {
+        let mail_hosts: Vec<String> = if hosts.iter().any(|h| !h.is_empty()) {
             hosts.into_iter().filter(|h| !h.is_empty()).collect()
         } else {
             vec![api_host.clone()]
         };
+        out.push(fetch_autoconfig(&agent, domain, &mail_hosts[0]));
         for host in mail_hosts {
             let mut ips: Vec<IpAddr> = Vec::new();
             for kind in ["A", "AAAA"] {
@@ -473,6 +541,22 @@ pub fn run(
         )),
     }
     out
+}
+
+fn fetch_autoconfig(agent: &ureq::Agent, domain: &str, mail_host: &str) -> Line {
+    let url = format!("https://autoconfig.{domain}/mail/config-v1.1.xml");
+    let asked = format!("{url}?emailaddress=postmaster%40{domain}");
+    match agent.get(&asked).call() {
+        Ok(mut r) => {
+            let status = r.status().as_u16();
+            let body = r.body_mut().read_to_string().unwrap_or_default();
+            autoconfig(&url, status, &body, mail_host)
+        }
+        Err(e) => note(format!(
+            "{url}: {e}: mail programs ask there for their settings, and without them users \
+             type them by hand (the server guide, chapter 10)"
+        )),
+    }
 }
 
 fn fetch_info(url: &str, public: &[u8; 32]) -> Line {
@@ -579,7 +663,7 @@ mod tests {
     use ed25519_dalek::SigningKey;
 
     use super::{
-        Verdict, dkim, dmarc, door_answer, info, mail_from, mx, ptr, radiopost_records,
+        Verdict, autoconfig, dkim, dmarc, door_answer, info, mail_from, mx, ptr, radiopost_records,
         reverse_name, spf, submission,
     };
 
@@ -712,6 +796,46 @@ mod tests {
         let other = SigningKey::from_bytes(&[8; 32]).verifying_key().to_bytes();
         assert_eq!(info("u", 200, &jws, &other).verdict, Verdict::Fail);
         assert_eq!(info("u", 502, "", &public).verdict, Verdict::Fail);
+    }
+
+    #[test]
+    fn mail_programs_are_told_the_ports_the_firewall_opens() {
+        let url = "https://autoconfig.radiopost.org/mail/config-v1.1.xml";
+        let host = "po.radiopost.org";
+        // As Stalwart wrote it for radiopost.org on 2026-12-05, cut to the servers.
+        let file = |imap: u16, smtp: u16| {
+            format!(
+                "<?xml version=\"1.0\"?>\n<clientConfig version=\"1.1\">\n\
+                 <emailProvider id=\"radiopost.org\">\n\
+                 <incomingServer type=\"imap\">\n<hostname>po.radiopost.org</hostname>\n\
+                 <port>{imap}</port>\n<socketType>SSL</socketType>\n</incomingServer>\n\
+                 <incomingServer type=\"pop3\">\n<hostname>po.radiopost.org</hostname>\n\
+                 <port>995</port>\n</incomingServer>\n\
+                 <outgoingServer type=\"smtp\">\n<hostname>po.radiopost.org</hostname>\n\
+                 <port>{smtp}</port>\n<socketType>SSL</socketType>\n</outgoingServer>\n\
+                 </emailProvider>\n</clientConfig>\n"
+            )
+        };
+        let right = autoconfig(url, 200, &file(993, 465), host);
+        assert_eq!(right.verdict, Verdict::Ok, "{}", right.text);
+        let wrong = autoconfig(url, 200, &file(993, 587), host);
+        assert_eq!(wrong.verdict, Verdict::Note);
+        assert!(
+            wrong.text.contains("SMTP at po.radiopost.org:587"),
+            "{}",
+            wrong.text
+        );
+        let crossed = autoconfig(url, 200, &file(465, 993), host);
+        assert_eq!(crossed.verdict, Verdict::Note, "{}", crossed.text);
+        assert_eq!(
+            autoconfig(url, 200, &file(993, 465), "po.other.org").verdict,
+            Verdict::Note,
+            "another host"
+        );
+        assert_eq!(autoconfig(url, 404, "", host).verdict, Verdict::Note);
+        let empty = autoconfig(url, 200, "<html></html>", host);
+        assert_eq!(empty.verdict, Verdict::Note);
+        assert!(empty.text.contains("no IMAP, no SMTP"), "{}", empty.text);
     }
 
     #[test]
