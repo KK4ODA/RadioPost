@@ -66,7 +66,10 @@ Open RadioPost Gateway. Until it is set up and registered, it says what is missi
 the gateway**.
 
 **1. The gateway.** Enter its **Callsign**: yours with an SSID, such as `KK4ODA-1`. Leave
-**Modem** at `ws://127.0.0.1:8515/v1`, where Aether listens on the same computer. **Country** is
+**Modem** at `ws://127.0.0.1:8515/v1`, where Aether listens on the same computer. With Aether on
+another computer of your network, give its address, such as `ws://barn-pi:8515/v1`, and its
+token in **Token**
+([the manual, §35](../manual/manual.md#35-radiopost-and-aether-hf)). **Country** is
 where the gateway operates, two letters: it decides which third-party mail the gateway may hand
 over (RP-6 §5.1). Leave *The modem does not check the band rules* clear: Aether checks them. With
 a modem that does not, but says where the radio's dial is (RP-4 §4.1), the gateway checks the dial

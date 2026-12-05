@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.87.0 |
+| **Version** | 1.88.0 |
 | **Updated** | 2026-12-05 |
 | **Describes** | RadioPost 0.1.0-beta.51 |
 | **Licence** | CC BY 4.0 |
@@ -3456,8 +3456,8 @@ Without the token, or with another, RadioPost says that Aether asks for its toke
 call. The token crosses your network unencrypted. It keeps others on your network from keying
 your radio. It is no protection across the Internet: reach Aether there through a VPN or an SSH
 tunnel. Aether's own window cannot send the token from a browser on another computer. Open it at
-the radio's computer, or through an SSH tunnel (`ssh -L 8515:127.0.0.1:8515 barn-pi`, then
-`http://127.0.0.1:8515/`).
+the radio's computer, or through an SSH tunnel (`ssh -N -L 8516:127.0.0.1:8515 barn-pi`, then
+`http://127.0.0.1:8516/`; 8516 keeps clear of an Aether on this computer).
 
 **External programs.** Leave Aether's **External programs** (its Setup step 5) unchecked for
 RadioPost: they are programs written for VARA, such as Winlink Express, VarAC and RMS Trimode,
@@ -3513,6 +3513,9 @@ These notes follow the US rules (Part 97). Check your own country's.
 | **Call** is greyed, and **Listening for P2P** is in | The station is listening for P2P calls. Click **Listening for P2P** to stop, then call ([section 10](#10-station-to-station)). |
 | **Listening for P2P** is in, its lamp amber; the state reads *Waiting for the modem* | RadioPost cannot reach Aether. Start Aether, or check the **Modem** box. RadioPost tries again every 5 seconds and listens as soon as Aether answers. Point at the state to see why. |
 | *cannot reach the modem's adapter at ws://127.0.0.1:8515/v1* | Start Aether. Check the **Modem** box. |
+| *the modem at ws://barn-pi:8515/v1 cannot be reached: Aether asks for the token in its settings …* | Aether runs on another computer, with a token in its `station.toml`. Type that token in the **Token** box under **Modem** and press Enter ([35](#35-radiopost-and-aether-hf)). |
+| *… Aether refused the token kept here for barn-pi:8515 …* | The token kept is not the one in Aether's `station.toml`. Type it again in **Token** and press Enter. |
+| *the modem at ws://barn-pi:8515/v1 cannot be reached: is it running?* | Aether on that computer is not running, its `[control] bind` is still `127.0.0.1:8515`, or a firewall there keeps port 8515 closed ([35](#35-radiopost-and-aether-hf)). |
 | The call goes out but nothing answers | Check the dial against the gateway's channel, and the log's *calling … at … Hz* against its bandwidth. Check the gateway's hours. Try another gateway. |
 | *Your last 4 calls failed on 2 gateways that usually answer* | Your calls are probably not getting out. Check the radio, the antenna, the cable to the radio and Aether's levels before trying more gateways. Those calls count less against the gateways until it clears ([8.1](#81-choose-a-gateway)). |
 | Aether refuses RadioPost's calls | Aether is keyed by an external program. In Aether's Setup, step 2, choose CAT, serial, rigctld, FLRig, CM108 or VOX. |
@@ -3550,6 +3553,7 @@ These notes follow the US rules (Part 97). Check your own country's.
 |---|---|
 | *Waiting for the modem: cannot reach the modem* | Start Aether. Check the **Modem** address in Setup. |
 | *Waiting for the modem: the modem refused* | Another program holds the callsign at Aether, or Aether refused it: Aether's log says why. |
+| *Waiting for the modem: the modem refused: no-modem Aether asks for the token …*, or *… Aether refused the token …* | Aether runs on another computer and wants the token in its `station.toml`. Type it in Setup, step 1, **Token**, and click **Save** ([35](#35-radiopost-and-aether-hf)). |
 | **Start** is greyed | The gateway is not set up or not registered: follow the notice. |
 | Register: *… holds no device key* | The RadioPost client on this computer is not enrolled. Enroll it first, with its own code. |
 | Register: *… is registered with radiopost.org's post office now* | You picked an account at another post office. **Unregister** first, then register with the account you want ([section 18](#unregistering-or-moving-to-another-post-office)). |
@@ -3847,3 +3851,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.85.0 | 2026-12-05 | Section 18: *Scanning with more than one modem*, a gateway that scans with Mercury and Data2G on Aether's radio: the scan holds on the dial where one of their calls arrives and starts again 15 s after it ends, with the log's lines; Aether 0.2.0-beta.191 and later keep the radio still while it transmits for another program; how to list the channels, and how long each modem's callers keep trying (Data2G's adapter asks for more tries; Mercury cannot be asked). **Scan these channels** takes the dials of Aether's channels, and other modems may list the same dials; *Aether and Mercury on one radio* and the three-modem set-up clear it only for the first test. |
 | 1.86.0 | 2026-12-05 | §31: Health checks the settings mail programs are given at `autoconfig.` and the post office's domain, IMAP on 993 and SMTP on 465, and says so in a grey line when they are missing (the server guide 1.9.0, chapter 10). |
 | 1.87.0 | 2026-12-05 | §4, §6, §18 and §35: Aether on another computer. Its address in **Modem**, its token in the new **Token** box (the client's under **Modem**, the gateway's in Setup, step 1), kept in `aether-tokens.json` and never shown again; Aether's `[control]` settings for it; what RadioPost says without the token; and `radiopost token` for the command line. §23: `radiopost-gateway modem --token`. §24: `aether-tokens.json`. |
+| 1.88.0 | 2026-12-05 | §37: what the client and the gateway say when Aether on another computer wants its token, refuses the one kept, or cannot be reached. §35: the SSH tunnel to Aether's window on port 8516, as in Aether's manual. |
