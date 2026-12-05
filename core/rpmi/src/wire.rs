@@ -236,7 +236,12 @@ pub enum Request {
     Tune(u64),
     /// Listen on each of these dials in turn, in hertz, the first the home; none stops the
     /// host's scan (§4.2).
-    Scan(Vec<u64>),
+    Scan {
+        /// The dials; none stops the scan.
+        dials: Vec<u64>,
+        /// With no dials: the radio stays where it is instead of going home.
+        stay: bool,
+    },
     /// Key a steady tone for an antenna tuner for this many seconds, 1 to [`TONE_MAX_S`]; 0 stops
     /// one (§4.3).
     Tone(u64),
@@ -363,7 +368,12 @@ fn radio(m: &Message) -> Result<Request, String> {
                         .collect::<Option<Vec<_>>>()
                 })
                 .ok_or("`dials` is not a list of integers above 0")?;
-            Request::Scan(dials)
+            let stay = match m.get("stay") {
+                None => false,
+                Some(Value::Bool(b)) => *b,
+                Some(_) => return Err("`stay` is not true or false".into()),
+            };
+            Request::Scan { dials, stay }
         }
         "tone" => Request::Tone(
             m.get("seconds")
@@ -489,8 +499,8 @@ pub fn speaks(low: i128, high: i128) -> bool {
     (low..=high).contains(&i128::from(VERSION))
 }
 
-/// What a modem can do (RP-4 §3).
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// What a modem can do (RP-4 §3); the default is nothing said.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[allow(clippy::struct_excessive_bools, reason = "RP-4 §3's own flags")]
 pub struct Caps {
     /// Bandwidths in Hz a `connect` may ask for.
@@ -525,11 +535,13 @@ pub struct Caps {
     pub beacon: bool,
     /// A beacon may carry the station's position, and a station heard may say where it is (§4.4).
     pub position: bool,
+    /// The adapter says when a call to the host may be arriving, before it is answered (§5).
+    pub arriving: bool,
 }
 
 impl Caps {
-    /// The `caps` member of `hello`; `dial`, `scan`, `call_s`, `tone`, `heard`, `beacon` and
-    /// `position` only when the adapter has them, as §3 lets them be absent.
+    /// The `caps` member of `hello`; `dial`, `scan`, `call_s`, `tone`, `heard`, `beacon`,
+    /// `position` and `arriving` only when the adapter has them, as §3 lets them be absent.
     #[must_use]
     pub fn to_json(&self) -> Value {
         let mut caps = serde_json::json!({
@@ -551,6 +563,7 @@ impl Caps {
             ("heard", self.heard),
             ("beacon", self.beacon),
             ("position", self.position),
+            ("arriving", self.arriving),
         ] {
             if set {
                 caps[key] = Value::Bool(true);
@@ -589,6 +602,7 @@ impl Caps {
             heard: flag("heard"),
             beacon: flag("beacon"),
             position: flag("position"),
+            arriving: flag("arriving"),
         }
     }
 }
@@ -623,11 +637,24 @@ mod tests {
         );
         assert_eq!(
             read(r#"{"op":"scan","id":4,"dials":[3590000,7101000]}"#),
-            Ok(Some(Request::Scan(vec![3_590_000, 7_101_000])))
+            Ok(Some(Request::Scan {
+                dials: vec![3_590_000, 7_101_000],
+                stay: false
+            }))
         );
         assert_eq!(
             read(r#"{"op":"scan","id":7,"dials":[]}"#),
-            Ok(Some(Request::Scan(Vec::new())))
+            Ok(Some(Request::Scan {
+                dials: Vec::new(),
+                stay: false
+            }))
+        );
+        assert_eq!(
+            read(r#"{"op":"scan","id":7,"dials":[],"stay":true}"#),
+            Ok(Some(Request::Scan {
+                dials: Vec::new(),
+                stay: true
+            }))
         );
         assert_eq!(
             read(r#"{"op":"tune","id":9,"dial_hz":7101000}"#),
@@ -668,6 +695,7 @@ mod tests {
             r#"{"op":"scan","id":1,"dials":3590000}"#,
             r#"{"op":"scan","id":1,"dials":[3590000,0]}"#,
             r#"{"op":"scan","id":1,"dials":[3590000,"7101000"]}"#,
+            r#"{"op":"scan","id":1,"dials":[],"stay":1}"#,
             r#"{"op":"tone","id":1}"#,
             r#"{"op":"tone","id":1,"seconds":11}"#,
             r#"{"op":"tone","id":1,"seconds":-1}"#,

@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | **Status** | Accepted, built |
-| **Version** | 0.2.1 |
-| **Updated** | 2026-12-02 |
+| **Version** | 0.3.0 |
+| **Updated** | 2026-12-05 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | **Follows** | [The wishlist](02-wishlist.md), W50 |
@@ -263,6 +263,41 @@ All four as proposed:
   and the caller's gap only where a call is heard under way, measured first on the detector. Aether
   scans at most four dials, and the gateway takes four at most.
 
+## 10. Other modems on the scanned radio (2026-12-05)
+
+KK4ODA-1 answered on Aether, Mercury and Data2G at once on one radio, the other two keying it
+through the same rigctld, and the author asked for the gateway to scan with all three listening.
+Aether's scan hears none of Mercury's or Data2G's frames, and a move under a call or a session of
+theirs ends it. Three parts keep the radio still for them, each with a reason the others do not
+cover:
+
+* **The adapters say a call is arriving** (RP-4 1.11.0, `caps.arriving` and the `arriving`
+  event). Mercury, VARA, Data2G and ARDOP each say `PENDING` before a call is answered and
+  `CANCELPENDING` when it came to nothing; the adapters pass them on to a host that listens and has
+  no call or link of its own. Data2G's comes earliest, from a CONNECT frame's header naming the
+  host's callsign; Mercury's as it keys its acceptance.
+* **The gateway holds the scan** (`ScanHold` in `core/gateway/src/station.rs`). On `arriving` true,
+  or a call one of them answered without it, it stops the scan with `stay` (the radio left where
+  it is), quiets its other modems, and starts the scan again 15 s after the call or session ends,
+  so a caller's next try is heard there; an `arriving` left 60 s with nothing after it is taken as
+  over. Setup's scan list is the dials of Aether's channels, each once, so the other modems may list
+  the same dials, and the record gives every channel on a scanned dial its `scan_s`.
+* **Aether keeps the radio still while it transmits for another program** (its ADR-0129 §18), read
+  from the radio twice a second where Aether keys it by CAT, rigctld or FLRig, and for 10 s after.
+  It covers the gap between another modem's first transmission and the gateway's stop, and the way
+  home, which the gateway's `stay` cannot.
+
+A Data2G caller keeps trying as long as the record says: its adapter turns `call_s` into Data2G's
+`RETRIES`, from Data2G's tries timed on 1.0.0-beta1 (`caps.call_s`). Mercury has no such command,
+and a client calling on it says the call may end too soon.
+
+Tested: the bridges' tests for each modem's `PENDING`; `several_modems.rs`'s
+`the_scan_holds_while_another_modems_call_arrives_and_while_it_is_carried` (a scanning loopback
+beside a second, the hold, the 15 s, a carried session, every stop with `stay`); Aether's
+`the_radio_stays_while_another_program_keys_it_and_a_while_after`; the scan conversation's stop
+with `stay`. On real Data2G 1.0.0-beta1, `arriving` came 0.8 s before `connected`. Not yet on the
+air.
+
 ---
 
 ## Change log
@@ -274,3 +309,4 @@ All four as proposed:
 | 0.1.2 | 2026-11-17 | §3.1: a sixth end of a scan, `operator`, as Aether built it: its panel's Stop ends any program's scan and leaves the radio where it is. |
 | 0.2.0 | 2026-11-17 | Built (§9), after Aether's scan passed its harness: RP-4 and RP-5 1.1.0 with their vectors, the simulated channel's scan, the Aether adapter, the gateway, the client and A-06. |
 | 0.2.1 | 2026-12-02 | §9: the record is updated with `PUT /gateways/{callsign}` (RP-5 1.10.0), no longer registered again with `POST`, which issued a credential at each change of the scan. |
+| 0.3.0 | 2026-12-05 | §10: other modems on the scanned radio. RP-4 1.11.0's `arriving` and `scan` `stay`, the gateway's hold, Aether's scan kept still while the radio transmits for another program (its ADR-0129 §18), and Data2G's `call_s` by `RETRIES`. |

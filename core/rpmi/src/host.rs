@@ -166,6 +166,12 @@ impl Host {
         self.with_id("scan", &[("dials", dials.to_vec().into())])
     }
 
+    /// `scan` with no dials and `stay`: the scan stops and the radio stays where it is (§4.2).
+    pub fn scan_stop_staying(&mut self) -> Message {
+        let none: Vec<Value> = Vec::new();
+        self.with_id("scan", &[("dials", none.into()), ("stay", true.into())])
+    }
+
     /// `tone`: a steady tone for an antenna tuner, `seconds` long; 0 stops one (§4.3).
     pub fn tone(&mut self, seconds: u64) -> Message {
         self.with_id("tone", &[("seconds", seconds.into())])
@@ -395,6 +401,13 @@ pub enum Event {
         remote: String,
         /// The callsign called.
         local: String,
+    },
+    /// A call to one of the host's callsigns may be arriving, before it is answered (`on` true), or
+    /// it came to nothing (`on` false); a `connected` follows one that comes up (§5,
+    /// `caps.arriving`).
+    Arriving {
+        /// Whether one is arriving.
+        on: bool,
     },
     /// A link is up.
     Connected {
@@ -718,6 +731,7 @@ impl Event {
                 code: text(m, "code")?,
                 text: optional_text(m, "text"),
             },
+            "arriving" => Event::Arriving { on: flag(m, "on")? },
             "incoming" => Event::Incoming {
                 remote: text(m, "remote")?,
                 local: text(m, "local")?,
@@ -1007,6 +1021,21 @@ mod beacon_form {
     fn read(line: &str) -> Event {
         let m: Message = serde_json::from_str(line).expect("a line");
         Event::read(&m).expect("an event")
+    }
+
+    #[test]
+    fn a_call_arriving_is_read_and_its_end_too() {
+        // RP-4 1.11.0: a scanning gateway keeps the radio still while another modem's call arrives
+        assert!(matches!(
+            read(r#"{"op": "arriving", "on": true}"#),
+            Event::Arriving { on: true }
+        ));
+        assert!(matches!(
+            read(r#"{"op": "arriving", "on": false}"#),
+            Event::Arriving { on: false }
+        ));
+        let m: Message = serde_json::from_str(r#"{"op": "arriving"}"#).expect("a line");
+        assert!(Event::read(&m).is_err(), "`on` is required");
     }
 
     #[test]

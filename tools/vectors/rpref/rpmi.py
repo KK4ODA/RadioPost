@@ -223,7 +223,11 @@ MEMBERS: dict[str, list[tuple[str, bool, Any]]] = {
     "tune": [
         ("dial_hz", True, lambda v: is_int(v) and v > 0),
     ],
-    "scan": [("id", True, is_id), ("dials", True, is_dial_list)],
+    "scan": [
+        ("id", True, is_id),
+        ("dials", True, is_dial_list),
+        ("stay", False, lambda v: isinstance(v, bool)),
+    ],
     "tone": [
         (
             "seconds",
@@ -685,9 +689,10 @@ class Adapter:
 
     def _scan(self, h: Host, m: Message, rid: Any) -> None:
         """RP-4 §4.2: listen on several dials in turn. One host scans at a time; a list with no
-        dials stops the host's own scan and sends the radio home; a new list replaces it. The
-        simulated modem has no clock: it says how long a call must keep trying, and puts the
-        radio on the first dial when it is on none of them."""
+        dials stops the host's own scan and sends the radio home, or leaves it where it is with
+        `stay` (RP-4 1.11.0); a new list replaces it. The simulated modem has no clock: it says
+        how long a call must keep trying, and puts the radio on the first dial when it is on none
+        of them."""
         if not self.caps.get("scan"):
             self.emit(h.name, error(rid, "unsupported", "this modem does not scan"))
             return
@@ -699,7 +704,7 @@ class Adapter:
             home = self.scanning[1][0] if self.scanning is not None else None
             self.scanning = None
             self.emit(h.name, answer("scan", rid, dials=[]))
-            if home is not None:
+            if home is not None and not m.get("stay", False):
                 self._go_to(home)
             return
         if len(set(dials)) != len(dials):

@@ -959,15 +959,14 @@ fn adapter_for(modem: &str) -> Result<SocketAddr, String> {
 struct Modem {
     conn: Connection,
     host: Host,
-    /// The modem reads and sets the radio's dial (RP-4 §4.1).
-    dial: bool,
+    /// What the modem said it can do (RP-4 §3): `dial`, the radio's dial (§4.1); `scan`, a list
+    /// of dials (§4.2); `arriving`, a call to the gateway arriving (§5).
+    caps: rpmi::wire::Caps,
     /// The gateway judges the dial itself (RP-4 §8, wishlist W40): the modem checks no band rules
     /// and the operator has not said they do.
     judges: bool,
     /// Why it does not answer with the radio where it is, when it judges the dial.
     outside: Option<String>,
-    /// The modem scans the radio over a list of dials (RP-4 §4.2).
-    scans: bool,
     /// The dials it is scanning, the first the home; empty when it is not.
     scanning: Vec<u64>,
     /// The radio's dial, as the modem last said (RP-4 §4.1): where it stays when a scan ends.
@@ -1116,7 +1115,7 @@ impl Modem {
         dials: &[u64],
         country: &str,
     ) -> Result<(Vec<u64>, Option<u64>), String> {
-        if !self.scans {
+        if !self.caps.scan {
             return Err(
                 "the modem does not scan (RP-4 §4.2): the gateway answers on the radio's dial"
                     .into(),
@@ -1129,7 +1128,7 @@ impl Modem {
         {
             return Err(format!("not scanning: {outside}"));
         }
-        if self.dial {
+        if self.caps.dial {
             // where the radio is as the scan starts: it may stay there, and the modem then says
             // nothing of the dial until its first move
             self.at_hz = self.read_dial().ok();
@@ -1148,12 +1147,16 @@ impl Modem {
     }
 
     /// Stops the scan (RP-4 §4.2): the dials it scanned, for starting it again; none when it was
-    /// not scanning.
-    fn stop_scan(&mut self) -> Result<Vec<u64>, String> {
+    /// not scanning. With `stay` the radio is left where it is, not sent home (RP-4 1.11.0).
+    fn stop_scan(&mut self, stay: bool) -> Result<Vec<u64>, String> {
         if self.scanning.is_empty() {
             return Ok(Vec::new());
         }
-        let stop = self.host.scan(&[]);
+        let stop = if stay {
+            self.host.scan_stop_staying()
+        } else {
+            self.host.scan(&[])
+        };
         self.ask(&stop)?;
         Ok(std::mem::take(&mut self.scanning))
     }
@@ -1247,10 +1250,9 @@ fn open(station: &Station, address: &str) -> Result<Modem, Unopened> {
     let mut modem = Modem {
         conn,
         host: Host::new(),
-        dial: false,
+        caps: rpmi::wire::Caps::default(),
         judges: false,
         outside: None,
-        scans: false,
         scanning: Vec::new(),
         at_hz: None,
         stay_asked: None,
@@ -1261,8 +1263,7 @@ fn open(station: &Station, address: &str) -> Result<Modem, Unopened> {
     let Event::Hello { caps, .. } = modem.ask(&hello).map_err(Unopened::Later)? else {
         return Err(Unopened::Later("the modem did not say hello".into()));
     };
-    modem.dial = caps.dial;
-    modem.scans = caps.scan;
+    modem.caps = caps.clone();
     // RP-4 §8: a modem that checks no band rules leaves them to the gateway, which judges the
     // radio's dial when the modem says where it is (W40), or to its operator, who says so
     modem.judges = !caps.regulatory && caps.dial && !station.settings.operator_checks_rules;
@@ -1365,6 +1366,7 @@ pub fn run(dir: &Path, monitor: &Monitor, say: &mut dyn FnMut(&str)) -> Result<(
     answering(&modem, monitor, &listening, &mut tell);
     scan_at_start(&mut station, &mut modem, monitor, &mut tell);
     let mut others = Others::new(&station.settings.more_modems);
+    let mut hold = ScanHold::default();
     let mut renewal = Renewal::new(dir, RENEW_EVERY, radiopost::credential::RENEW_WITHIN);
     let mut caller = crate::forward::Caller::default();
     let mut busy = false;
@@ -1389,6 +1391,9 @@ pub fn run(dir: &Path, monitor: &Monitor, say: &mut dyn FnMut(&str)) -> Result<(
             checked = Instant::now();
         }
         others.open_due(&station, &mut tell);
+        if hold.arrival.is_none() {
+            hold.resume_due(&mut modem, &station.settings.country, &mut tell);
+        }
         monitor.set_radio(crate::monitor::Radio {
             at_hz: modem.at_hz,
             several: !others.0.is_empty(),
@@ -1399,7 +1404,8 @@ pub fn run(dir: &Path, monitor: &Monitor, say: &mut dyn FnMut(&str)) -> Result<(
                 .filter(|o| o.modem.as_ref().is_some_and(|m| m.outside.is_some()))
                 .count(),
         });
-        let busy_now = busy || others.busy();
+        // nor while another modem's call arrives: the radio stays where it is
+        let busy_now = busy || others.busy() || hold.arrival.is_some();
         calls_between_sessions(
             &mut station,
             (&mut modem, &mut others),
@@ -1407,7 +1413,12 @@ pub fn run(dir: &Path, monitor: &Monitor, say: &mut dyn FnMut(&str)) -> Result<(
             (&mut caller, busy_now, auto),
             &mut tell,
         );
-        if carried_on_another(&mut station, (&mut modem, &mut others), monitor, &mut tell) {
+        if carried_on_another(
+            &mut station,
+            (&mut modem, &mut others, &mut hold),
+            monitor,
+            &mut tell,
+        ) {
             answering(&modem, monitor, &listening, &mut |_| {});
             continue;
         }
@@ -1486,6 +1497,8 @@ pub fn run(dir: &Path, monitor: &Monitor, say: &mut dyn FnMut(&str)) -> Result<(
                     None => return stopped(monitor, &mut tell),
                 }
                 answering(&modem, monitor, &listening, &mut tell);
+                // a scan held for another modem's call starts afresh with the modem
+                hold = ScanHold::default();
                 scan_at_start(&mut station, &mut modem, monitor, &mut tell);
                 continue;
             }
@@ -1513,21 +1526,56 @@ pub fn run(dir: &Path, monitor: &Monitor, say: &mut dyn FnMut(&str)) -> Result<(
     }
 }
 
-/// A call one of the other modems answered, carried while the first modem and the rest hold their
-/// answering (W26): whether there was one.
+/// What one of the other modems said, acted on (W26): a call it answered is carried while the
+/// first modem and the rest hold their answering. The first modem's scan holds while a call to
+/// another modem arrives and while it is carried, the radio left on the dial the call came on (W50,
+/// RP-4 §5 `arriving`), and scans again [`SCAN_AGAIN_AFTER`] later. Whether a session was carried.
 fn carried_on_another(
     station: &mut Station,
-    (modem, others): (&mut Modem, &mut Others),
+    (modem, others, hold): (&mut Modem, &mut Others, &mut ScanHold),
     monitor: &Monitor,
     tell: &mut dyn FnMut(&str),
 ) -> bool {
     let country = station.settings.country.clone();
-    let Some((i, event)) = others.next(&country, tell) else {
+    if let Some((i, since)) = hold.arrival
+        && since.elapsed() >= ARRIVAL_LIMIT
+    {
+        tell(&format!(
+            "the call arriving on {} came to nothing that was said",
+            others.0[i].address
+        ));
+        arrival_over(station, (modem, others, hold), i, tell);
+    }
+    let Some((i, said)) = others.next(&country, tell) else {
         return false;
     };
-    modem.hold();
-    others.hold(Some(i));
     let address = others.0[i].address.clone();
+    let event = match said {
+        Said::Arriving(true) => {
+            if hold.arrival.is_none() {
+                modem.hold();
+                others.hold(Some(i));
+                hold.stop(modem, &format!("a call may be arriving on {address}"), tell);
+                hold.arrival = Some((i, Instant::now()));
+            }
+            return false;
+        }
+        Said::Arriving(false) => {
+            if hold.arrival.is_some_and(|(at, _)| at == i) {
+                arrival_over(station, (modem, others, hold), i, tell);
+            }
+            return false;
+        }
+        Said::Call(event) => *event,
+    };
+    if hold.arrival.take().is_none() {
+        // a call with no word of its arriving, from an adapter without `caps.arriving`
+        modem.hold();
+        others.hold(Some(i));
+    }
+    if let Event::Connected { remote, .. } = &event {
+        hold.stop(modem, &format!("{remote} called on {address}"), tell);
+    }
     if let Some(m) = others.0[i].modem.as_mut() {
         let _ = m.conn.set_timeout(Some(SESSION_WAIT));
         carry_call(station, m, &event, &address, monitor, tell);
@@ -1537,7 +1585,82 @@ fn carried_on_another(
     if let Err(e) = modem.release(&station.settings.modem, tell) {
         tell(&format!("the modem's adapter: {e}"));
     }
+    hold.again = Some(Instant::now() + SCAN_AGAIN_AFTER);
     true
+}
+
+/// A call another modem said was arriving came to nothing: the modems answer again, and the scan
+/// waits [`SCAN_AGAIN_AFTER`], through the caller's next try, before it moves the radio.
+fn arrival_over(
+    station: &Station,
+    (modem, others, hold): (&mut Modem, &mut Others, &mut ScanHold),
+    i: usize,
+    tell: &mut dyn FnMut(&str),
+) {
+    hold.arrival = None;
+    hold.again = Some(Instant::now() + SCAN_AGAIN_AFTER);
+    others.release(Some(i), tell);
+    if let Err(e) = modem.release(&station.settings.modem, tell) {
+        tell(&format!("the modem's adapter: {e}"));
+    }
+}
+
+/// How long the first modem's scan stays stopped after another modem's call or session (W26,
+/// W50): the other modem's adapter identifies the station after a session (Mercury's CQ frame 2 s
+/// after it, Data2G's ID 2.5 s after), and a caller tries again after a call that came to nothing
+/// (Data2G about 13 s later).
+const SCAN_AGAIN_AFTER: Duration = Duration::from_secs(15);
+
+/// How long a call another modem said was arriving holds the scan with nothing more said.
+const ARRIVAL_LIMIT: Duration = Duration::from_secs(60);
+
+/// The first modem's scan, held for the other modems' calls (W26, W50).
+#[derive(Default)]
+struct ScanHold {
+    /// The other modem a call may be arriving on, and since when.
+    arrival: Option<(usize, Instant)>,
+    /// The dials the first modem scanned when the scan was stopped, to scan again at `again`.
+    dials: Vec<u64>,
+    /// When the scan starts again.
+    again: Option<Instant>,
+}
+
+impl ScanHold {
+    /// Stops the first modem's scan, the radio left where it is, keeping its dials; said once.
+    fn stop(&mut self, modem: &mut Modem, why: &str, tell: &mut dyn FnMut(&str)) {
+        self.again = None;
+        if modem.scanning.is_empty() {
+            return;
+        }
+        let at = modem.at_hz;
+        // the radio stays on the dial the other modem's call came in on
+        match modem.stop_scan(true) {
+            Ok(dials) => {
+                let on = at.map_or_else(String::new, |hz| {
+                    format!(" on {} MHz", crate::rules::mhz(hz))
+                });
+                tell(&format!("the scan holds{on}: {why}"));
+                self.dials = dials;
+            }
+            Err(e) => tell(&format!("could not hold the scan: {e}")),
+        }
+    }
+
+    /// Scans again once its time has come.
+    fn resume_due(&mut self, modem: &mut Modem, country: &str, tell: &mut dyn FnMut(&str)) {
+        if self.again.is_none_or(|t| Instant::now() < t) {
+            return;
+        }
+        self.again = None;
+        let dials = std::mem::take(&mut self.dials);
+        if dials.is_empty() {
+            return;
+        }
+        match modem.start_scan(&dials, country) {
+            Ok((dials, _)) => tell(&format!("scanning again: {} MHz", dials_in_mhz(&dials))),
+            Err(e) => tell(&format!("could not scan again: {e}")),
+        }
+    }
 }
 
 /// A call answered on the modem at `address`, carried to its end (RP-3 §9).
@@ -1575,6 +1698,14 @@ fn carry_call(
 const OTHER_WAIT: Duration = Duration::from_millis(20);
 /// How long a read waits while a session is carried, as on the first modem.
 const SESSION_WAIT: Duration = Duration::from_millis(250);
+
+/// What one of the other modems said that the answering loop acts on.
+enum Said {
+    /// A call it answered (`connected`): carried. Boxed, since an event is large.
+    Call(Box<Event>),
+    /// A call to the gateway may be arriving (`true`), or that one came to nothing (RP-4 §5).
+    Arriving(bool),
+}
 
 /// One of the gateway's other modems (W26).
 struct Other {
@@ -1620,6 +1751,13 @@ impl Others {
                         Some(why) => format!("{}: {why}", o.address),
                         None => format!("also listening on {}", o.address),
                     });
+                    if !m.caps.arriving && !station.settings.scan.is_empty() {
+                        tell(&format!(
+                            "{} does not say when a call is arriving (RP-4 §5): the scan holds \
+                             only once it has answered one",
+                            o.address
+                        ));
+                    }
                     o.modem = Some(m);
                     o.said = None;
                 }
@@ -1643,8 +1781,9 @@ impl Others {
         self.0.iter().any(|o| o.modem.is_some() && o.busy)
     }
 
-    /// Reads each open one's events: the first call answered, with its modem's place.
-    fn next(&mut self, country: &str, tell: &mut dyn FnMut(&str)) -> Option<(usize, Event)> {
+    /// Reads each open one's events: the first call answered, or a call's arriving or its end,
+    /// with its modem's place.
+    fn next(&mut self, country: &str, tell: &mut dyn FnMut(&str)) -> Option<(usize, Said)> {
         for (i, o) in self.0.iter_mut().enumerate() {
             let Some(m) = o.modem.as_mut() else {
                 continue;
@@ -1663,8 +1802,9 @@ impl Others {
                             ..
                         },
                     )) => {
-                        return Some((i, e));
+                        return Some((i, Said::Call(Box::new(e))));
                     }
+                    Ok(Some(Event::Arriving { on })) => return Some((i, Said::Arriving(on))),
                     Ok(Some(_)) => {}
                     Ok(None) => break,
                     Err(e) => {
@@ -1854,7 +1994,7 @@ fn scan_changed(
         // RP-5 §4.4: its record names only what it listens on now, the dial the radio stays on,
         // with no `scan_s`. The modem says the end before the dial it leaves the radio on (RP-4
         // §4.2), so the dial is asked, and the answering loop goes on meanwhile.
-        if modem.dial {
+        if modem.caps.dial {
             let ask = modem.host.dial();
             modem.stay_asked = ask.get("id").cloned();
             if modem.conn.send(&ask).is_ok() {
@@ -2373,13 +2513,13 @@ fn forward(
     let modem_failed = |e: String| Over::with(End::Modem, e);
     // a scan stops for the call and starts again after it, in place of tuning back (W50)
     let scanned = if dial.is_some() {
-        modem.stop_scan().map_err(modem_failed)?
+        modem.stop_scan(false).map_err(modem_failed)?
     } else {
         Vec::new()
     };
     // in the partner's window the radio goes to its channel, and back after (RP-4 §4.1)
     let back = match dial {
-        Some(hz) if modem.dial => {
+        Some(hz) if modem.caps.dial => {
             let back = modem.tune_away(hz).map_err(modem_failed)?;
             if back.is_some() {
                 monitor.log(&format!(

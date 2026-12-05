@@ -337,8 +337,10 @@ it keeps the others from answering.
 
 Modems on one radio share its sound card and key it through rigctld, Hamlib's radio server, since
 only one program can hold the radio's CAT port. Only Aether checks the band rules and scans: with
-another modem, you keep its transmissions within the rules, and the gateway answers on the dial
-the radio sits on.
+another modem, you keep its transmissions within the rules. Mercury and Data2G answer on whichever
+dial Aether's scan is on, and the gateway holds the scan on that dial while one of their calls
+arrives or is carried
+([Scanning with more than one modem](docs/manual/manual.md#scanning-with-more-than-one-modem)).
 
 ## What it is for
 

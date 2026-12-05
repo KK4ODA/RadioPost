@@ -1138,7 +1138,27 @@ fn a_scan_is_aethers_on_the_hosts_connection() {
     let said = line(&mut b, &mut a, r#"{"op":"scan","id":5,"dials":[]}"#);
     assert_eq!(lines(&said), [json!({"op": "scan", "id": 5, "dials": []})]);
     assert_eq!(a.asked[0]["method"], "scan.stop");
+    assert_eq!(a.asked[0]["params"], json!({}), "home, as before");
     let stopped = json!({"scan": null, "why": "asked"});
+    assert_eq!(
+        lines(&event(&mut b, &mut a, "scan", &stopped)),
+        Vec::<Value>::new()
+    );
+    // stopped with `stay`: Aether leaves the radio where it is (RP-4 1.11.0, its ADR-0129 §18)
+    line(
+        &mut b,
+        &mut a,
+        r#"{"op":"scan","id":4,"dials":[3590000,7101000]}"#,
+    );
+    a.asked.clear();
+    let said = line(
+        &mut b,
+        &mut a,
+        r#"{"op":"scan","id":5,"dials":[],"stay":true}"#,
+    );
+    assert_eq!(lines(&said), [json!({"op": "scan", "id": 5, "dials": []})]);
+    assert_eq!(a.asked[0]["method"], "scan.stop");
+    assert_eq!(a.asked[0]["params"], json!({"stay": true}));
     assert_eq!(
         lines(&event(&mut b, &mut a, "scan", &stopped)),
         Vec::<Value>::new()

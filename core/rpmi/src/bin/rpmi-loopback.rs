@@ -58,6 +58,7 @@ fn main() -> ExitCode {
                     heard: false,
                     beacon: false,
                     position: false,
+                    arriving: false,
                 },
                 // link IDs: a letter for the station and a count, as in the vectors
                 prefix: char::from(b'a' + u8::try_from(i % 26).unwrap_or(0)).to_string(),

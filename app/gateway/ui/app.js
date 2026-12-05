@@ -919,9 +919,16 @@ $("register-form").addEventListener("submit", (e) => {
   act("register", {home: f.home.value, account: f.account.value, grid: f.grid.value, place: f.place.value,
                    hours: f.hours.value, listens: f.listens.value, channels,
                    site: {lat: f.site_lat.value, lon: f.site_lon.value, agl_m: f.site_agl.value},
-                   scan: f.scan.checked ? channels.map((c) => c.dial_hz) : []},
+                   scan: f.scan.checked ? scanDials(channels) : []},
       (a) => { render(a.state); toast(a.said); });
 });
+
+// the dials the first modem scans (W50): its channels' dials, once each; Mercury's and Data2G's
+// channels on the same radio share them, and a channel on another radio is not scanned
+function scanDials(channels) {
+  const first = channels.filter((c) => c.modem === "aether");
+  return [...new Set((first.length ? first : channels).map((c) => c.dial_hz))];
+}
 
 $("register-form").elements.account.addEventListener("change", planLine);
 $("register-form").elements.home.addEventListener("change", (e) => {

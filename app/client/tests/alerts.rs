@@ -49,6 +49,7 @@ fn shared_loopback() -> (Server, String, String) {
         heard: false,
         beacon: false,
         position: false,
+        arriving: false,
     };
     let station = |name: &str, prefix: &str| StationConfig {
         name: name.into(),

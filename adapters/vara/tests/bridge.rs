@@ -107,7 +107,8 @@ fn hello_asks_chat_off_and_says_vara_does_not_report_delivery() {
             json!({"op": "hello", "id": "h", "version": 1, "modem": "VARA HF",
                "caps": {"bandwidths": [500, 2300, 2750], "max_links": 1, "delivery": false,
                         "broadcast": false, "quality": true, "busy": true,
-                        "regulatory": false, "max_queue": 65536, "shared": false}})
+                        "regulatory": false, "max_queue": 65536, "shared": false,
+                        "arriving": true}})
         ]
     );
     let (_, said) = Rig::hello(Dialect::VaraFm, "OK");

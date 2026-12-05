@@ -524,7 +524,7 @@ impl Bridge {
                 self.on_broadcast(&data, reference, dial_hz, rid, &mut out);
             }
             Request::Status => out.push(self.ask("status", json!({}), Waiting::Status { rid })),
-            radio @ (Request::Dial | Request::Tune(_) | Request::Scan(_)) => {
+            radio @ (Request::Dial | Request::Tune(_) | Request::Scan { .. }) => {
                 self.on_radio(radio, rid, &mut out);
             }
             Request::Tone(seconds) => self.on_tone(seconds, rid, &mut out),
@@ -630,7 +630,7 @@ impl Bridge {
     fn on_radio(&mut self, request: Request, rid: Option<Value>, out: &mut Vec<Out>) {
         let rid_ref = rid.as_ref();
         match request {
-            Request::Scan(dials) => self.on_scan_request(&dials, rid, out),
+            Request::Scan { dials, stay } => self.on_scan_request(&dials, stay, rid, out),
             Request::Dial | Request::Tune(_) if !self.dial => {
                 let text = "this Aether has no way to ask the radio";
                 out.push(Out::Host(error(rid_ref, "unsupported", text)));
@@ -697,7 +697,13 @@ impl Bridge {
 
     /// RP-4 §4.2: a scan is Aether's `scan.start` on this connection, and no dials its
     /// `scan.stop`.
-    fn on_scan_request(&mut self, dials: &[u64], rid: Option<Value>, out: &mut Vec<Out>) {
+    fn on_scan_request(
+        &mut self,
+        dials: &[u64],
+        stay: bool,
+        rid: Option<Value>,
+        out: &mut Vec<Out>,
+    ) {
         if !self.scans {
             let text = "this Aether does not scan: it cannot set the radio's dial, or is older \
                         than 0.2.0-beta.162";
@@ -707,7 +713,14 @@ impl Bridge {
             out.push(self.ask("scan.start", json!({"dials": dials}), Waiting::Scan { rid }));
         } else if self.scan.take().is_some() {
             self.scan_asking += 1;
-            out.push(self.ask("scan.stop", json!({}), Waiting::ScanStop { rid }));
+            // `stay` leaves the radio where it is (Aether's ADR-0129 §18); an Aether older than
+            // that reads no such member and sends the radio home
+            let params = if stay {
+                json!({"stay": true})
+            } else {
+                json!({})
+            };
+            out.push(self.ask("scan.stop", params, Waiting::ScanStop { rid }));
         } else {
             // a scan.stop from a connection with no scan of its own and no claim would stop
             // another program's scan as the operator's: nothing to stop is said here
@@ -1118,6 +1131,7 @@ impl Bridge {
                     heard: true,
                     beacon: self.beacons,
                     position: self.positions,
+                    arriving: false,
                 };
                 let modem = format!(
                     "Aether HF {}",

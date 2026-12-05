@@ -80,6 +80,7 @@ pub fn caps() -> Caps {
         heard: false,
         beacon: false,
         position: false,
+        arriving: false,
     }
 }
 
@@ -512,7 +513,7 @@ impl Adapter {
             }
             Request::Dial
             | Request::Tune(_)
-            | Request::Scan(_)
+            | Request::Scan { .. }
             | Request::Tone(_)
             | Request::Stations
             | Request::Beacon { .. } => {

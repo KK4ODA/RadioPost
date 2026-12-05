@@ -121,6 +121,7 @@ const ASIDES: &[&str] = &[
     "quality",
     "heard",
     "incoming",
+    "arriving",
     "broadcast",
 ];
 

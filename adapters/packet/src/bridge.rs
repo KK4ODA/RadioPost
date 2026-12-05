@@ -263,7 +263,7 @@ impl Bridge {
                 let text = "AX.25 UI frames are not carried by this adapter";
                 out.push(Out::Host(error(rid_ref, "unsupported", text)));
             }
-            Request::Dial | Request::Tune(_) | Request::Scan(_) => {
+            Request::Dial | Request::Tune(_) | Request::Scan { .. } => {
                 let text = "AGWPE has no dial";
                 out.push(Out::Host(error(rid_ref, "unsupported", text)));
             }
@@ -300,6 +300,7 @@ impl Bridge {
             heard: false,
             beacon: false,
             position: false,
+            arriving: false,
         };
         out.push(Out::Host(answer_with(
             "hello",

@@ -124,7 +124,8 @@ fn hello_asks_version_and_sets_arq_mode_with_no_answering() {
         json!({"op": "hello", "id": "h", "version": 1, "modem": "ARDOP",
                "caps": {"bandwidths": [200, 500, 1000, 2000], "max_links": 1, "delivery": false,
                         "broadcast": false, "quality": false, "busy": true,
-                        "regulatory": false, "max_queue": 65536, "shared": false}})
+                        "regulatory": false, "max_queue": 65536, "shared": false,
+                        "arriving": true}})
     );
     // a modem that refuses VERSION is not ARDOP
     let mut rig = Rig {
@@ -180,7 +181,11 @@ fn a_call_answered_is_the_hosts_for_the_target() {
         told(&rig.modem("LISTEN now TRUE")),
         [json!({"op": "ok", "id": 5})]
     );
-    rig.modem("PENDING");
+    // RP-4 1.11.0: told as ARDOP starts answering, before the link is up
+    assert_eq!(
+        told(&rig.modem("PENDING")),
+        [json!({"op": "arriving", "on": true})]
+    );
     rig.modem("TARGET N1CALL-11");
     let outs = rig.modem("CONNECTED KK4ODA 2000");
     assert_eq!(
@@ -263,4 +268,22 @@ fn a_call_fails_as_ardop_says_and_abort_ends_at_once() {
     let outs = rig.host(&json!({"op": "connect", "id": 4, "remote": "N1CALL-10"}));
     assert_eq!(asked(&outs), Vec::<String>::new());
     assert_eq!(asked(&rig.later(1000)), ["ARQCALL N1CALL-10 5"]);
+}
+
+#[test]
+fn a_call_that_came_to_nothing_ends_its_arrival() {
+    let mut rig = Rig::with(&["N1CALL-10"]);
+    rig.host(&json!({"op": "listen", "id": 5, "on": true}));
+    rig.modem("LISTEN now TRUE");
+    assert_eq!(
+        told(&rig.modem("PENDING")),
+        [json!({"op": "arriving", "on": true})]
+    );
+    assert_eq!(
+        told(&rig.modem("CANCELPENDING")),
+        [json!({"op": "arriving", "on": false})]
+    );
+    // a host that does not listen is told nothing
+    let mut rig = Rig::with(&["N1CALL-10"]);
+    assert_eq!(told(&rig.modem("PENDING")), Vec::<Value>::new());
 }

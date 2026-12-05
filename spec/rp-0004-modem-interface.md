@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Stable |
-| **Version** | 1.10.0 |
+| **Version** | 1.11.0 |
 | **Updated** | 2026-12-05 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
@@ -165,6 +165,7 @@ The adapter answers:
 | `dial` | The adapter reads and sets the radio's dial (§4.1). Absent means false. |
 | `scan` | The adapter scans the radio over a list of dials (§4.2). Absent means false. Only with `dial`. |
 | `call_s` | The adapter keeps a call going as long as `connect`'s `call_s` asks (§4). Absent means false. |
+| `arriving` | The adapter says when a call to this host may be arriving, before the modem has answered it (`arriving`, §5). Absent means false. |
 | `tone` | The adapter keys a tuner tone (§4.3). Absent means false. |
 | `heard` | The adapter reports the stations the modem hears with `heard` (§5) and answers `stations` (§4.4). Absent means false. |
 | `beacon` | The adapter sends beacons (§4.4). Absent means false. |
@@ -199,14 +200,14 @@ it is sent, such as `busy`.
 | `status` | — | The adapter answers `status` (below). |
 | `dial` | — | The adapter answers `dial` with the radio's dial (§4.1). |
 | `tune` | `dial_hz` | Sets the radio's dial (§4.1). `ok` once the radio is there. |
-| `scan` | `dials` (list), `id` | Listens on each dial in turn (§4.2); an empty list stops it. Answered with `scan`. |
+| `scan` | `dials` (list), `stay`?, `id` | Listens on each dial in turn (§4.2); an empty list stops it, and with `stay` true leaves the radio where it is. Answered with `scan`. |
 | `tone` | `seconds` | Keys a steady tone for an antenna tuner for `seconds`; 0 stops it (§4.3). |
 | `stations` | — | The adapter answers `stations` with the stations the modem has heard (§4.4). |
 | `beacon` | `as`?, `ref`?, `within_s`?, `dial_hz`?, `position`?, `modem_position`? | Sends one beacon (§4.4); `beacon-sent` follows. |
 
 **Types.** `version` is a list of two integers, the lowest and the highest version the host
 speaks; `callsigns` is a list of strings; `on` is true or false; `bandwidth` and `dial_hz` are
-integers, `dial_hz` above 0; `dials` is a list of integers, each above 0; `call_s` is an
+integers, `dial_hz` above 0; `dials` is a list of integers, each above 0; `stay` is true or false; `call_s` is an
 integer, 0 or above; `seconds` is an integer from 0 to 10; `within_s` is an integer from 1 to
 600; `position` is an object (§4.4); `app`,
 `remote`, `as` and `link` are strings. `ref`, like `id`, is a string or an integer, and the adapter
@@ -304,7 +305,7 @@ radio cannot be tuned there, or the list is longer than the modem scans; `text` 
 the limit.
 
 A `scan` with no dials stops the host's scan, and the radio goes to the home dial once nothing
-holds it. A scan also ends:
+holds it. With `"stay": true` it is left where it is. A scan also ends:
 
 * when the host leaves (§1.1);
 * when another host's `tune`, the radio's own knob, or the modem's own operator moves the radio or
@@ -318,6 +319,16 @@ event (§4.1) to every host.
 
 A host that judges the dial itself, because the modem checks no rules (§8), judges every dial before
 it asks. It does not change `listen` on the scan's `dial` events.
+
+**Other modems on the scanned radio.** A host may drive other modems on the radio one modem scans:
+Mercury or Data2G beside Aether, keying the radio through the same rig control. The scanning modem
+hears none of their frames, and a move under one of their calls ends it. So the host stops the scan
+with `stay` when another modem's adapter says a call is arriving (`arriving`, §5) or brings a link
+up, and starts it again once that modem's call or link is over and a caller's next try would have
+been heard: RadioPost Gateway waits 15 seconds. Without `caps.arriving` the scan is stopped only at
+`incoming` or `connected`, and a move may still fall in the other modem's answer. A scanning modem
+that reads the radio's own transmit state may also keep the radio still while it transmits for
+another program, as Aether does (§9.1).
 
 ### 4.3 The tuner tone
 
@@ -406,6 +417,7 @@ is its own; the modem tells everyone listening, so a host lets its operator choo
 | `op` | Members | When |
 |---|---|---|
 | `incoming` | `remote`, `local` | A call to one of this host's callsigns is being answered (optional; for display). |
+| `arriving` | `on` (bool) | A call to one of this host's callsigns may be arriving (`on` true), before the modem has answered it, or it came to nothing (`on` false). When the call comes up, `connected` follows in place of `on` false. Only with `caps.arriving`, and only to a host that listens and has no call or link of its own. A host that scans uses it to keep the radio still (§4.2). |
 | `connected` | `link`, `remote`, `local`, `direction` (`in` or `out`), `bandwidth`? | A link is up. For an outgoing call, it answers the `connect` (and carries its `id`). |
 | `failed` | `id`, `code`, `text`?, `heard`?, `snr_db`? | An outgoing call ended without a link: `timeout` (no answer), `refused` (the modem or the other station refused), `busy`, or `aborted` (the host's `abort`). `heard` (bool) says whether anything the station called sent was heard during the call, and `snr_db` the strongest it was heard at: "nothing heard" and "heard, but no link" point to different causes. An adapter that cannot tell leaves both out. |
 | `received` | `link`, `data` | Bytes arrived on a link, in order. A `received` may hold any part of the stream: it keeps no `send` boundaries, and the host joins them. |
@@ -544,7 +556,7 @@ end of this section.
 | `broadcast` | `datagram.send` with `frame_type` 2, Aether's unformatted datagram, and `dial_hz` as given; the `datagram` event (its `dial_hz`, when Aether reads the dial) and `datagram-sent`. Aether takes its scan to the dial a datagram names (its ADR-0129 §15). |
 | `dial` | `status.frequency_hz`, the dial Aether reads from the radio over CAT, `rigctld` or FLRig; `refused` while it is null. `caps.dial` is `status.can_tune` at `hello`. Aether's `dial` event (`frequency_hz`) is RPMI's `dial` event. |
 | `tune` | `busy` at once while the host has a call or link, or another program's session is up (its `state` events); otherwise `status`, `busy` unless `state` is `idle` (another program's call is no event of Aether's), then `frequency.set {hz}`. Aether's refusals of it (a probe or a Test under way, something queued for this dial, a radio that did not answer) are `refused`, with Aether's message. |
-| `scan` | `scan.start {dials}`, or `scan.stop` for no dials, on the host's own connection to Aether, which the scan belongs to (its ADR-0129). Aether scans two to four dials (its ADR-0129 §11): about 4 s on a dial where it hears nothing, and a caller's gap between tries where it hears a call under way. `scan_s` is the answer's, rounded up to whole seconds. `caps.call_s` is true when `status` has `scan` (Aether 0.2.0-beta.162 and later), and `caps.scan` when it also has `can_tune`. Aether's `claimed` is `busy`; its `regulatory` and `bad_params` are `refused`, its `unsupported` `unsupported`. With no scan of its own the host's empty `scan` is answered without asking Aether: a `scan.stop` from a connection that holds no claim stops another program's scan as the operator's. |
+| `scan` | `scan.start {dials}`, or `scan.stop` for no dials (`scan.stop {stay: true}` with `stay`), on the host's own connection to Aether, which the scan belongs to (its ADR-0129). An Aether of 0.2.0-beta.190 or older reads no `stay` and sends the radio home. From the next, its scan also keeps the radio still while the radio says it transmits for another program, and for 10 s after (its ADR-0129 §18). Aether scans two to four dials (its ADR-0129 §11): about 4 s on a dial where it hears nothing, and a caller's gap between tries where it hears a call under way. `scan_s` is the answer's, rounded up to whole seconds. `caps.call_s` is true when `status` has `scan` (Aether 0.2.0-beta.162 and later), and `caps.scan` when it also has `can_tune`. Aether's `claimed` is `busy`; its `regulatory` and `bad_params` are `refused`, its `unsupported` `unsupported`. With no scan of its own the host's empty `scan` is answered without asking Aether: a `scan.stop` from a connection that holds no claim stops another program's scan as the operator's. |
 | `scan` event | Aether's `scan` event, with its `why`: `connection closed` is `left`, `tuned by another program` is `tuned`, and `asked`, `knob`, `operator` and `radio` are themselves. |
 | `call_s` (in `connect`) | `connect {…, call_s}` with `caps.call_s`; Aether makes the fewest tries that keep starting that long, and answers how many. Without it, the call is Aether's own length. |
 | `bandwidth` (in `connect`) | A `connect` that names a bandwidth is sent with `keep_bandwidth`, so Aether does not move for the call by itself (its ADR-0102). One that names a bandwidth Aether runs but is not running now moves the station first, as §1.1 says: `status` (`busy` unless `state` is `idle`; `bandwidth.host_hz` is kept), then `bandwidth.set {hz}` (Aether's refusal, something under way on the air, is `busy`), then `connect`. When the call fails, its link ends or the host leaves, `bandwidth.set` puts back the `host_hz` kept, `null` for the station's own; withdrawing always succeeds, and Aether goes back once it is idle. From 0.2.0-beta.174 the call's request is this connection's alone, so the adapter puts back this connection's own instead: the request for listening while the host listens, `null` otherwise. Aether may move between calls (a `bandwidth` event): `connected` carries the bandwidth in use. |
@@ -601,7 +613,7 @@ adapter speaking VARA's commands, and this table gives what differs:
 
 | RPMI | VARA |
 |---|---|
-| `hello` | `CHAT OFF`, a published command a mail program wants (VARA's chat mode off), which a modem that does not speak VARA's commands answers `WRONG`: anything but `OK` gives the host `no-modem`. `modem` is `VARA HF` or `VARA FM`, as the adapter's operator says which runs; `caps.bandwidths` is 500, 2300 and 2750 for VARA HF and none for VARA FM, which has no bandwidth commands; `busy` and `quality` are true; `delivery`, `broadcast`, `regulatory`, `shared` and `dial` are false. |
+| `hello` | `CHAT OFF`, a published command a mail program wants (VARA's chat mode off), which a modem that does not speak VARA's commands answers `WRONG`: anything but `OK` gives the host `no-modem`. `modem` is `VARA HF` or `VARA FM`, as the adapter's operator says which runs; `caps.bandwidths` is 500, 2300 and 2750 for VARA HF and none for VARA FM, which has no bandwidth commands; `busy`, `quality` and `arriving` are true; `delivery`, `broadcast`, `regulatory`, `shared` and `dial` are false. |
 | `callsigns` | `MYCALL <call> [<call>…]`. The published grammar is 3 to 7 capitals and digits, then `-1` to `-15`, `-T` or `-R`; the adapter refuses other callsigns (`refused`), so a callsign with `/` (RP-0 §6.1) cannot be used. |
 | `listen` | `LISTEN ON` / `LISTEN OFF`. `LISTEN OFF` is VARA's default, and ends a call or a session under way, so the adapter holds it as it does Mercury's (§9.6, *Answering*). |
 | `connect` | `CONNECT <as> <remote>`, after `MYCALL` with `as` first when it is not, and after `BW500`, `BW2300` or `BW2750` when the call names a bandwidth; `CONNECTED <caller> <called> [<bandwidth>]` or `DISCONNECTED` follows. `remote` keeps to the same grammar. |
@@ -610,6 +622,7 @@ adapter speaking VARA's commands, and this table gives what differs:
 | `busy` | `BUSY ON` / `BUSY OFF`. |
 | `quality` | `SN <dB>` and `BITRATE` lines, where sent. |
 | `incoming` | `CONNECTED` for a call VARA answered; `PENDING` and `CANCELPENDING` say one is being answered. |
+| `arriving` | `PENDING` and `CANCELPENDING`, to a host that listens with no call or link of its own. |
 
 **Delivery.** VARA's `BUFFER <n>` counts the bytes not yet sent: `BUFFER 0` means sent, not
 acknowledged, so the adapter reports no `delivered` (`delivery` false). A message still counts as
@@ -638,11 +651,12 @@ two-byte length, a three-letter tag (`ARQ` for a session's bytes, `IDF`, `FEC`, 
 
 | RPMI | ARDOP |
 |---|---|
-| `hello` | `VERSION`: anything but its echo is not this modem, and the host gets `no-modem`. Then `PROTOCOLMODE ARQ` and `LISTEN FALSE`. `modem` is `ARDOP`; `caps.bandwidths` is 200, 500, 1000 and 2000; `busy` true; `delivery`, `broadcast`, `quality`, `regulatory`, `shared` and `dial` false. |
+| `hello` | `VERSION`: anything but its echo is not this modem, and the host gets `no-modem`. Then `PROTOCOLMODE ARQ` and `LISTEN FALSE`. `modem` is `ARDOP`; `caps.bandwidths` is 200, 500, 1000 and 2000; `busy` and `arriving` true; `delivery`, `broadcast`, `quality`, `regulatory`, `shared` and `dial` false. |
 | `callsigns` | `MYCALL <first>`, and `MYAUX <second>,<third>…` for the others (`MYAUX -`, which ARDOP refuses and so clears the list, when there are none). A station ID is 3 to 7 capitals and digits, then `-1` to `-15` or a letter; the adapter refuses others, so a callsign with `/` (RP-0 §6.1) cannot be used. |
 | `listen` | `LISTEN TRUE` / `LISTEN FALSE`. ARDOP's `LISTEN FALSE` ends nothing under way. |
 | `connect` | `MYCALL` with `as` first when it is not, `ARQBW <bandwidth>MAX` when the call names one, then `ARQCALL <remote> 5`. `CONNECTED <remote> <bandwidth>` gives `connected`; `STATUS CONNECT TO <remote> FAILED!` or `STATUS END ARQ CALL` gives `failed` `timeout`, `REJECTEDBW` `refused` and `REJECTEDBUSY` `busy`. |
 | `incoming` | `PENDING`, `TARGET <callsign called>`, then `CONNECTED <caller> <bandwidth>` with no call of the host's to that station. A call answered for nobody is ended with `ABORT`. |
+| `arriving` | `PENDING` (true), and `CANCELPENDING` or a `DISCONNECTED` before `CONNECTED` (false). |
 | `send` | Blocks of 1024 bytes at most on the data port, no more than 8 KiB with the TNC unsent. `BUFFER <n>`, which ARDOP says when it takes bytes in and when asked, gives `queued`. |
 | `received` | Blocks tagged `ARQ`. |
 | `disconnect` | `DISCONNECT` once the adapter holds nothing and `BUFFER` is 0 (asked every second), or after two minutes. `DISCONNECTED` gives `disconnected` `local`. |
@@ -744,7 +758,7 @@ the session's bytes on a data port, the next one. The adapter talks to it over T
 
 | RPMI | Mercury |
 |---|---|
-| `hello` | `BUSYDETECT`, which only Mercury 1.9.23 and later answer with `BUSYDETECT ON` or `OFF`: anything else is not this modem, and the host gets `no-modem`. `caps.bandwidths` is 500, 2300 and 2750; `busy` is the answer's `ON`; `delivery` and `quality` are true; `broadcast`, `regulatory`, `shared` and `dial` are false (Mercury's commands have none for the radio's dial). `modem` is `Mercury`: its `VERSION` answers as VARA does. |
+| `hello` | `BUSYDETECT`, which only Mercury 1.9.23 and later answer with `BUSYDETECT ON` or `OFF`: anything else is not this modem, and the host gets `no-modem`. `caps.bandwidths` is 500, 2300 and 2750; `busy` is the answer's `ON`; `delivery`, `quality` and `arriving` are true; `broadcast`, `regulatory`, `shared` and `dial` are false (Mercury's commands have none for the radio's dial). `modem` is `Mercury`: its `VERSION` answers as VARA does. |
 | `callsigns` | `MYCALL <first> <more>…`. Mercury answers for five callsigns at most, of 1 to 15 characters, and its CALL carries only capitals, digits and `-`. The adapter refuses others (`refused`) rather than let Mercury drop or change them, so a callsign with `/` (RP-0 §6.1) cannot be used. An empty list keeps Mercury from answering, as `listen` off does. |
 | `listen` | `LISTEN ON` / `LISTEN OFF`, but see *Answering* below. |
 | `connect` | `CONNECT <as> <remote>`, after `MYCALL` with `as` first when it is not, and after `BW<bandwidth>` when the call names a bandwidth Mercury is not on. `ok` comes at once: the call is under way, though `CONNECT` may wait for the station to identify (below) or for a quiet second. `CONNECTED <caller> <called> <bandwidth>` gives `connected` with the bandwidth the two stations agreed on. A caller's callsign is at most 14 characters. |
@@ -757,6 +771,7 @@ the session's bytes on a data port, the next one. The adapter talks to it over T
 | `quality` | `SN <dB>` and `BITRATE (<mode>) <bps> BPS`. |
 | `busy` | `BUSY ON` / `BUSY OFF`, from Mercury's busy detector, which is off unless its operator turns it on. Not reported while the host's own link is up. |
 | `incoming` | `CONNECTED` for a call Mercury answered, to the callsign it names. `PENDING` and `CANCELPENDING` say a call is being answered; no `connect` is placed meanwhile (`busy`). |
+| `arriving` | `PENDING` and `CANCELPENDING`, but for those that bracket a CQ frame (below). Mercury says `PENDING` as it starts to answer a call, keying its acceptance. |
 | `heard` | `CQFRAME <callsign> <bandwidth>` heard: `kind` `beacon`, the `SN` before it as `snr_db`, the bandwidth, `at`. Mercury cannot tell a beacon from another station's identification (below): both are `beacon`. `caps.heard` is true. |
 | `stations` | Mercury keeps no list: the CQ frames heard since the host's `hello`, each callsign's last. |
 | `beacon` | `CQFRAME <as> <bandwidth>` at the bandwidth Mercury is on, under the same rule as the adapter's own identification (below): only when nothing of the station's is under way, Mercury is answering no call, and its busy detector says `BUSY OFF`; within `within_s`, or `beacon-sent` false. `beacon-sent` true when Mercury's `CANCELPENDING` ends the frame's transmission. Mercury keys a CQ frame whatever is on the air, so `caps.beacon` is true only when `BUSYDETECT` answered `ON`. No `dial_hz` and no position: Mercury has neither. |
@@ -827,10 +842,11 @@ what differs from VARA (§9.2), and is checked against Data2G 1.0.0-beta1:
 
 | RPMI | Data2G |
 |---|---|
-| `hello` | `DATA2G ON`, which marks a program that knows Data2G and which VARA and Mercury answer `WRONG`: anything but `OK` gives the host `no-modem`. Then `CHAT OFF`, and `VERSION`, which Data2G answers `VERSION Data2G <version>`: that is `modem`. `caps.bandwidths` is 500, 1200, 2300 and 2750; `busy`, `quality`, `delivery`, `heard` and `beacon` are true; `broadcast`, `regulatory`, `shared` and `dial` are false. |
+| `hello` | `DATA2G ON`, which marks a program that knows Data2G and which VARA and Mercury answer `WRONG`: anything but `OK` gives the host `no-modem`. Then `CHAT OFF`, and `VERSION`, which Data2G answers `VERSION Data2G <version>`: that is `modem`. `caps.bandwidths` is 500, 1200, 2300 and 2750; `busy`, `quality`, `delivery`, `heard`, `beacon`, `call_s` and `arriving` are true; `broadcast`, `regulatory`, `shared` and `dial` are false. |
 | `callsigns` | `MYCALL <call> [<call>…]`. Data2G packs 1 to 10 capitals, digits, `/` and `-`, so a callsign with `/` (RP-0 §6.1) can be used; the adapter refuses others (`refused`). |
 | `listen` | `LISTEN ON` / `LISTEN OFF`, held as for Mercury (§9.6, *Answering*). |
 | `connect` | `CONNECT <as> <remote>`, after `MYCALL` and `BW500`, `BW1200`, `BW2300` or `BW2750` as for VARA. `CONNECTED <caller> <called> <bandwidth>` gives `connected`. |
+| `call_s` (in `connect`) | `RETRIES <n>` before the `CONNECT`: the tries after the first, 0 to 20, kept until the next `RETRIES` and 5 when unset. On 1.0.0-beta1 the tries start at 0, 10.0, 22.9, 35.5, 48.6, 63.0, 77.4, 91.9 and 106.0 s, so the adapter asks the fewest, at least 5 and at most 20, whose last starts by `call_s`, counting 10 s and then 12.6 s a try: 5 up to 60 s, 8 for 90 s, 20 from 237 s. A call without `call_s` puts back 5. A Data2G that answers `RETRIES` with `WRONG` makes its own six tries. |
 | `failed` | `DISCONNECTED <reason>` before `CONNECTED`. `BUSY` gives `busy`; `NOT_LISTENING`, `REFUSED`, `VERSION` and `CAPS` give `refused`; each of these says `heard` true, since the station called answered. `ABORT` and `CLIENT` give `aborted`; any other reason, `timeout`. |
 | `disconnected` | `DISCONNECTED <reason>` once the link is up: `local` when the host ended it; `remote` for `PEER` and `PEER_RECONNECTED`; `timeout` for `IDLE` and `LINK_LOST`; `failure` for any other. |
 | `send` / `received` | The data port. Data2G drops bytes written before `CONNECTED`; the adapter writes none then. |
@@ -839,6 +855,7 @@ what differs from VARA (§9.2), and is checked against Data2G 1.0.0-beta1:
 | `quality` | `SN`, asked every 10 seconds of a link: Data2G answers `SN <dB>`, or `WRONG` before it has heard a frame of the session, and says nothing unasked. |
 | `busy` | `BUSY ON` / `BUSY OFF`. |
 | `incoming` | As for VARA: `PENDING`, `CANCELPENDING`, `CONNECTED`. |
+| `arriving` | As for VARA. Data2G says `PENDING` when a CONNECT frame's header names one of the host's callsigns, before the rest of the frame is read, and `CANCELPENDING` once it is read and not taken, or 3 s past its end. |
 | `heard` / `stations` | `CQFRAME <callsign> <bandwidth>` heard, as for Mercury (§9.6). |
 | `beacon` | `CQFRAME <as> <bandwidth>`, held until Data2G says `BUSY OFF` and nothing of the station's is on the air, within `within_s`. Data2G brackets a CQ frame with `PTT ON` and `PTT OFF`, not `PENDING`: `beacon-sent` true at its `PTT OFF`. |
 
@@ -896,3 +913,4 @@ Data2G's broadcast groups and its KISS port are not carried by the adapter.
 | 1.8.0 | 2026-11-28 | `beacon`'s `modem_position` (§4.4): false, the beacon carries no position of the modem's own when given none. Test vectors: a beacon with it in *beacons and the stations heard*, a malformed one in `rpmi-lines.json`. MINOR, announced (RP-0 §8.4): nothing for an implementation to do; an adapter that ignores the member sends what it would have. |
 | 1.9.0 | 2026-11-28 | `beacon-sent`'s and `heard`'s `form` and `width_hz` (§4.4, §5): how a beacon went on the air, apart from the bandwidth the station runs, which a beacon states. An operator on the air read his listening station's 2300 Hz as the width of its beacon, which is 400 Hz on Aether's tone floor at either bandwidth, and looked for a way to change it. §9.1: Aether's beacon's `rung`, `kind` and `width_hz`, and a heard beacon's mode from `capabilities.modes`. The simulated modem sends neither member, so the test vectors are unchanged. MINOR, announced (RP-0 §8.4): nothing for an implementation to do; a host that ignores the members shows what it did. |
 | 1.10.0 | 2026-12-05 | §9.7, Data2G: its `DATA2G ON` and `VERSION` at `hello`, `BW1200`, callsigns of up to 10 characters with `/`, its reasons for an end, `SN` asked, `BUFFER` as delivery, `CQFRAME` for beacons and the stations heard, its own identification, and a link's `abort` as `DISCONNECT`, since its `ABORT` sends nothing on the air. Written from running RadioPost's adapter, and the conformance tester's A-01 to A-04, on two Data2G 1.0.0-beta1 joined by pipes. §9.2 names it. MINOR, announced (RP-0 §8.4): informative only, nothing for an implementation to do. |
+| 1.11.0 | 2026-12-05 | A call arriving, and a scan held for it (§4.2, §5): `caps.arriving` (§3) and the `arriving` event, which an adapter sends from its modem's `PENDING` and `CANCELPENDING` to a host that listens; `scan`'s `stay`, a stop that leaves the radio where it is; and what a host that drives other modems on a scanned radio does, from RadioPost Gateway answering on Aether, Mercury and Data2G on one radio (KK4ODA-1, 2026-12-05). §9.1: Aether's `scan.stop {stay: true}` and its scan kept still while the radio transmits for another program (its ADR-0129 §18). §9.2, §9.3, §9.6, §9.7: each modem's `PENDING` as `arriving`. §9.7: `call_s` as Data2G's `RETRIES`, from its tries timed on 1.0.0-beta1. Test vectors: `rpmi-conversations.json`'s scan conversation, a stop with `stay` and a malformed one. MINOR, announced (RP-0 §8.4): nothing for an implementation to do; a host ignores an event it does not know (§2), and an adapter that ignores `stay` sends the radio home as before. |

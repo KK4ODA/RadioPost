@@ -2661,8 +2661,8 @@ def rpmi_scan() -> list[dict[str, Any]]:
     """Scanning (RP-4 §1.1, §4.2): a gateway's host scans two dials of a shared station; another
     program may not scan it too; a list with a zero is malformed; another program's `tune` ends
     the scan and the radio stays; the host scans again, stops, and scans once more from a dial
-    off its list; its connection closes and the radio goes home. A modem that does not scan says
-    so, and a client calls asking for `call_s`."""
+    off its list; it stops with `stay` and the radio stays; its connection closes and the radio
+    goes home. A modem that does not scan says so, and a client calls asking for `call_s`."""
     w = rpmi.World()
     gateway = rpmi_adapter(w, "N1CALL", "g", shared=True, dial_hz=RPMI_DIAL, scans=True)
     client = rpmi_adapter(w, "KK4ODA", "c", shared=False, dial_hz=RPMI_DIAL, scans=True)
@@ -2709,6 +2709,13 @@ def rpmi_scan() -> list[dict[str, Any]]:
     gateway.request(
         "radiopost", {"op": "broadcast", "id": 11, "data": rpmi.encode_data(b"seen"), "dial_hz": 0}
     )
+    w.note(
+        "Stopped with `stay`, the radio stays on 10.145 MHz, where the broadcast took it "
+        "(RP-4 1.11.0): a gateway holding its scan for another modem's call on that dial."
+    )
+    gateway.request("radiopost", {"op": "scan", "id": 12, "dials": [], "stay": True})
+    gateway.request("radiopost", {"op": "scan", "id": 13, "dials": [7_101_000, 10_145_000]})
+    gateway.request("radiopost", {"op": "scan", "id": 14, "dials": [], "stay": 1})
     w.note("The gateway's connection closes: its scan goes with it, and the radio goes home.")
     gateway.close("radiopost")
     rpmi_start(plain, "client", "RadioPost client 0.1.0", ["N3CALL"], listen=False)
@@ -2960,6 +2967,9 @@ def make_rpmi_conversations() -> dict[str, Any]:
                 "N1CALL radiopost broadcast 9": "ok",  # to a dial of its scan (§6)
                 "N1CALL radiopost broadcast 10": "ok",  # off its list: where the radio is
                 "N1CALL radiopost broadcast 11": "malformed",  # a dial above 0 (§4)
+                "N1CALL radiopost scan 12": "scan",  # stopped, the radio left (§4.2)
+                "N1CALL radiopost scan 13": "scan",
+                "N1CALL radiopost scan 14": "malformed",  # `stay` is true or false (§4)
             },
         ),
         (
@@ -3060,7 +3070,8 @@ def make_rpmi_conversations() -> dict[str, Any]:
     # RP-4 §4.2: a scan's answer says how long a call must keep trying, the dials less one times
     # the modem's dwell; another host's tune ends it, said once to its host alone, before the dial
     # every host hears; a stop sends nobody a dial when the radio is home already; a scan from a
-    # dial off its list puts the radio on its first; a host that leaves takes its scan with it.
+    # dial off its list puts the radio on its first; a stop with `stay` sends nobody a dial; a host
+    # that leaves takes its scan with it.
     said = [
         (s["host"], s["message"])
         for s in scan
@@ -3081,10 +3092,14 @@ def make_rpmi_conversations() -> dict[str, Any]:
         # a broadcast to another of the scan's dials takes the radio there (§6)
         ("radiopost", {"op": "dial", "dial_hz": 10_145_000}),
         ("other", {"op": "dial", "dial_hz": 10_145_000}),
+        # stopped with `stay`: no `dial` follows, the radio is left on 10.145 MHz (RP-4 1.11.0)
+        ("radiopost", {"op": "scan", "id": 12, "dials": []}),
+        # scanned again from 10.145 MHz, one of its dials: no move
+        ("radiopost", {"op": "scan", "id": 13, "dials": [7_101_000, 10_145_000], "scan_s": 10}),
         # the host leaves, and its scan with it: the radio goes home, told to who is left
         ("other", {"op": "dial", "dial_hz": 7_101_000}),
     ], said
-    # (the last scan began from its first dial; the broadcast moved it, so leaving sends it home)
+    # (the last scan began on its second dial, so leaving sends the radio home)
     # RP-4 §4, §5: `delivered` only for a send with a `ref`, which it carries unchanged.
     reported = [
         s["message"]["ref"] for s in errors if s.get("message", {}).get("op") == "delivered"

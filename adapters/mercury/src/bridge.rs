@@ -296,6 +296,11 @@ enum Waiting {
     Snr,
     /// Data2G's `CLEANTXBUFFER`: a `CLEANTXBUFFER` line answers it.
     Clean,
+    /// Data2G's `RETRIES <n>` for a call: `OK`, or `WRONG` from a Data2G without it, which the
+    /// call goes on without.
+    Retries {
+        call: u64,
+    },
     Plain(&'static str),
 }
 
@@ -311,6 +316,8 @@ struct Asked {
 enum Step {
     Mycall(Vec<String>),
     Bandwidth(i64),
+    /// Data2G's `RETRIES <n>`: the call's tries after its first (RP-4 §9.7, `call_s`).
+    Retries(u8),
     Connect,
 }
 
@@ -373,6 +380,32 @@ struct Tail {
     keyed: bool,
 }
 
+/// Data2G's own tries after a call's first (`RETRIES` unset): its last try starts about 63 s
+/// after the first (measured on 1.0.0-beta1).
+const DATA2G_RETRIES: u8 = 5;
+
+/// The `RETRIES` a Data2G call needs for its tries to keep starting for at least `call_s` seconds
+/// (RP-4 §4 `call_s`), never fewer than Data2G's own and at most its 20. Measured on Data2G
+/// 1.0.0-beta1 calling nobody: the second try starts 10 s after the first, and each after it
+/// 12.6 to 14.5 s after the one before; the shortest gap is counted.
+fn data2g_retries(call_s: Option<u64>) -> u8 {
+    let Some(s) = call_s else {
+        return DATA2G_RETRIES;
+    };
+    // try k (k >= 1) starts at least 10 + 12.6 (k - 1) s after the first, in tenths of a second
+    let needed = if s <= 10 {
+        1
+    } else {
+        1 + (s * 10 - 100).div_ceil(126)
+    };
+    u8::try_from(needed.clamp(u64::from(DATA2G_RETRIES), 20)).unwrap_or(20)
+}
+
+/// RP-4 §5's `arriving`: a call to the host may be arriving (`on`), or it came to nothing.
+fn arriving(on: bool) -> Message {
+    answer_with("arriving", None, &[("on", on.into())])
+}
+
 /// A `CQFRAME` sent: Mercury brackets its transmission with `PENDING` and `CANCELPENDING`.
 #[derive(Debug)]
 struct Ident {
@@ -421,6 +454,10 @@ pub struct Bridge {
     tail: Option<Tail>,
     /// Mercury is answering a call.
     pending: bool,
+    /// The `RETRIES` Data2G was last given; `None` while it keeps its default (RP-4 §9.7).
+    retries: Option<u8>,
+    /// The host was told a call may be arriving (RP-4 §5 `arriving`), and not yet how it went.
+    arriving_told: bool,
     /// A session Mercury brought up that is not the host's, being ended: the callsign it was for.
     ghost: Option<String>,
     call: Option<Call>,
@@ -519,6 +556,8 @@ impl Bridge {
             quiet_until: 0,
             tail: None,
             pending: false,
+            arriving_told: false,
+            retries: None,
             ghost: None,
             call: None,
             calls_made: 0,
@@ -634,7 +673,8 @@ impl Bridge {
             shared: false,
             dial: false,
             scan: false,
-            call_s: false,
+            // Data2G's RETRIES makes a call last as long as asked; Mercury and VARA make their own
+            call_s: self.dialect == Dialect::Data2G,
             tone: false,
             // Mercury and Data2G report each CQ frame they hear; VARA's `CQFRAME` waits to be read
             // in its published command list (RP-4 §9.2)
@@ -642,6 +682,8 @@ impl Bridge {
             // a beacon waits for a clear channel, which the modem's busy detector says
             beacon: self.beacons(),
             position: false,
+            // the modem's PENDING and CANCELPENDING bracket a call it is answering
+            arriving: true,
         };
         out.push(Out::Host(answer_with(
             "hello",
@@ -761,8 +803,8 @@ impl Bridge {
                 remote,
                 as_call,
                 bandwidth,
-                call_s: _,
-            } => self.on_connect(&remote, as_call, bandwidth, rid, &mut out),
+                call_s,
+            } => self.on_connect(&remote, as_call, (bandwidth, call_s), rid, &mut out),
             Request::Send {
                 link,
                 data,
@@ -777,7 +819,7 @@ impl Bridge {
                 );
                 out.push(Out::Host(error(rid_ref, "unsupported", &text)));
             }
-            Request::Dial | Request::Tune(_) | Request::Scan(_) => {
+            Request::Dial | Request::Tune(_) | Request::Scan { .. } => {
                 let text = format!("{}'s TNC commands have no dial", self.name());
                 out.push(Out::Host(error(rid_ref, "unsupported", &text)));
             }
@@ -866,7 +908,7 @@ impl Bridge {
         &mut self,
         remote: &str,
         as_call: Option<String>,
-        bandwidth: Option<i128>,
+        (bandwidth, call_s): (Option<i128>, Option<u64>),
         rid: Option<Value>,
         out: &mut Vec<Out>,
     ) {
@@ -929,6 +971,13 @@ impl Bridge {
         {
             steps.push_back(Step::Bandwidth(bw));
         }
+        if self.dialect == Dialect::Data2G {
+            // the tries a call needs to last `call_s`, never fewer than Data2G's own
+            let wanted = data2g_retries(call_s);
+            if self.retries.unwrap_or(DATA2G_RETRIES) != wanted {
+                steps.push_back(Step::Retries(wanted));
+            }
+        }
         steps.push_back(Step::Connect);
         // the call is under way: what it waits for (the station's identification, a quiet second)
         // may take longer than a host waits for an answer
@@ -976,6 +1025,15 @@ impl Bridge {
                 call.in_flight = true;
                 self.bandwidth = Some(bw);
                 self.command(&format!("BW{bw}"), Waiting::Step { call: serial }, out);
+            }
+            Some(Step::Retries(n)) => {
+                call.in_flight = true;
+                self.retries = Some(n);
+                self.command(
+                    &format!("RETRIES {n}"),
+                    Waiting::Retries { call: serial },
+                    out,
+                );
             }
             Some(Step::Connect) => {
                 call.placed = true;
@@ -1405,6 +1463,56 @@ impl Bridge {
         self.command(&line, Waiting::Ident, out);
     }
 
+    /// `PENDING`: Mercury keys a CQ frame of the station's, or is answering a call, which may be
+    /// one arriving for the host (RP-4 §5, `arriving`).
+    fn on_pending(&mut self, out: &mut Vec<Out>) {
+        let mercury = self.dialect == Dialect::Mercury;
+        if let Some(i) = self.ident.as_mut().filter(|i| mercury && !i.keyed) {
+            // the CQ frame is on the air
+            i.keyed = true;
+            return;
+        }
+        if let Some(b) = self
+            .beacon
+            .as_mut()
+            .filter(|b| mercury && b.sent && !b.keyed)
+        {
+            // the beacon's CQ frame is on the air
+            b.keyed = true;
+            return;
+        }
+        // Mercury is back to answering: the last session's teardown is over
+        self.pending = true;
+        self.answer_keyed = false;
+        self.tail = None;
+        self.arriving(out);
+        self.settle_listen(out);
+    }
+
+    /// `CANCELPENDING`: a CQ frame of the station's has gone, or a call came to nothing.
+    fn on_cancel_pending(&mut self, out: &mut Vec<Out>) {
+        let mercury = self.dialect == Dialect::Mercury;
+        if mercury && self.ident.as_ref().is_some_and(|i| i.keyed) {
+            self.ident = None;
+        } else if mercury && self.beacon.as_ref().is_some_and(|b| b.keyed) {
+            self.beacon_over(true, None, out);
+        } else {
+            self.pending = false;
+            self.arrival_over(out);
+            if std::mem::take(&mut self.answer_keyed) {
+                // Mercury's ACCEPTs went out, and carried no callsign
+                let answered = self.callsigns.first().or(self.mycall.first()).cloned();
+                if let Some(c) = answered {
+                    self.owe(&c, None, self.bandwidth);
+                }
+            }
+            self.settle_listen(out);
+        }
+        self.identify(out);
+        self.send_beacon(out);
+        self.advance_call(out);
+    }
+
     /// A line Mercury wrote on its control port, without its CR.
     pub fn from_modem(&mut self, line: &str) -> Vec<Out> {
         let mut out = Vec::new();
@@ -1425,49 +1533,8 @@ impl Bridge {
                     self.waiting.pop_front();
                 }
             }
-            "PENDING" => {
-                let mercury = self.dialect == Dialect::Mercury;
-                if let Some(i) = self.ident.as_mut().filter(|i| mercury && !i.keyed) {
-                    // the CQ frame is on the air
-                    i.keyed = true;
-                    return out;
-                }
-                if let Some(b) = self
-                    .beacon
-                    .as_mut()
-                    .filter(|b| mercury && b.sent && !b.keyed)
-                {
-                    // the beacon's CQ frame is on the air
-                    b.keyed = true;
-                    return out;
-                }
-                // Mercury is back to answering: the last session's teardown is over
-                self.pending = true;
-                self.answer_keyed = false;
-                self.tail = None;
-                self.settle_listen(&mut out);
-            }
-            "CANCELPENDING" => {
-                let mercury = self.dialect == Dialect::Mercury;
-                if mercury && self.ident.as_ref().is_some_and(|i| i.keyed) {
-                    self.ident = None;
-                } else if mercury && self.beacon.as_ref().is_some_and(|b| b.keyed) {
-                    self.beacon_over(true, None, &mut out);
-                } else {
-                    self.pending = false;
-                    if std::mem::take(&mut self.answer_keyed) {
-                        // Mercury's ACCEPTs went out, and carried no callsign
-                        let answered = self.callsigns.first().or(self.mycall.first()).cloned();
-                        if let Some(c) = answered {
-                            self.owe(&c, None, self.bandwidth);
-                        }
-                    }
-                    self.settle_listen(&mut out);
-                }
-                self.identify(&mut out);
-                self.send_beacon(&mut out);
-                self.advance_call(&mut out);
-            }
+            "PENDING" => self.on_pending(&mut out),
+            "CANCELPENDING" => self.on_cancel_pending(&mut out),
             "CQFRAME" => {
                 // a station identifying, or calling CQ: the one this station waits for, perhaps
                 let mut words = rest.split_whitespace();
@@ -1674,6 +1741,16 @@ impl Bridge {
                     self.end_call("refused", &text, out);
                 }
             }
+            Waiting::Retries { call } => {
+                if !ok {
+                    // a Data2G without RETRIES keeps its own: the call goes on, as long as it makes
+                    self.retries = Some(DATA2G_RETRIES);
+                }
+                if let Some(c) = self.call.as_mut().filter(|c| c.serial == call) {
+                    c.in_flight = false;
+                    self.advance_call(out);
+                }
+            }
             Waiting::Connect { call } => {
                 let Some(c) = self.call.as_mut().filter(|c| c.serial == call) else {
                     return;
@@ -1729,7 +1806,12 @@ impl Bridge {
         let bandwidth = parts.next().and_then(|b| b.parse::<i64>().ok());
         self.pending = false;
         self.answer_keyed = false;
+        // a `connected` follows a call the host was told of; any other end is said
+        let told = std::mem::take(&mut self.arriving_told);
         if self.link.is_some() {
+            if told {
+                out.push(Out::Host(arriving(false)));
+            }
             return;
         }
         // Mercury gives CONNECT's callsigns back as they were written, the caller first: a
@@ -1776,6 +1858,9 @@ impl Bridge {
                     .unwrap_or(dialed);
                 self.ghost = Some(ours.to_owned());
                 self.owed_bw = bandwidth.unwrap_or(IDENT_BW);
+                if told {
+                    out.push(Out::Host(arriving(false)));
+                }
                 if self.dialect == Dialect::Data2G {
                     // the caller hears the session end, rather than wait out its link timeout
                     self.command("DISCONNECT", Waiting::Plain("DISCONNECT"), out);
@@ -1852,9 +1937,32 @@ impl Bridge {
         self.update_busy(out);
     }
 
+    /// Tells the host a call to it may be arriving (RP-4 §5): Mercury, VARA or Data2G has said
+    /// `PENDING` for a call it is answering, or, Data2G, whose header names one of the
+    /// station's callsigns. Told only to a host that listens, with no call or link of its own.
+    fn arriving(&mut self, out: &mut Vec<Out>) {
+        if self.hello
+            && self.listening
+            && self.call.is_none()
+            && self.link.is_none()
+            && !self.arriving_told
+        {
+            self.arriving_told = true;
+            out.push(Out::Host(arriving(true)));
+        }
+    }
+
+    /// The call the host was told of came to nothing.
+    fn arrival_over(&mut self, out: &mut Vec<Out>) {
+        if std::mem::take(&mut self.arriving_told) {
+            out.push(Out::Host(arriving(false)));
+        }
+    }
+
     /// `DISCONNECTED`, and after it, from Data2G, why (`rest`).
     fn on_disconnected(&mut self, rest: &str, out: &mut Vec<Out>) {
         self.pending = false;
+        self.arrival_over(out);
         self.early.clear();
         let data2g = self.dialect == Dialect::Data2G;
         let why = rest.split_whitespace().next().unwrap_or("");

@@ -580,12 +580,12 @@ impl Panel {
         };
         // *Scan these channels* (W50): the first modem scans them from the next start
         if let Some(dials) = body["scan"].as_array() {
-            let dials: Vec<u64> = dials.iter().filter_map(Value::as_u64).collect();
+            // a dial once, though channels of several modems share it (W26)
+            let mut dials: Vec<u64> = dials.iter().filter_map(Value::as_u64).collect();
+            let mut seen = std::collections::HashSet::new();
+            dials.retain(|hz| seen.insert(*hz));
             if !dials.is_empty() && !(2..=4).contains(&dials.len()) {
                 return Err("a scan takes two to four channels".into());
-            }
-            if (1..dials.len()).any(|i| dials[..i].contains(&dials[i])) {
-                return Err("a channel is given twice".into());
             }
             let dir = self.runner.dir();
             let mut s = Settings::load(dir)?;

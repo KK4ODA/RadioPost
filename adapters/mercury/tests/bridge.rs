@@ -134,7 +134,10 @@ impl Rig {
     /// N1CALL-10, listening, called by KK4ODA: the link is `m1`.
     fn answered() -> Rig {
         let mut rig = Rig::listening(&["N1CALL-10"]);
-        assert_eq!(rig.modem("PENDING"), Vec::<Out>::new());
+        assert_eq!(
+            told(&rig.modem("PENDING")),
+            [json!({"op": "arriving", "on": true})]
+        );
         let outs = rig.modem("CONNECTED KK4ODA N1CALL-10 2300");
         assert_eq!(
             told(&outs),
@@ -166,7 +169,7 @@ fn hello_asks_what_only_mercury_answers_and_gives_its_caps() {
                "caps": {"bandwidths": [500, 2300, 2750], "max_links": 1, "delivery": true,
                         "broadcast": false, "quality": true, "busy": true,
                         "regulatory": false, "max_queue": 65536, "shared": false,
-                        "heard": true, "beacon": true}})
+                        "heard": true, "beacon": true, "arriving": true}})
         ]
     );
     let mut rig = Rig::new();
@@ -321,7 +324,10 @@ fn connect_is_refused_as_rp4_says() {
         json!({"op": "connect", "id": 7, "remote": "N1CALL-10"}),
         "busy",
     );
-    assert_eq!(rig.modem("CANCELPENDING"), Vec::<Out>::new());
+    assert_eq!(
+        told(&rig.modem("CANCELPENDING")),
+        [json!({"op": "arriving", "on": false})]
+    );
     let outs = rig.host(&json!({"op": "connect", "id": 8, "remote": "N1CALL-10"}));
     assert_eq!(asked(&outs), ["CONNECT KK4ODA N1CALL-10"]);
 }
@@ -971,7 +977,10 @@ fn an_answer_mercury_sent_for_a_call_that_never_came_up_is_identified() {
     rig.modem("PENDING");
     rig.modem("PTT ON");
     rig.modem("PTT OFF");
-    assert_eq!(rig.modem("CANCELPENDING"), Vec::<Out>::new());
+    assert_eq!(
+        told(&rig.modem("CANCELPENDING")),
+        [json!({"op": "arriving", "on": false})]
+    );
     assert_eq!(asked(&rig.later(2000)), ["CQFRAME N1CALL-10 2300"]);
 
     // a call given up before Mercury keyed owes nothing
@@ -1167,4 +1176,43 @@ fn vara_reports_no_stations_heard_yet() {
     );
     let refused = told(&bridge.from_host(&json!({"op": "stations", "id": 2}).to_string()));
     assert_eq!(refused[0]["code"], "unsupported");
+}
+
+#[test]
+fn a_call_arriving_is_told_to_a_listening_host_and_so_is_its_end() {
+    // RP-4 1.11.0: a gateway that scans keeps the radio still while another modem's call arrives
+    let mut rig = Rig::listening(&["N1CALL-10"]);
+    assert_eq!(
+        told(&rig.modem("PENDING")),
+        [json!({"op": "arriving", "on": true})]
+    );
+    assert_eq!(
+        told(&rig.modem("PENDING")),
+        Vec::<Value>::new(),
+        "told once"
+    );
+    assert_eq!(
+        told(&rig.modem("CANCELPENDING")),
+        [json!({"op": "arriving", "on": false})]
+    );
+
+    // a session Mercury brought up for a callsign that is not the host's ends the arrival
+    rig.modem("PENDING");
+    assert_eq!(
+        told(&rig.modem("CONNECTED KK4ODA W1AW 2300")),
+        [json!({"op": "arriving", "on": false})]
+    );
+
+    // a host that does not listen is told nothing
+    let mut rig = Rig::with(&["N1CALL-10"]);
+    assert_eq!(told(&rig.modem("PENDING")), Vec::<Value>::new());
+    assert_eq!(told(&rig.modem("CANCELPENDING")), Vec::<Value>::new());
+
+    // nor is one whose own call is under way: Mercury answering another ends it `busy`
+    let mut rig = Rig::with(&["KK4ODA"]);
+    rig.host(&json!({"op": "listen", "id": 3, "on": true}));
+    rig.modem("OK");
+    rig.host(&json!({"op": "connect", "id": 10, "remote": "N1CALL-10"}));
+    rig.modem("OK");
+    assert_eq!(told(&rig.modem("PENDING")), Vec::<Value>::new());
 }

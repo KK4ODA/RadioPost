@@ -117,7 +117,7 @@ fn hello_asks_data2g_on_then_its_version_and_says_it_reports_delivery() {
            "caps": {"bandwidths": [500, 1200, 2300, 2750], "max_links": 1, "delivery": true,
                     "broadcast": false, "quality": true, "busy": true,
                     "regulatory": false, "max_queue": 65536, "shared": false,
-                    "heard": true, "beacon": true}})
+                    "call_s": true, "heard": true, "beacon": true, "arriving": true}})
         ]
     );
 }
@@ -403,4 +403,39 @@ fn a_cq_frame_heard_is_a_station_heard() {
         told(&outs)[0]["stations"],
         json!([{"callsign": "W1AW", "kind": "beacon", "bandwidth": 500}])
     );
+}
+
+#[test]
+fn a_call_lasts_as_long_as_the_host_asks_through_retries() {
+    // RP-4 1.11.0 §9.7: a scanning gateway asks callers to keep trying `scan_s` seconds. Data2G's
+    // own six tries last 63 s (1.0.0-beta1), so 49 s needs nothing said
+    let mut rig = Rig::with(&["KK4ODA"]);
+    let outs = rig.host(&json!({"op": "connect", "id": 10, "remote": "N1CALL-10", "call_s": 49}));
+    assert_eq!(asked(&outs), ["CONNECT KK4ODA N1CALL-10"]);
+
+    // 90 s: eight retries, the last starting at least 98 s after the first
+    let mut rig = Rig::with(&["KK4ODA"]);
+    let outs = rig.host(&json!({"op": "connect", "id": 10, "remote": "N1CALL-10", "call_s": 90}));
+    assert_eq!(asked(&outs), ["RETRIES 8"]);
+    assert_eq!(told(&outs), [json!({"op": "ok", "id": 10})]);
+    assert_eq!(asked(&rig.modem("OK")), ["CONNECT KK4ODA N1CALL-10"]);
+    rig.modem("OK");
+    rig.modem("DISCONNECTED NO_ANSWER");
+    // the next call, with no `call_s`, goes back to Data2G's own; then the same is not said again
+    let outs = rig.later(2000);
+    assert!(asked(&outs).is_empty(), "{outs:?}");
+    let outs = rig.host(&json!({"op": "connect", "id": 11, "remote": "N1CALL-10"}));
+    assert_eq!(asked(&outs), ["RETRIES 5"]);
+    assert_eq!(asked(&rig.modem("OK")), ["CONNECT KK4ODA N1CALL-10"]);
+    rig.modem("OK");
+    rig.modem("DISCONNECTED NO_ANSWER");
+    rig.later(2000);
+    let outs = rig.host(&json!({"op": "connect", "id": 12, "remote": "N1CALL-10"}));
+    assert_eq!(asked(&outs), ["CONNECT KK4ODA N1CALL-10"]);
+
+    // a Data2G without RETRIES: the call goes on with its own tries
+    let mut rig = Rig::with(&["KK4ODA"]);
+    let outs = rig.host(&json!({"op": "connect", "id": 10, "remote": "N1CALL-10", "call_s": 300}));
+    assert_eq!(asked(&outs), ["RETRIES 20"]);
+    assert_eq!(asked(&rig.modem("WRONG")), ["CONNECT KK4ODA N1CALL-10"]);
 }

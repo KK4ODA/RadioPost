@@ -38,6 +38,7 @@ fn caps(shared: bool) -> Caps {
         heard: false,
         beacon: false,
         position: false,
+        arriving: false,
     }
 }
 

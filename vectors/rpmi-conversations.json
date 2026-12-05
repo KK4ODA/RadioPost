@@ -3643,6 +3643,79 @@
           }
         },
         {
+          "note": "Stopped with `stay`, the radio stays on 10.145 MHz, where the broadcast took it (RP-4 1.11.0): a gateway holding its scan for another modem's call on that dial."
+        },
+        {
+          "station": "N1CALL",
+          "host": "radiopost",
+          "to": "adapter",
+          "message": {
+            "op": "scan",
+            "id": 12,
+            "dials": [],
+            "stay": true
+          }
+        },
+        {
+          "station": "N1CALL",
+          "host": "radiopost",
+          "to": "host",
+          "message": {
+            "op": "scan",
+            "id": 12,
+            "dials": []
+          }
+        },
+        {
+          "station": "N1CALL",
+          "host": "radiopost",
+          "to": "adapter",
+          "message": {
+            "op": "scan",
+            "id": 13,
+            "dials": [
+              7101000,
+              10145000
+            ]
+          }
+        },
+        {
+          "station": "N1CALL",
+          "host": "radiopost",
+          "to": "host",
+          "message": {
+            "op": "scan",
+            "id": 13,
+            "dials": [
+              7101000,
+              10145000
+            ],
+            "scan_s": 10
+          }
+        },
+        {
+          "station": "N1CALL",
+          "host": "radiopost",
+          "to": "adapter",
+          "message": {
+            "op": "scan",
+            "id": 14,
+            "dials": [],
+            "stay": 1
+          }
+        },
+        {
+          "station": "N1CALL",
+          "host": "radiopost",
+          "to": "host",
+          "message": {
+            "op": "error",
+            "id": 14,
+            "code": "malformed",
+            "text": "`stay` is not of its type"
+          }
+        },
+        {
           "note": "The gateway's connection closes: its scan goes with it, and the radio goes home."
         },
         {

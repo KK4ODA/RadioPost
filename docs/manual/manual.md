@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.84.0 |
+| **Version** | 1.85.0 |
 | **Updated** | 2026-12-05 |
 | **Describes** | RadioPost 0.1.0-beta.49 |
 | **Licence** | CC BY 4.0 |
@@ -2075,7 +2075,9 @@ that account's address. A gateway is registered with one post office at a time.
 4. Tick **Scan these channels** to listen on all of them with one radio. Aether moves the radio
    over them, a while on each, the first being home. It never leaves a channel while a call is
    arriving or a session is up. This needs Aether 0.2.0-beta.162 or later, a radio Aether can tune
-   (CAT, rigctld or FLRig), and two to four channels, all for the first modem. The gateway's
+   (CAT, rigctld or FLRig), and two to four dials among Aether's channels. Mercury and Data2G on
+   the same radio may list the same dials
+   ([Scanning with more than one modem](#scanning-with-more-than-one-modem)). The gateway's
    record then says how long a caller's call must keep trying to find it; the gateway adds that,
    registering again from this computer, the first time it scans.
 5. **Grid** and **Place** help callers choose a gateway near them. **Hours** says when it answers:
@@ -2210,7 +2212,9 @@ program in the tools archive, and the adapter's address goes in **More modems**,
 - Only Aether checks the band rules. The gateway uses another modem only with **The modem does
   not check the band rules: I do** ticked, and that modem's transmissions are yours to keep within
   the rules ([The rules](#36-the-rules)).
-- Only Aether scans. Leave **Scan these channels** clear when another modem shares Aether's radio.
+- Only Aether scans. Mercury and Data2G on its radio answer on whichever dial the scan is on, and
+  the gateway holds the scan while one of their calls arrives or is carried
+  ([Scanning with more than one modem](#scanning-with-more-than-one-modem)).
 
 The KK4ODA-1 gateway first answered on Aether and Mercury at once, on one radio, on 27 November
 2026 (7.101 MHz, 2300 Hz), and carried a mobile's mail over each. A report from your gateway is
@@ -2340,15 +2344,14 @@ port and rate. The commands go in PowerShell. The gateway is off the air from st
    station may send Mercury's signal. On 7.101 MHz it stays within 3 kHz above the dial, inside
    40 m's automatic-control segment, 7.100 to 7.105 MHz. Click **Save**. The gateway says
    *Saved. Register again so the post office knows.*
-9. **Step 2, the registration.** Clear **Scan these channels**: a scan would move the radio under
-   Mercury, and the gateway refuses to scan a dial listed twice. Under **Channels**, keep only the
+9. **Step 2, the registration.** Clear **Scan these channels** for now: scan once Mercury answers
+   ([Scanning with more than one modem](#scanning-with-more-than-one-modem)). Under **Channels**, keep only the
    dial the radio stays on, with **Modem** set to **Aether HF**, and remove the others: without a scan the
    gateway listens nowhere else. Click **Add a channel** and give the same dial, **Modem**
    set to **Mercury**, and the **Bandwidth** callers should call at: 500, 2300 or 2750 Hz. Click
    **Register with …**.
 
-   A gateway that scanned gives up its other channels while Mercury shares its radio. To scan
-   again later, remove the Mercury channel first.
+   A gateway that scanned gives up its other channels for this first test.
 10. **Start.** Click **Start**. The log says:
 
     - *listening as KK4ODA-1 on ws://127.0.0.1:8515/v1 and 127.0.0.1:8601*;
@@ -2581,8 +2584,9 @@ Two things to have first:
 12. **The gateway's Setup, step 1.** Open RadioPost Gateway and click **Setup**. Leave **Modem**
     on Aether. In **More modems**, put `127.0.0.1:8601`, and `127.0.0.1:8602` on the next line.
     Tick **The modem does not check the band rules: I do**. Click **Save**.
-13. **Step 2.** Clear **Scan these channels**. Under **Channels**, keep only the dial the radio
-    stays on, such as 7.101 MHz, with **Modem** set to **Aether HF**.
+13. **Step 2.** Clear **Scan these channels** for now: scan once all three answer (below). Under
+    **Channels**, keep only the dial the radio stays on, such as 7.101 MHz, with **Modem** set to
+    **Aether HF**.
 14. Click **Add a channel** twice, both times on the same dial: one with **Modem** set to
     **Mercury** and a **Bandwidth** of 500, 2300 or 2750 Hz, one with **Modem** set to **Data2G**
     and a **Bandwidth** of 500, 1200 or 2300 Hz.
@@ -2626,6 +2630,42 @@ Before the gateway goes on the air:
 
 KK4ODA-1 listened on all three modems on one radio on 5 December 2026. Aether and Mercury had
 carried mail on the air before; Data2G has carried mail on the bench only.
+
+#### Scanning with more than one modem
+
+Aether scans the radio for the gateway, and Mercury and Data2G answer on whichever dial it is on.
+Aether hears none of their frames, so the gateway keeps the radio still for them:
+
+- When Mercury or Data2G starts to answer a call, its adapter says so first, and the gateway stops
+  the scan with the radio left on that dial and its other modems quiet. The log says *the scan
+  holds on 7.101 MHz: a call may be arriving on 127.0.0.1:8602*. A call one of them answers
+  without saying so first holds it too: *the scan holds on 7.101 MHz: N1CALL called on
+  127.0.0.1:8601*.
+- When the call comes to nothing, or its session is over, the gateway scans again 15 seconds
+  later, so a caller's next try is still heard there. The log says *scanning again: 7.101, 3.590
+  MHz*.
+- Aether 0.2.0-beta.191 and later also keep the radio where it is while the radio says it is
+  transmitting for another program, and for 10 seconds after, when Aether keys the radio by CAT,
+  rigctld or FLRig. That covers the moment before the gateway has stopped the scan, and the way
+  back to the first dial.
+
+This needs RadioPost Gateway and the tools folder from 0.1.0-beta.50 or later: an older adapter
+does not say a call is arriving, and the log then says *127.0.0.1:8601 does not say when a call is
+arriving (RP-4 §5): the scan holds only once it has answered one*. Once all three modems answer:
+
+1. **Step 2.** Under **Channels**, give each dial to be scanned once with **Modem** set to
+   **Aether HF**, the first the home dial. Give the same dials again for **Mercury** and for
+   **Data2G**, with their bandwidths, wherever they should answer. Every dial must be one where an
+   unattended station may send all three signals ([The rules](#36-the-rules)).
+2. Tick **Scan these channels**. The gateway scans the dials of Aether's channels, each once.
+3. Click **Register with …**. The record gives every channel on a scanned dial how long a call
+   must keep trying, whatever its modem.
+4. **Start.** The log says *scanning 2 channels, 7.101, 3.590 MHz: a call must keep trying 49 s
+   to find the gateway*, with your dials and time.
+
+A caller on Aether or Data2G keeps trying that long: Data2G's adapter asks Data2G for more tries,
+up to 21. Mercury cannot be asked, and a client calling on it says that the call may end before
+the gateway comes round to the channel. A caller on Mercury does best on the home dial.
 
 #### A modem on a second radio
 
@@ -3770,3 +3810,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.82.0 | 2026-12-05 | Section 18, *Data2G as well*: Data2G 1.0 as a third modem beside Aether and Mercury on one radio, keyed through the same rigctld, reached by `radiopost-vara --data2g`; the adapters table names it; **Modem** in a channel offers **Data2G**, at 500, 1200 or 2300 Hz. Section 8.5, calling a gateway with Data2G. Sections 10 and 11: Data2G hears Data2G's CQ frames, sends beacons, and carries no alerts. The adapter passed the adapter checks on two Data2G 1.0.0-beta1 joined by pipes (RP-4 1.10.0 §9.7). |
 | 1.83.0 | 2026-12-05 | Section 18: *A gateway on another modem*, a gateway on Data2G alone, step by step, and on Mercury alone; *More than one modem* opens with a table of the setups (Aether alone, Data2G or Mercury alone, Aether with Mercury, with Data2G, with both, HF and VHF on two radios); *Data2G as well* no longer needs Mercury first. Section 19: *The gateway on its own, and beside the client*: the client registers the gateway and need not stay open; both on one Aether; a client call ends a gateway's scan; with more modems on one radio, stop the gateway before calling from the client. Sections 3 and 17 and the quick reference name the other modems. |
 | 1.84.0 | 2026-12-05 | Section 18: *Aether, Mercury and Data2G on one radio*, the whole set-up in order, with each program's ports, the gateway's Setup for three modems, the log's lines and one `gateway-helpers.bat` that starts all five helpers (new Figure 48; later figures renumbered); *More than one modem*'s table points to it. Sections 8.5 and 18: Data2G 1.0 is a pre-release, v1.0.0-beta1, listed below v0.6.1, which GitHub marks *Latest*; an adapter that prints only its usage, ending `[--fm]`, is from before 0.1.0-beta.49. Section 4: `radiopost update` brings the tools folder up to date. |
+| 1.85.0 | 2026-12-05 | Section 18: *Scanning with more than one modem*, a gateway that scans with Mercury and Data2G on Aether's radio: the scan holds on the dial where one of their calls arrives and starts again 15 s after it ends, with the log's lines; Aether 0.2.0-beta.191 and later keep the radio still while it transmits for another program; how to list the channels, and how long each modem's callers keep trying (Data2G's adapter asks for more tries; Mercury cannot be asked). **Scan these channels** takes the dials of Aether's channels, and other modems may list the same dials; *Aether and Mercury on one radio* and the three-modem set-up clear it only for the first test. |

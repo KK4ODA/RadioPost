@@ -322,7 +322,7 @@ impl Channel {
             Request::Status => self.on_status(station, h, id),
             Request::Dial => self.on_dial(station, host, None, id),
             Request::Tune(hz) => self.on_dial(station, host, Some(hz), id),
-            Request::Scan(dials) => self.on_scan(station, host, &dials, id),
+            Request::Scan { dials, stay } => self.on_scan(station, host, &dials, stay, id),
             Request::Tone(seconds) => self.on_tone(station, host, seconds, id),
             Request::Stations => self.on_stations(station, host, id),
             Request::Beacon {
@@ -904,7 +904,14 @@ impl Channel {
     /// the host's own scan and sends the radio home; a new list replaces the host's scan. With
     /// no clock, the modem says how long a call must keep trying and puts the radio on the first
     /// dial when it is on none of them.
-    fn on_scan(&mut self, station: usize, host: &str, dials: &[u64], id: Option<&Value>) {
+    fn on_scan(
+        &mut self,
+        station: usize,
+        host: &str,
+        dials: &[u64],
+        stay: bool,
+        id: Option<&Value>,
+    ) {
         if !self.stations[station].cfg.caps.scan {
             let m = error(id, "unsupported", "this modem does not scan");
             self.emit(station, host, m);
@@ -923,7 +930,8 @@ impl Channel {
             let home = self.stations[station].scanning.take().map(|(_, d)| d[0]);
             let m = answer_with("scan", id, &[("dials", Value::Array(Vec::new()))]);
             self.emit(station, host, m);
-            if let Some(home) = home {
+            // with `stay` the radio is left where it is (RP-4 1.11.0)
+            if let Some(home) = home.filter(|_| !stay) {
                 self.go_to(station, home);
             }
             return;
@@ -1164,6 +1172,7 @@ mod tests {
                 heard: false,
                 beacon: false,
                 position: false,
+                arriving: false,
             },
             prefix: "c".into(),
             frame_bytes: 128,

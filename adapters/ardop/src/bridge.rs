@@ -159,12 +159,19 @@ pub struct Bridge {
     link: Option<Link>,
     links_made: u64,
     pending: bool,
+    /// The host was told a call may be arriving (RP-4 §5 `arriving`), and not yet how it went.
+    arriving_told: bool,
     target: Option<String>,
     busy: bool,
     busy_told: Option<bool>,
     quiet_until: u64,
     /// Data-port bytes of a block not yet whole.
     partial: Vec<u8>,
+}
+
+/// RP-4 §5's `arriving`: a call to the host may be arriving (`on`), or it came to nothing.
+fn arriving(on: bool) -> Message {
+    answer_with("arriving", None, &[("on", on.into())])
 }
 
 fn same(a: &str, b: &str) -> bool {
@@ -194,6 +201,7 @@ impl Bridge {
             link: None,
             links_made: 0,
             pending: false,
+            arriving_told: false,
             target: None,
             busy: false,
             busy_told: None,
@@ -294,7 +302,7 @@ impl Bridge {
                 let text = "ARDOP's FEC mode is not carried by this adapter";
                 out.push(Out::Host(error(rid_ref, "unsupported", text)));
             }
-            Request::Dial | Request::Tune(_) | Request::Scan(_) => {
+            Request::Dial | Request::Tune(_) | Request::Scan { .. } => {
                 let text = "ARDOP's host commands have no dial";
                 out.push(Out::Host(error(rid_ref, "unsupported", text)));
             }
@@ -331,6 +339,8 @@ impl Bridge {
             heard: false,
             beacon: false,
             position: false,
+            // ARDOP's PENDING and CANCELPENDING bracket a call it is answering
+            arriving: true,
         };
         out.push(Out::Host(answer_with(
             "hello",
@@ -672,16 +682,29 @@ impl Bridge {
                 self.busy = rest.eq_ignore_ascii_case("TRUE");
                 self.update_busy(&mut out);
             }
-            "PENDING" => self.pending = true,
+            "PENDING" => {
+                self.pending = true;
+                if self.hello
+                    && self.listening
+                    && self.call.is_none()
+                    && self.link.is_none()
+                    && !self.arriving_told
+                {
+                    self.arriving_told = true;
+                    out.push(Out::Host(arriving(true)));
+                }
+            }
             "CANCELPENDING" => {
                 self.pending = false;
                 self.target = None;
+                self.arrival_over(&mut out);
             }
             "TARGET" => self.target = Some(rest.to_owned()),
             "CONNECTED" => self.on_connected(rest, &mut out),
             "DISCONNECTED" => {
                 self.pending = false;
                 self.target = None;
+                self.arrival_over(&mut out);
                 let ending = self.link.as_ref().is_some_and(|l| l.ending.is_some());
                 if ending {
                     self.link_ended("local", "the host ended the link", &mut out);
@@ -780,7 +803,12 @@ impl Bridge {
         let bandwidth = parts.next().and_then(|b| b.parse::<i64>().ok());
         self.pending = false;
         let target = self.target.take();
+        // a `connected` follows a call the host was told of; any other end is said
+        let told = std::mem::take(&mut self.arriving_told);
         if self.link.is_some() {
+            if told {
+                out.push(Out::Host(arriving(false)));
+            }
             return;
         }
         let ours = self
@@ -810,9 +838,19 @@ impl Bridge {
             }
             _ => {
                 // answered for nobody: ended at once
+                if told {
+                    out.push(Out::Host(arriving(false)));
+                }
                 self.command("ABORT", Waiting::Plain, out);
                 self.quiet_until = self.now + QUIET_MS;
             }
+        }
+    }
+
+    /// The call the host was told of came to nothing.
+    fn arrival_over(&mut self, out: &mut Vec<Out>) {
+        if std::mem::take(&mut self.arriving_told) {
+            out.push(Out::Host(arriving(false)));
         }
     }
 

@@ -26,6 +26,15 @@ HF (`KK4ODA/aether-hf`), but RadioPost is modem-independent.
   `POST`, one that no longer lists it is not). Until 2026-12-02 it registered again by `POST` at
   each change, and each registration added a credential: sixteen for KK4ODA-1 at radiopost.org in
   two weeks. The client takes `call_s` from its kept list (`Store::scan_s_of`).
+  Other modems on the scanned radio (§10, 2026-12-05, RP-4 1.11.0): Mercury's, VARA's, Data2G's and
+  ARDOP's adapters pass `PENDING`/`CANCELPENDING` on as `arriving` (`caps.arriving`) to a host that
+  listens with nothing of its own up; the gateway's `ScanHold` stops Aether's scan with `stay`
+  (`Modem::stop_scan(true)`, `Host::scan_stop_staying`; a partner call's stop still goes home) on
+  `arriving` or a call another modem answered, and scans again 15 s after (`SCAN_AGAIN_AFTER`; an
+  arrival left 60 s is over); Setup's scan list is the dials of Aether's channels, each once
+  (`scanDials`), and Aether's ADR-0129 §18 keeps the radio still while it transmits for another
+  program. The Data2G adapter turns `call_s` into `RETRIES` (`data2g_retries`: 10 s, then 12.6 s
+  a try, 5 to 20 retries; 5 put back after).
   The simulated channel scans with no clock (`SCAN_DWELL_S` 10 s a dial, as the reference); the
   tester's A-06 runs on it and passes over adapters without `caps.scan`; C-13 and G-10 wait for a
   gateway list in the test post office and dials in the test adapter.
