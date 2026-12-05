@@ -162,8 +162,8 @@ your club's, each with its own account and mail.
 the caller's post office. It shows who is calling, the copies it holds for when the Internet is
 down, and which callers you refuse. It runs on the same Aether station as a Winlink gateway, on
 one radio. With Aether it can scan up to four channels, and its registration tells callers how
-long to keep calling. It can also answer on several modems, one session at a time: Aether and
-Mercury on one radio, or Aether on HF and packet on VHF. You choose which of your accounts
+long to keep calling. It can also answer on another modem, such as Data2G, or on several, one
+session at a time: Aether, Mercury and Data2G on one radio, or Aether on HF and packet on VHF. You choose which of your accounts
 registers it, and can unregister it to move it to another post office.
 
 ![RadioPost Gateway during a session: its modem, post offices, registration, the copies it holds, refused callers, partners, and the session under way with N0CALL](docs/images/readme-gateway.png)
@@ -260,6 +260,8 @@ joins two stations over the Internet, to try RadioPost before going on the air.
 
 ## Get started
 
+### Send and receive mail
+
 1. **What you need:** an amateur licence; an HF radio that sends and receives upper sideband
    data; an audio interface such as a SignaLink, a DigiRig or the radio's own USB audio; and a
    computer with Windows, macOS (Apple Silicon) or Linux.
@@ -275,9 +277,65 @@ joins two stations over the Internet, to try RadioPost before going on the air.
 5. **Write, choose a gateway, and call.**
 
 The [user's manual](docs/manual/manual.md) takes you through each step with pictures, and each
-release carries it as a PDF. To run a gateway, install **RadioPost Gateway** from the same page
-and read the manual's [Part 3](docs/manual/manual.md#part-3-radiopost-gateway). To run a post
-office, start with [the server guide](docs/user/post-office.md).
+release carries it as a PDF. To run a post office, start with
+[the server guide](docs/user/post-office.md).
+
+### Run a gateway
+
+1. **A station** with Aether HF keying the radio itself, or another modem with its adapter.
+2. **RadioPost on the same computer**, enrolled as you, as above. It registers the gateway in
+   your name, and need not stay open afterwards.
+3. **RadioPost Gateway**, from the same releases page. In its **Setup**, give the gateway's
+   callsign (yours with an SSID, such as `KK4ODA-1`) and its modem, then the account it
+   registers with, the channels callers will find it on, and **Register with …**.
+4. **Start.** It answers calls by itself and passes each session to the caller's post office.
+   On a computer with no screen, `radiopost-gateway panel` runs it and serves its window to a
+   browser.
+
+The manual's [Part 3](docs/manual/manual.md#part-3-radiopost-gateway) has every step.
+
+### The client and the gateway on one computer
+
+One Aether serves both. The gateway answers its callsign, such as `KK4ODA-1`, and the client
+yours, such as `KK4ODA`, while it listens for P2P. A call from the client tunes the radio, which
+ends a gateway's scan. A gateway with other modems on the same radio keeps them quiet only during
+its own sessions, so stop it before calling from the client.
+[The gateway on its own, and beside the client](docs/manual/manual.md#the-gateway-on-its-own-and-beside-the-client)
+says more.
+
+### A gateway on Data2G
+
+[Data2G](https://github.com/arodland/Data2G) 1.0 or later can be a gateway's only modem, with no
+Aether:
+
+1. Set Data2G up with the radio, keying it by CAT, then run `data2g-host`.
+2. Run its adapter from the tools archive: `radiopost-vara --data2g`. It waits at
+   `127.0.0.1:8600` and reaches Data2G at `127.0.0.1:8300`.
+3. In RadioPost Gateway's **Setup**, put `127.0.0.1:8600` in **Modem** and tick **The modem does
+   not check the band rules: I do**. List the dial the radio stays on, with **Modem** set to
+   **Data2G**, register, and **Start**.
+
+Keep the radio on a dial where an unattended station may send Data2G's signal. Callers need
+Data2G 1.0 or later too: 0.x does not hear 1.x.
+[A gateway on another modem](docs/manual/manual.md#a-gateway-on-another-modem) has the steps.
+
+### A gateway on several modems
+
+A gateway answers on any number of modems, one session at a time. While one carries a session,
+it keeps the others from answering.
+
+| The gateway answers on | Radios | In the manual |
+|---|---|---|
+| Aether | One | [Setting up the gateway](docs/manual/manual.md#18-setting-up-the-gateway) |
+| Data2G, or Mercury | One | [A gateway on another modem](docs/manual/manual.md#a-gateway-on-another-modem) |
+| Aether and Mercury | One | [Aether and Mercury on one radio](docs/manual/manual.md#aether-and-mercury-on-one-radio) |
+| Aether and Data2G, or all three | One | [Data2G as well](docs/manual/manual.md#data2g-as-well) |
+| Aether on HF and packet on VHF | Two | [A modem on a second radio](docs/manual/manual.md#a-modem-on-a-second-radio) |
+
+Modems on one radio share its sound card and key it through rigctld, Hamlib's radio server, since
+only one program can hold the radio's CAT port. Only Aether checks the band rules and scans: with
+another modem, you keep its transmissions within the rules, and the gateway answers on the dial
+the radio sits on.
 
 ## What it is for
 
@@ -348,7 +406,7 @@ notes:
 * mail a user sends from a mail program to another user of the same post office refused when it
   is encrypted or carries a program, as at the door, since it goes on the air (RP-6 1.4.0).
 
-RP-4 also describes the VARA, ARDOP and packet adapters. RP-7, forwarding between gateways, and
+RP-4 also describes the VARA, Data2G, ARDOP and packet adapters. RP-7, forwarding between gateways, and
 RP-8, alerts and reports, are drafts. All nine are written, with test vectors for RP-1 to RP-8.
 
 The programs follow the [order of work](docs/design/00-detailed-design.md#9-order-of-work), in

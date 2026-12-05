@@ -261,8 +261,9 @@ HF (`KK4ODA/aether-hf`), but RadioPost is modem-independent.
   `--audio-io pipe:IN,OUT` (raw float32 8 kHz, exact zeros while unkeyed) through A-01 to A-04
   (`DATA2G=<data2g-host> … --ignored`; build its `native/` with Qt 6, `-DDATA2G_BUILD_RIG=OFF
   -DDATA2G_BUILD_QTAUDIO=OFF -DDATA2G_BUILD_GUI=OFF`, `ninja data2g-host`); A-02 took 77 s.
-  `gateway/tests/data2g.rs` (ignored, the same `DATA2G`) is a gateway on two loopbacks and a real
-  Data2G, a client calling over a second Data2G: mail both ways in 24 s.
+  `gateway/tests/data2g.rs` (ignored, the same `DATA2G`) runs a gateway on Data2G alone (**Modem**
+  the adapter's `host:port`, `operator_checks_rules`) and on two loopbacks and Data2G, a client
+  calling over a second Data2G each time: mail both ways, the two in 49.5 s.
   `adapters/packet` (`radiopost-packet`) is RP-4 §9.4 on a TNC's AGWPE port (default 8000; Dire
   Wolf's `server.c` read for what the API leaves open): `frame` (the 36-byte header), `bridge`
   (callsigns registered with `X` only while the host listens, or for a call's own callsign; `D`

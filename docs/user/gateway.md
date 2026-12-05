@@ -14,6 +14,10 @@ gateway that can reach the Internet (§4).
 * **An HF radio and Aether HF 0.2.0-beta.146 or later**, set up and working with the radio as
   Aether's own manual says. Aether keys the radio, checks the band rules and sends the Morse
   identifier at the end of each session.
+  A gateway can answer on another modem instead, with no Aether: its adapter's `host:port` goes in
+  **Modem**, and **The modem does not check the band rules: I do** is ticked. For Data2G 1.0 or
+  later that is `radiopost-vara --data2g` at `127.0.0.1:8600` (the manual's *A gateway on another
+  modem*). Such a gateway neither tunes the radio nor scans.
 * **One place for the gateway's callsign: RadioPost Gateway's Setup** (below). Aether's own
   callsign, in its Setup step 1, is yours, and need not match the gateway's; do not copy the
   gateway's into Aether.

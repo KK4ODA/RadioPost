@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.82.0 |
+| **Version** | 1.83.0 |
 | **Updated** | 2026-12-05 |
 | **Describes** | RadioPost 0.1.0-beta.48 |
 | **Licence** | CC BY 4.0 |
@@ -197,7 +197,8 @@ to experiment and build: every protocol it uses is published.
 - **Aether HF 0.2.0-beta.146 or later**, set up and working with your radio. Its
   [own manual](https://github.com/KK4ODA/aether-hf/blob/master/docs/manual/manual.md#part-1-getting-started)
   says how. Aether keys the radio, checks the band rules and sends your Morse identifier at the
-  end of each session.
+  end of each session. RadioPost can also call with Mercury or Data2G, through an adapter
+  ([8.4](#84-calling-with-mercury), [8.5](#85-calling-with-data2g)).
 - **RadioPost**, the client ([next chapter](#4-installing-radiopost)).
 - **The Internet, once**, to get your account and the list of gateways. After that, mail goes by
   radio.
@@ -1979,7 +1980,10 @@ what they send, and pass it to a partner gateway by radio
 
 The gateway's computer needs:
 
-- **An HF radio and Aether HF 0.2.0-beta.146 or later**, working with the radio.
+- **An HF radio and Aether HF 0.2.0-beta.146 or later**, working with the radio. A gateway can
+  answer on another modem instead, such as Data2G, or on several
+  ([A gateway on another modem](#a-gateway-on-another-modem),
+  [More than one modem](#more-than-one-modem)).
 - **Aether keying the radio itself** (Aether's Setup, step 2: CAT, serial, rigctld, FLRig, CM108
   or VOX, not *External program*). If the same computer runs RMS Trimode with Aether set to *External program*, close
   Trimode and change Aether's keying. An Aether profile for each makes the switch one click.
@@ -1989,6 +1993,8 @@ The gateway's computer needs:
   gateway registers in your name through it. With several callsigns in it, each with its own
   account and post office ([section 11](#11-working-several-callsigns)), you choose which one the
   gateway registers with. You can keep using RadioPost on another computer too, with its own code.
+  RadioPost need not stay open: once registered, the gateway answers on its own
+  ([The gateway on its own, and beside the client](#the-gateway-on-its-own-and-beside-the-client)).
 - **RadioPost Gateway**, from the [releases page](https://github.com/KK4ODA/RadioPost/releases):
   the installer named **RadioPost Gateway** for your computer.
 
@@ -2013,7 +2019,9 @@ Click **Set up the gateway**. Setup has three steps.
 ### Step 1. The gateway
 
 1. **Callsign**: yours with an SSID, such as `KK4ODA-1`. Callers call this.
-2. **Modem**: leave `ws://127.0.0.1:8515/v1`, where Aether listens on the same computer.
+2. **Modem**: leave `ws://127.0.0.1:8515/v1`, where Aether listens on the same computer. For a
+   gateway on another modem, give its adapter's address, such as `127.0.0.1:8600`
+   ([A gateway on another modem](#a-gateway-on-another-modem)).
 3. **More modems**: leave it empty, unless the gateway is to answer on other modems too
    ([More than one modem](#more-than-one-modem)).
 4. **Country**: where the gateway operates, in two letters, such as `US`. It decides which
@@ -2115,12 +2123,71 @@ the gateway says so and keeps its registration. Ask that post office's operators
 The gateway finds each user's post office on the Internet by itself. Name one here only while its
 records are not published yet: its **Domain** and its **API address** (`https://…/rp/v1`).
 
+### A gateway on another modem
+
+A gateway can answer on a modem other than Aether, such as Data2G, with no Aether at all. The
+modem's adapter, a small program in the tools archive, stands between the gateway and the modem,
+and its address goes in **Modem**. These steps set up a gateway on Data2G 1.0 or later, on
+Windows. Data2G 0.x does not hear 1.x on the air, so callers need 1.0 or later too.
+
+1. **Install Data2G** from [Data2G's releases](https://github.com/arodland/Data2G/releases)
+   (`data2g-…-windows-x64-setup.exe`, which installs to `C:\Program Files\Data2G`).
+2. **Set it up in its window**, `data2g-gui`, from the Start Menu, as
+   [Data2G's User's Guide](https://github.com/arodland/Data2G/blob/master/docs/user-guide.md)
+   says (its section 4). Under **Settings...**: the gateway's callsign; the radio's sound card for
+   **Input** and **Output**; the radio's model under **Rig**, its CAT port under **Device**, and
+   **PTT** *CAT*. **Test PTT** keys the radio for half a second. Leave the **Ports** as they are,
+   8300 and 8100, unless Aether runs on this computer too. Set the **Output volume** as the guide
+   says, save, and close the window.
+3. **Start Data2G** without a window, in PowerShell, and leave it open:
+
+   ```
+   & 'C:\Program Files\Data2G\data2g-host.exe'
+   ```
+
+4. **Start the adapter**, `radiopost-vara.exe` from the tools archive, speaking Data2G, and leave
+   it open:
+
+   ```
+   .\radiopost-vara.exe --data2g
+   ```
+
+   It says *RPMI on 127.0.0.1:8600, Data2G's command port at 127.0.0.1:8300*.
+5. **The gateway's Setup, step 1.** Put `127.0.0.1:8600` in **Modem**, and leave **More modems**
+   empty. Tick **The modem does not check the band rules: I do**: Data2G checks none, and without
+   the tick the gateway does not use it. Click **Save**.
+6. **Step 2.** Under **Channels**, list the dial the radio stays on, with **Modem** set to
+   **Data2G** and the **Bandwidth** callers should call at: 500, 1200 or 2300 Hz. Leave **Scan
+   these channels** clear: only Aether scans. Click **Register with …**.
+7. **Start.** The log says *listening as KK4ODA-1 on 127.0.0.1:8600*.
+
+Keep the radio on a dial where an unattended station may send Data2G's signal, such as 7.101 MHz,
+whose 3 kHz above the dial lie inside 40 m's automatic-control segment
+([The rules](#36-the-rules)). The gateway cannot tune the radio or scan through Data2G. Data2G
+identifies the station by itself, with a short ID burst at the end of each session. A gateway on
+Data2G alone carried a user's mail both ways on the bench, two Data2G 1.0.0-beta1 joined by
+pipes; not yet on the air.
+
+A gateway on Mercury alone is set up the same way: rigctld, Mercury and its adapter,
+`radiopost-mercury`, as in steps 2, 3 and 5 to 7 of
+[Aether and Mercury on one radio](#aether-and-mercury-on-one-radio), and that adapter's address,
+`127.0.0.1:8601`, in **Modem**.
+
 ### More than one modem
 
-A gateway can answer on several modems: Aether and Mercury on one radio, or Aether on HF and
-packet on VHF, each on a radio of its own. Aether is the first modem, in **Modem**. Each other
-modem is reached through its adapter, a small program in the tools archive, and the adapter's
-address goes in **More modems**, one a line.
+A gateway can answer on several modems, one session at a time:
+
+| The gateway answers on | Radios | How |
+|---|---|---|
+| Aether | One | Steps 1 and 2 above |
+| Data2G, or Mercury | One | [A gateway on another modem](#a-gateway-on-another-modem) |
+| Aether and Mercury | One | [Aether and Mercury on one radio](#aether-and-mercury-on-one-radio) |
+| Aether and Data2G | One | Its steps 1 to 4, then [Data2G as well](#data2g-as-well) |
+| Aether, Mercury and Data2G | One | Both: Mercury first, then [Data2G as well](#data2g-as-well) |
+| Aether on HF and packet on VHF | Two | [A modem on a second radio](#a-modem-on-a-second-radio) |
+
+The first modem goes in **Modem**. Each other modem is reached through its adapter, a small
+program in the tools archive, and the adapter's address goes in **More modems**, one a line.
 
 - The gateway carries **one session at a time**. While a session runs on one modem, the others do
   not answer. A call another modem answered just before is ended once the session is over.
@@ -2323,9 +2390,11 @@ To try the file without restarting the computer:
 
 #### Data2G as well
 
-Data2G can answer beside Aether and Mercury on the same radio, keyed through the same rigctld. Set
-up Aether and Mercury first, as above. The steps go on from there. Data2G 0.x does not hear 1.x
-on the air, so use Data2G 1.0 or later, and give callers the same.
+Data2G can answer beside Aether on the same radio, and beside Mercury too, keyed through the same
+rigctld. Set up rigctld and Aether first: steps 1 to 4 of
+[Aether and Mercury on one radio](#aether-and-mercury-on-one-radio), and steps 5 to 7 as well for
+Mercury. The steps go on from there. Data2G 0.x does not hear 1.x on the air, so use Data2G 1.0
+or later, and give callers the same.
 
 1. **Install Data2G** from [Data2G's releases](https://github.com/arodland/Data2G/releases)
    (`data2g-…-windows-x64-setup.exe`, which installs to `C:\Program Files\Data2G`).
@@ -2337,7 +2406,7 @@ on the air, so use Data2G 1.0 or later, and give callers the same.
      for Mercury; **Rig** *Hamlib NET rigctl* (model 2) with **Device** empty, which is rigctld at
      `127.0.0.1:4532`; **PTT** *CAT*. **Test PTT** keys the radio for half a second.
 
-   Save, and check that Aether's waterfall still moves: three programs now share the radio's card.
+   Save, and check that Aether's waterfall still moves: the programs now share the radio's card.
    Set Data2G's **Output volume** as its User's Guide says. Close the window: the next step runs
    Data2G without one, and only one Data2G runs at a time.
 3. **Start Data2G** without a window. In PowerShell:
@@ -2356,8 +2425,8 @@ on the air, so use Data2G 1.0 or later, and give callers the same.
    It says *RPMI on 127.0.0.1:8602, Data2G's command port at 127.0.0.1:8500*. Leave its window
    open.
 5. **The gateway's Setup.** Click **Stop**, then **Setup**. Add `127.0.0.1:8602` to **More
-   modems**, on a line of its own under Mercury's. **The modem does not check the band rules: I
-   do** stays ticked: Data2G checks none either. Click **Save**. In step 2, click **Add a
+   modems**, on a line of its own (under Mercury's, when the gateway has it). Tick **The modem does
+   not check the band rules: I do**: Data2G checks none. Click **Save**. In step 2, click **Add a
    channel** and give the same dial, **Modem** set to **Data2G**, and the **Bandwidth** callers
    should call at: 500, 1200 or 2300 Hz. Click **Register with …**, then **Start**. The log says
    *also listening on 127.0.0.1:8602*.
@@ -2366,7 +2435,9 @@ Data2G identifies the station by itself: a short ID burst at the end of each ses
 ten minutes of a long one. Its Settings, Station, **CW ID** adds Morse to it. After a session the
 adapter waits for that burst before it lets Data2G call or beacon, so the two do not key at once.
 
-To start Data2G with Windows, add two lines to `gateway-helpers.bat`, after Mercury's adapter:
+To start Data2G with Windows, add these lines to `gateway-helpers.bat`
+([Starting them with Windows](#starting-them-with-windows)), after rigctld's, or after Mercury's
+adapter when the gateway has Mercury too:
 
 ```bat
 start "Data2G" /min "C:\Program Files\Data2G\data2g-host.exe"
@@ -2375,7 +2446,7 @@ start "radiopost-vara" /min C:\RadioPost-tools\radiopost-tools-windows-x64\radio
 ```
 
 The adapter passed RadioPost's adapter checks on two Data2G 1.0.0-beta1 joined by pipes, and a
-gateway answering on three modems carried a user's mail both ways over Data2G. Three modems on one radio and one sound card have not
+gateway answering on three modems carried a user's mail both ways over Data2G, on the bench. Three modems on one radio and one sound card have not
 been tried on the air yet. A report from your gateway is welcome.
 
 #### A modem on a second radio
@@ -2523,6 +2594,26 @@ at the top right; the RadioPost client under Aether.
 **Updates.** A line at the top says when a newer release is out. The gateway asks when it opens and
 every six hours; **Check for updates**, at the foot of **Setup**, asks now. **Update and restart** stops the gateway, installs the update and starts it again,
 answering as before.
+
+### The gateway on its own, and beside the client
+
+RadioPost Gateway runs on its own. The client is needed on the gateway's computer, enrolled as
+you, to register the gateway. After that it need not be open: the gateway answers, renews its
+credential, and updates its registration when its scan changes, by itself. It reads the client's
+folder for that, so leave the client installed.
+
+The client and the gateway can run together on one computer and one Aether. The gateway answers
+calls to its callsign, such as `KK4ODA-1`, and the client to yours, such as `KK4ODA`, while it
+listens for P2P ([section 10](#10-station-to-station)). Aether serves both programs, each for its
+own callsigns, and carries one session at a time.
+
+- To call a gateway from the client, pick its channel and call, as in
+  [8.2](#82-tune-and-call). Picking a channel tunes the radio. On a gateway that scans, that ends
+  the scan, and the gateway does not start it again by itself (*When a scan stops*, below).
+- The gateway keeps its other modems quiet only during its own sessions. With more modems on the
+  same radio, such as Mercury or Data2G, stop the gateway before you call from the client, or a
+  call another modem answers can key the radio over your session. For the same reason, do not
+  listen for P2P on such a radio while the gateway runs.
 
 ### When a scan stops
 
@@ -3357,6 +3448,8 @@ Aether's **Send files…** on its Log tab. It sends Aether's recording with both
 2. The RadioPost client on the same computer enrolled as you.
 3. RadioPost Gateway: **Setup**, steps 1 and 2: pick the **Account**, then **Register with …**.
 4. **Start**. The badge says *Listening*.
+5. On another modem, such as Data2G: its adapter's address in **Modem**, and **The modem does not
+   check the band rules: I do** ticked.
 
 ---
 
@@ -3497,3 +3590,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.80.0 | 2026-11-30 | From the on-air sessions of 2026-11-30. Section 8.2: when RadioPost starts, it tunes the radio to the channel in **Call**, as if you had picked it, once Aether answers, trying again every 5 seconds while Aether is not running; a station whose gateway scans keeps its scan. The client had opened with KK4ODA-1 on 7.101 MHz in **Call** and the radio on 7.268 MHz, and **Tuner tone** went out on 7.268 MHz. Section 10: the same for P2P's **Dial, MHz**. **Beacon**: a click shows at once, and the log says *beacon: repeating …* and *beacon: repeating stopped*; the switch had seemed stuck in. A tune or a tuner tone gives up after 20 seconds of silence from the modem. |
 | 1.81.0 | 2026-12-02 | Section 27: **Devices** shows one line a device key, with how many credentials it holds, and **Revoke** takes them all; a gateway's line, and what revoking it does. Sections 18, 19 and 37: when a scan changes, the gateway updates its registration and keeps its credential (RP-5 1.10.0), and registers again only at a post office that takes no updates; its log says *registration updated*. The desk had listed KK4ODA-1's sixteen credentials at radiopost.org as sixteen lines, read as so many accounts. |
 | 1.82.0 | 2026-12-05 | Section 18, *Data2G as well*: Data2G 1.0 as a third modem beside Aether and Mercury on one radio, keyed through the same rigctld, reached by `radiopost-vara --data2g`; the adapters table names it; **Modem** in a channel offers **Data2G**, at 500, 1200 or 2300 Hz. Section 8.5, calling a gateway with Data2G. Sections 10 and 11: Data2G hears Data2G's CQ frames, sends beacons, and carries no alerts. The adapter passed the adapter checks on two Data2G 1.0.0-beta1 joined by pipes (RP-4 1.10.0 §9.7). |
+| 1.83.0 | 2026-12-05 | Section 18: *A gateway on another modem*, a gateway on Data2G alone, step by step, and on Mercury alone; *More than one modem* opens with a table of the setups (Aether alone, Data2G or Mercury alone, Aether with Mercury, with Data2G, with both, HF and VHF on two radios); *Data2G as well* no longer needs Mercury first. Section 19: *The gateway on its own, and beside the client*: the client registers the gateway and need not stay open; both on one Aether; a client call ends a gateway's scan; with more modems on one radio, stop the gateway before calling from the client. Sections 3 and 17 and the quick reference name the other modems. |
