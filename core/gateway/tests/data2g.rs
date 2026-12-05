@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! One gateway, three modems, the third a real Data2G (wishlist W26, RP-4 §9.7): KK4ODA-1 answers
-//! on two loopback channels, the first in Aether's place, and on Data2G through the VARA adapter
-//! speaking Data2G. A user calls it over a second Data2G, whose audio is joined to the gateway's
-//! by two named pipes, as Data2G's own end-to-end test joins them. Mail moves both ways.
-//! (`several_modems.rs` checks that the other modems hold while one carries a session.)
+//! A gateway on a real Data2G (wishlist W26, RP-4 §9.7): KK4ODA-1 answers on Data2G alone, and on
+//! Data2G as its third modem, beside two loopback channels, the first in Aether's place. Data2G is
+//! reached through the VARA adapter speaking Data2G. A user calls it over a second Data2G, whose
+//! audio is joined to the gateway's by two named pipes, as Data2G's own end-to-end test joins them.
+//! Mail moves both ways. (`several_modems.rs` checks that the other modems hold while one carries a
+//! session.)
 //!
 //! It needs a `data2g-host` of 1.0.0-beta1 or later, named by `DATA2G` (built as
 //! `adapters/vara/tests/data2g_host.rs` says), and takes as long as the session takes on the air
@@ -152,26 +153,39 @@ fn until(rx: &Receiver<String>, what: &str, wait: Duration) -> Vec<String> {
 
 #[test]
 #[ignore = "needs a data2g-host binary: DATA2G=<path>"]
+fn a_gateway_answers_on_data2g_beside_two_other_modems() {
+    mail_crosses("data2g-third", 2);
+}
+
+#[test]
+#[ignore = "needs a data2g-host binary: DATA2G=<path>"]
+fn a_gateway_answers_on_data2g_alone() {
+    mail_crosses("data2g-alone", 0);
+}
+
+/// KK4ODA-1 answers on `others` loopback modems nobody calls on, then on Data2G; WD5EMA calls it
+/// over a second Data2G, and mail moves both ways.
 #[allow(
     clippy::too_many_lines,
     reason = "one gateway's session, told in order"
 )]
-fn a_gateway_answers_on_data2g_beside_two_other_modems() {
+fn mail_crosses(name: &str, others: usize) {
     let binary = std::env::var("DATA2G").expect("DATA2G names a data2g-host binary");
-    let dir = scratch("data2g");
+    let dir = scratch(name);
     let (running, base, po_key) = post_office(&dir.join("po"));
 
-    // the gateway's first two modems: loopback channels nobody calls on
-    let (_first, _, first) = loopback();
-    let (_second, _, second) = loopback();
-    // its third, Data2G, and the user's Data2G, each hearing what the other sends
+    // the loopback channels, kept open for the test
+    let loopbacks: Vec<_> = (0..others).map(|_| loopback()).collect();
+    let mut modems: Vec<String> = loopbacks.iter().map(|(_, _, at)| at.to_string()).collect();
+    // Data2G at the gateway, and the user's, each hearing what the other sends
     let (to_user, to_gateway) = (dir.join("to-user"), dir.join("to-gateway"));
     fifo(&to_user);
     fifo(&to_gateway);
     let (_gateway_modem, gateway_base) =
         Data2G::start(&binary, &dir, "gateway", &to_gateway, &to_user);
     let (_user_modem, user_base) = Data2G::start(&binary, &dir, "user", &to_user, &to_gateway);
-    let third = adapter(gateway_base);
+    let data2g = adapter(gateway_base).to_string();
+    modems.push(data2g.clone());
     let user_adapter = adapter(user_base);
 
     let _operator = client(
@@ -186,13 +200,14 @@ fn a_gateway_answers_on_data2g_beside_two_other_modems() {
     station::write(&gw, "key.hex", &radiopost::cbor::hex(&key().to_bytes())).expect("written");
     station::Settings {
         callsign: "KK4ODA-1".into(),
-        modem: first.to_string(),
-        more_modems: vec![second.to_string(), third.to_string()],
+        modem: modems[0].clone(),
+        more_modems: modems[1..].to_vec(),
         country: "US".into(),
         post_offices: BTreeMap::from([("test.example".into(), base.clone())]),
         resolver: String::new(),
         blocked: Vec::new(),
         only: None,
+        // Data2G checks no band rules and does not say where the radio's dial is
         operator_checks_rules: true,
         answer_at_start: true,
         report_status: false,
@@ -203,13 +218,18 @@ fn a_gateway_answers_on_data2g_beside_two_other_modems() {
     }
     .save(&gw)
     .expect("saved");
+    let mut channels =
+        vec![json!({"dial_hz": 7_101_000, "mode": "USB", "modem": "data2g", "bandwidth_hz": 2300})];
+    if others > 0 {
+        channels.insert(
+            0,
+            json!({"dial_hz": 7_101_000, "mode": "USB", "modem": "aether", "bandwidth_hz": 2300}),
+        );
+    }
     operator::register(
         &gw,
         &dir.join("kk4oda"),
-        json!({"channels": [{"dial_hz": 7_101_000, "mode": "USB", "modem": "aether", "bandwidth_hz": 2300},
-                            {"dial_hz": 7_101_000, "mode": "USB", "modem": "mercury", "bandwidth_hz": 2300},
-                            {"dial_hz": 7_101_000, "mode": "USB", "modem": "data2g", "bandwidth_hz": 2300}],
-               "hours": "always", "internet": true}),
+        json!({"channels": channels, "hours": "always", "internet": true}),
     )
     .expect("registered");
     let (tx, rx) = std::sync::mpsc::channel();
@@ -220,8 +240,14 @@ fn a_gateway_answers_on_data2g_beside_two_other_modems() {
         });
     });
     let wait = Duration::from_secs(60);
-    until(&rx, &format!("also listening on {second}"), wait);
-    until(&rx, &format!("also listening on {third}"), wait);
+    until(
+        &rx,
+        &format!("listening as KK4ODA-1 on {}", modems.join(" and ")),
+        wait,
+    );
+    for more in &modems[1..] {
+        until(&rx, &format!("also listening on {more}"), wait);
+    }
 
     // the user, WD5EMA, on Data2G: one message out, and one waiting at the post office
     let mut user = client(
@@ -272,12 +298,12 @@ fn a_gateway_answers_on_data2g_beside_two_other_modems() {
 
     // the gateway carried it on Data2G, and the post office has the message to send on
     let lines = until(&rx, "the session with WD5EMA is over", wait);
-    assert!(
-        lines
-            .iter()
-            .any(|l| *l == format!("WD5EMA called on {third}")),
-        "{lines:#?}"
-    );
+    let called = if others == 0 {
+        "WD5EMA called".to_owned()
+    } else {
+        format!("WD5EMA called on {data2g}")
+    };
+    assert!(lines.contains(&called), "{lines:#?}");
     let office = running.office();
     let outgoing: Vec<&str> = office
         .state
@@ -287,5 +313,6 @@ fn a_gateway_answers_on_data2g_beside_two_other_modems() {
         .collect();
     assert_eq!(outgoing, [out_id.text().as_str()]);
     drop(office);
+    drop(loopbacks);
     let _ = std::fs::remove_dir_all(dir.as_path() as &Path);
 }
