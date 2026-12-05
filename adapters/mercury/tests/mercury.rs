@@ -211,10 +211,11 @@ fn two_adapters_on_two_mercury_modems_pass_a01_to_a04() {
         eprintln!(
             "{} {} ({:.0} s)",
             v.id,
-            if v.passed == Some(true) {
-                "passed"
-            } else {
-                "FAILED"
+            match v.passed {
+                Some(true) => "passed",
+                Some(false) => "FAILED",
+                // A-06 asks for an adapter that scans
+                None => "does not apply",
             },
             v.seconds
         );
