@@ -316,7 +316,9 @@ Aether:
    **Data2G**, register, and **Start**.
 
 Keep the radio on a dial where an unattended station may send Data2G's signal. Callers need
-Data2G 1.0 or later too: 0.x does not hear 1.x.
+Data2G 1.0 or later too: 0.x does not hear 1.x. In December 2026, 1.0 is a pre-release,
+v1.0.0-beta1, listed below v0.6.1 on Data2G's releases page. `--data2g` needs a tools archive
+from RadioPost 0.1.0-beta.49 or later.
 [A gateway on another modem](docs/manual/manual.md#a-gateway-on-another-modem) has the steps.
 
 ### A gateway on several modems
@@ -329,7 +331,8 @@ it keeps the others from answering.
 | Aether | One | [Setting up the gateway](docs/manual/manual.md#18-setting-up-the-gateway) |
 | Data2G, or Mercury | One | [A gateway on another modem](docs/manual/manual.md#a-gateway-on-another-modem) |
 | Aether and Mercury | One | [Aether and Mercury on one radio](docs/manual/manual.md#aether-and-mercury-on-one-radio) |
-| Aether and Data2G, or all three | One | [Data2G as well](docs/manual/manual.md#data2g-as-well) |
+| Aether and Data2G | One | [Data2G as well](docs/manual/manual.md#data2g-as-well) |
+| Aether, Mercury and Data2G | One | [Aether, Mercury and Data2G on one radio](docs/manual/manual.md#aether-mercury-and-data2g-on-one-radio) |
 | Aether on HF and packet on VHF | Two | [A modem on a second radio](docs/manual/manual.md#a-modem-on-a-second-radio) |
 
 Modems on one radio share its sound card and key it through rigctld, Hamlib's radio server, since

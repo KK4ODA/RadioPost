@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.83.0 |
+| **Version** | 1.84.0 |
 | **Updated** | 2026-12-05 |
 | **Describes** | RadioPost 0.1.0-beta.49 |
 | **Licence** | CC BY 4.0 |
@@ -255,6 +255,16 @@ archive is a real zip.
 and opens again. On Linux with a `.deb`, it asks for your password, as installing a package does.
 RadioPost asks for a newer release when it opens and every six hours. To ask now, as when a
 release has just come out, click **Check for updates** in **Setup**, **Updates**.
+
+The tools archive's programs do not update with the window. In the tools folder, this replaces
+every RadioPost program in it with the newest release's, once it checks that the project signed
+them:
+
+```
+.\radiopost.exe update
+```
+
+Stop the adapters running from the folder first, and start them again after.
 
 **Where RadioPost keeps your things.** In the folder `.radiopost` in your home folder. On
 Windows that is `C:\Users\<you>\.radiopost`. It holds your key, your credential, your mail and
@@ -950,7 +960,9 @@ KK4ODA-1 gateway on 7.101 MHz at 2300 Hz.
 
 A gateway that also answers on Data2G can be called with Data2G, as with Mercury in
 [8.4](#84-calling-with-mercury). You need Data2G 1.0 or later: Data2G 0.x does not hear 1.x on
-the air.
+the air. In December 2026 1.0 is a pre-release: on
+[Data2G's releases](https://github.com/arodland/Data2G/releases) it is **v1.0.0-beta1**, listed
+below **v0.6.1**, which GitHub marks *Latest*.
 
 1. Start Data2G, keying your radio itself ([Data2G's User's Guide](https://github.com/arodland/Data2G/blob/master/docs/user-guide.md),
    its section 4). If Aether runs on this computer with its external programs port or its KISS
@@ -2131,7 +2143,9 @@ and its address goes in **Modem**. These steps set up a gateway on Data2G 1.0 or
 Windows. Data2G 0.x does not hear 1.x on the air, so callers need 1.0 or later too.
 
 1. **Install Data2G** from [Data2G's releases](https://github.com/arodland/Data2G/releases)
-   (`data2g-…-windows-x64-setup.exe`, which installs to `C:\Program Files\Data2G`).
+   (`data2g-…-windows-x64-setup.exe`, which installs to `C:\Program Files\Data2G`). In December
+   2026 1.0 is a pre-release, **v1.0.0-beta1**, listed below **v0.6.1**, which GitHub marks
+   *Latest*.
 2. **Set it up in its window**, `data2g-gui`, from the Start Menu, as
    [Data2G's User's Guide](https://github.com/arodland/Data2G/blob/master/docs/user-guide.md)
    says (its section 4). Under **Settings...**: the gateway's callsign; the radio's sound card for
@@ -2152,7 +2166,8 @@ Windows. Data2G 0.x does not hear 1.x on the air, so callers need 1.0 or later t
    .\radiopost-vara.exe --data2g
    ```
 
-   It says *RPMI on 127.0.0.1:8600, Data2G's command port at 127.0.0.1:8300*.
+   It says *RPMI on 127.0.0.1:8600, Data2G's command port at 127.0.0.1:8300*. An adapter that prints only its usage, ending `[--fm]`, is from
+   before RadioPost 0.1.0-beta.49: update the tools folder ([section 4](#4-installing-radiopost)).
 5. **The gateway's Setup, step 1.** Put `127.0.0.1:8600` in **Modem**, and leave **More modems**
    empty. Tick **The modem does not check the band rules: I do**: Data2G checks none, and without
    the tick the gateway does not use it. Click **Save**.
@@ -2183,7 +2198,7 @@ A gateway can answer on several modems, one session at a time:
 | Data2G, or Mercury | One | [A gateway on another modem](#a-gateway-on-another-modem) |
 | Aether and Mercury | One | [Aether and Mercury on one radio](#aether-and-mercury-on-one-radio) |
 | Aether and Data2G | One | Its steps 1 to 4, then [Data2G as well](#data2g-as-well) |
-| Aether, Mercury and Data2G | One | Both: Mercury first, then [Data2G as well](#data2g-as-well) |
+| Aether, Mercury and Data2G | One | [Aether, Mercury and Data2G on one radio](#aether-mercury-and-data2g-on-one-radio) |
 | Aether on HF and packet on VHF | Two | [A modem on a second radio](#a-modem-on-a-second-radio) |
 
 The first modem goes in **Modem**. Each other modem is reached through its adapter, a small
@@ -2397,7 +2412,9 @@ Mercury. The steps go on from there. Data2G 0.x does not hear 1.x on the air, so
 or later, and give callers the same.
 
 1. **Install Data2G** from [Data2G's releases](https://github.com/arodland/Data2G/releases)
-   (`data2g-…-windows-x64-setup.exe`, which installs to `C:\Program Files\Data2G`).
+   (`data2g-…-windows-x64-setup.exe`, which installs to `C:\Program Files\Data2G`). In December
+   2026 1.0 is a pre-release, **v1.0.0-beta1**, listed below **v0.6.1**, which GitHub marks
+   *Latest*.
 2. **Set it up in its window**, `data2g-gui`, from the Start Menu. Under **Settings...**:
 
    - Station: the gateway's callsign. Under **Ports**, **VARA command port** 8500 and **KISS
@@ -2423,7 +2440,8 @@ or later, and give callers the same.
    ```
 
    It says *RPMI on 127.0.0.1:8602, Data2G's command port at 127.0.0.1:8500*. Leave its window
-   open.
+   open. An adapter that prints only its usage, ending `[--fm]`, is from
+   before RadioPost 0.1.0-beta.49: update the tools folder ([section 4](#4-installing-radiopost)).
 5. **The gateway's Setup.** Click **Stop**, then **Setup**. Add `127.0.0.1:8602` to **More
    modems**, on a line of its own (under Mercury's, when the gateway has it). Tick **The modem does
    not check the band rules: I do**: Data2G checks none. Click **Save**. In step 2, click **Add a
@@ -2448,6 +2466,166 @@ start "radiopost-vara" /min C:\RadioPost-tools\radiopost-tools-windows-x64\radio
 The adapter passed RadioPost's adapter checks on two Data2G 1.0.0-beta1 joined by pipes, and a
 gateway answering on three modems carried a user's mail both ways over Data2G, on the bench. Three modems on one radio and one sound card have not
 been tried on the air yet. A report from your gateway is welcome.
+
+#### Aether, Mercury and Data2G on one radio
+
+![The gateway's computer: RadioPost Gateway reaches Aether directly, and Mercury and Data2G through their adapters; all three modems key the radio through rigctld and share its sound card](fig/three-modems.svg)
+
+*Figure 48. Aether, Mercury and Data2G on one radio.*
+
+These steps put the two sections above together, in order, for a gateway that answers on all three
+modems. They set up an FTDX10 on Windows, its CAT on COM6 at 38400 baud: use your own radio's
+model, port and rate. The commands go in PowerShell, each program in a window of its own, left
+open. The gateway is off the air from step 1 to step 16.
+[Aether and Mercury on one radio](#aether-and-mercury-on-one-radio) says more about steps 1 to 7,
+and [Data2G as well](#data2g-as-well) about steps 8 to 11.
+
+Each program has ports of its own:
+
+| Program | Its ports |
+|---|---|
+| Aether | 8515, its control port; 8300 and 8301, its external programs port; 8100, its KISS port |
+| rigctld | 4532 |
+| Mercury | 8400 and 8401; 8410, its broadcasts |
+| Mercury's adapter, `radiopost-mercury` | 8601 |
+| Data2G | 8500 and 8501; 8510, its KISS port |
+| Data2G's adapter, `radiopost-vara --data2g` | 8602 |
+
+Two things to have first:
+
+- **A tools folder from RadioPost 0.1.0-beta.49 or later.** An older `radiopost-vara` does not know
+  `--data2g`: it prints only its usage, which ends `[--fm]`. In the tools folder,
+  `.\radiopost.exe update` brings every program in it up to date ([section 4](#4-installing-radiopost)).
+- **Data2G 1.0.** In December 2026 it is a pre-release. On
+  [Data2G's releases](https://github.com/arodland/Data2G/releases) it is **v1.0.0-beta1**, marked
+  *Pre-release*, below **v0.6.1**, which GitHub marks *Latest*. Take 1.0, not 0.6.1: Data2G 0.x
+  does not hear 1.x on the air.
+
+1. **Free the radio's CAT port.** In RadioPost Gateway, click **Stop** and close it. Close Aether
+   too.
+2. **Find the radio's model number** in Hamlib, unzipped to `C:\Hamlib`. In `C:\Hamlib\bin`:
+
+   ```
+   .\rigctld.exe -l | Select-String FTDX
+   ```
+
+   The FTDX10's line starts `1042`.
+3. **Start rigctld:**
+
+   ```
+   .\rigctld.exe -m 1042 -r COM6 -s 38400 -T 127.0.0.1
+   ```
+
+   In a second window in the same folder, this prints the dial in hertz, such as `7101000`:
+
+   ```
+   .\rigctl.exe -m 2 -r 127.0.0.1:4532 f
+   ```
+
+4. **Point Aether at rigctld.** Open Aether. In its Setup, step 2, set **Radio control** to
+   **rigctld**, at `127.0.0.1:4532`, and save. On the Session tab, under **Keying and drive**,
+   **Key 1 s** keys the radio for one second.
+5. **Install Mercury**, then, in `C:\Program Files\MercuryHF`, list the sound cards:
+
+   ```
+   .\mercury.exe -z
+   ```
+
+   Note the radio card's capture ID, which starts `{0.0.1.`, and its playback ID, which starts
+   `{0.0.0.`. Then test Mercury's keying: the radio transmits for one second.
+
+   ```
+   .\mercury.exe -R 2 -A 127.0.0.1:4532 -Q
+   ```
+
+6. **Start Mercury**, the IDs in single quotes:
+
+   ```
+   .\mercury.exe -p 8400 -b 8410 -R 2 -A 127.0.0.1:4532 -i 'CAPTURE-ID' -o 'PLAYBACK-ID'
+   ```
+
+   If Windows Defender Firewall asks about Mercury, click **Cancel**. Aether's waterfall must
+   still move. If it stopped, Mercury took the sound card for itself: stop Mercury and go no
+   further.
+7. **Start Mercury's adapter**, in the tools folder:
+
+   ```
+   .\radiopost-mercury.exe --listen 127.0.0.1:8601 --mercury 127.0.0.1:8400
+   ```
+
+   It says *RPMI on 127.0.0.1:8601, Mercury's control port at 127.0.0.1:8400*.
+8. **Install Data2G 1.0**: `data2g-1.0.0-beta1-windows-x64-setup.exe`, or a later 1.x.
+9. **Set Data2G up** in `data2g-gui`, under **Settings...**:
+
+   - Station: the gateway's callsign. Under **Ports**, **VARA command port** 8500 and **KISS
+     port** 8510.
+   - Rig: **Radio interface** *Sound card + Hamlib*; **Input** and **Output** the radio's card;
+     **Rig** *Hamlib NET rigctl* with **Device** empty; **PTT** *CAT*. **Test PTT** keys the
+     radio for half a second.
+
+   Save. Aether's waterfall must still move. Set the **Output volume** as Data2G's User's Guide
+   says, then close the window: only one Data2G runs at a time.
+10. **Start Data2G** without a window:
+
+    ```
+    & 'C:\Program Files\Data2G\data2g-host.exe'
+    ```
+
+11. **Start Data2G's adapter**, in the tools folder:
+
+    ```
+    .\radiopost-vara.exe --data2g --listen 127.0.0.1:8602 --vara 127.0.0.1:8500
+    ```
+
+    It says *RPMI on 127.0.0.1:8602, Data2G's command port at 127.0.0.1:8500*.
+12. **The gateway's Setup, step 1.** Open RadioPost Gateway and click **Setup**. Leave **Modem**
+    on Aether. In **More modems**, put `127.0.0.1:8601`, and `127.0.0.1:8602` on the next line.
+    Tick **The modem does not check the band rules: I do**. Click **Save**.
+13. **Step 2.** Clear **Scan these channels**. Under **Channels**, keep only the dial the radio
+    stays on, such as 7.101 MHz, with **Modem** set to **Aether HF**.
+14. Click **Add a channel** twice, both times on the same dial: one with **Modem** set to
+    **Mercury** and a **Bandwidth** of 500, 2300 or 2750 Hz, one with **Modem** set to **Data2G**
+    and a **Bandwidth** of 500, 1200 or 2300 Hz.
+15. Click **Register with …**.
+16. **Start.** The log says:
+
+    - *listening as KK4ODA-1 on ws://127.0.0.1:8515/v1 and 127.0.0.1:8601 and 127.0.0.1:8602*;
+    - *also listening on 127.0.0.1:8601*: Mercury answers;
+    - *also listening on 127.0.0.1:8602*: Data2G answers.
+
+    *waiting for 127.0.0.1:8602: …* means that the adapter, or Data2G behind it, is not running.
+    Start the one missing and leave the gateway running: it tries again every 5 seconds.
+
+To start the five helpers at each login, put them in `gateway-helpers.bat` in Windows' Startup
+folder ([Starting them with Windows](#starting-them-with-windows)), in this order, with your
+radio's numbers, Mercury's card IDs (in double quotes here) and your tools folder:
+
+```bat
+@echo off
+start "rigctld" /min C:\Hamlib\bin\rigctld.exe -m 1042 -r COM6 -s 38400 -T 127.0.0.1
+timeout /t 3 /nobreak >nul
+start "Mercury" /min /d "C:\Program Files\MercuryHF" "C:\Program Files\MercuryHF\mercury.exe" -p 8400 -b 8410 -R 2 -A 127.0.0.1:4532 -i "CAPTURE-ID" -o "PLAYBACK-ID"
+timeout /t 5 /nobreak >nul
+start "radiopost-mercury" /min C:\RadioPost-tools\radiopost-tools-windows-x64\radiopost-mercury.exe --listen 127.0.0.1:8601 --mercury 127.0.0.1:8400
+start "Data2G" /min "C:\Program Files\Data2G\data2g-host.exe"
+timeout /t 5 /nobreak >nul
+start "radiopost-vara" /min C:\RadioPost-tools\radiopost-tools-windows-x64\radiopost-vara.exe --data2g --listen 127.0.0.1:8602 --vara 127.0.0.1:8500
+```
+
+Before the gateway goes on the air:
+
+- **The band rules.** Aether checks its own transmissions. Mercury's and Data2G's are yours. On
+  7.101 MHz all three stay within 3 kHz above the dial, inside 40 m's automatic-control segment,
+  7.100 to 7.105 MHz ([The rules](#36-the-rules)).
+- **The client on the same radio.** Stop the gateway before calling from the RadioPost client on
+  this radio. The gateway quiets its other modems during its own sessions only, so Mercury or
+  Data2G could answer a call while the client's is under way
+  ([The gateway on its own, and beside the client](#the-gateway-on-its-own-and-beside-the-client)).
+- **Identification.** Aether identifies the station itself, Mercury's adapter with Mercury's CQ
+  frame after each session, and Data2G with its own ID burst.
+
+KK4ODA-1 listened on all three modems on one radio on 5 December 2026. Aether and Mercury had
+carried mail on the air before; Data2G has carried mail on the bench only.
 
 #### A modem on a second radio
 
@@ -2477,7 +2655,7 @@ Click **Start**, at the top. The gateway claims its callsign at Aether and liste
 
 ![The RadioPost Gateway window with numbered marks on its parts](screens/gateway-window.png)
 
-*Figure 48. The RadioPost Gateway window.*
+*Figure 49. The RadioPost Gateway window.*
 
 1. **The gateway's callsign**, and the account it is registered under. To its left, beside
    *RadioPost Gateway*, is the version you are running.
@@ -2543,7 +2721,7 @@ While a session runs, a box shows who called, the account, since when, and the m
 
 ![The window during a session, with the Session under way box and its Disconnect button](screens/gateway-session.png)
 
-*Figure 49. A session at the gateway.*
+*Figure 50. A session at the gateway.*
 
 **Ending one session.** The box has a button that ends this session only. The gateway goes on
 answering:
@@ -2676,7 +2854,7 @@ text), each session waiting to be reported with its last try, and the last repor
 
 ![The Partners, Callers refused and Copies placed ahead panels, opened](screens/gateway-held.png)
 
-*Figure 50. What the gateway holds, its partners and the callers it refuses.*
+*Figure 51. What the gateway holds, its partners and the callers it refuses.*
 
 ## 22. Partners: forwarding by radio
 
@@ -2814,7 +2992,7 @@ on this tab.
 
 ![The Applications tab: one application waiting with its licence check, and the Decided list](screens/desk-applications.png)
 
-*Figure 51. Applications.*
+*Figure 52. Applications.*
 
 Each application shows the person's name, callsign and when they asked, the **Address** they
 want, their **Email now**, and what the post office found of the callsign:
@@ -2858,7 +3036,7 @@ the mailbox was made (*mailbox*, or *no mailbox* in red) and the applicant email
 
 ![The Accounts tab: five accounts with their names, devices and mail waiting](screens/desk-accounts.png)
 
-*Figure 52. Accounts.*
+*Figure 53. Accounts.*
 
 Every account, one a row:
 
@@ -2903,7 +3081,7 @@ gateway off the air for good, use **Unregister** on the **Gateways** tab instead
 
 ![The Gateways tab: two gateways, the account each was registered from, and Unregister](screens/desk-gateways.png)
 
-*Figure 53. Gateways.*
+*Figure 54. Gateways.*
 
 The **Gateways** tab lists each gateway registered with your post office, one a row:
 
@@ -2924,7 +3102,7 @@ gateway's operator can also unregister it from RadioPost Gateway
 
 ![The Lists tab: the county's ARES list and a net control list, each with its owners, senders, members and mailbox at the mail server](screens/desk-lists.png)
 
-*Figure 54. Lists.*
+*Figure 55. Lists.*
 
 The **Lists** tab makes your post office's lists ([section 13](#lists)). A list is an address here
 whose mail goes to its members; only its senders may write to it.
@@ -2952,7 +3130,7 @@ that exists. Use it for someone you know holds the callsign.
 
 ![The New code tab: an address, a callsign and a name filled in, the licence checked, and the code made](screens/desk-code.png)
 
-*Figure 55. Making a code.*
+*Figure 56. Making a code.*
 
 1. Open **New code**.
 2. Fill in:
@@ -3002,7 +3180,7 @@ Know only post offices whose operators you trust to check callsigns. At first no
 
 ![The Post offices tab: one post office known, one seen, none blocked](screens/desk-others.png)
 
-*Figure 56. Other post offices.*
+*Figure 57. Other post offices.*
 
 - **Known**: the post offices you know, who runs each, when its records were last fetched, and
   whether DNSSEC signed them. They are fetched again every six hours. **Forget** stops knowing one;
@@ -3023,7 +3201,7 @@ when a check turns red, and again when all pass.
 
 ![The Health tab: eleven checks passed and one amber line about backups](screens/desk-health.png)
 
-*Figure 57. Health.*
+*Figure 58. Health.*
 
 Each line is one check:
 
@@ -3051,7 +3229,7 @@ The **Server** tab lets you look after the server without logging in to it.
 
 ![The Server tab: the jobs, one with its output open, and When you need more](screens/desk-server.png)
 
-*Figure 58. Jobs and a terminal.*
+*Figure 59. Jobs and a terminal.*
 
 **Jobs** are a fixed list of tasks the server's administrator account runs for you:
 
@@ -3086,7 +3264,7 @@ says the one command to run on the server, once.
 
 ![The Backups and DKIM keys boxes on the Server tab](screens/desk-backups.png)
 
-*Figure 59. Backups and DKIM keys.*
+*Figure 60. Backups and DKIM keys.*
 
 ### Backups
 
@@ -3143,7 +3321,7 @@ when they are older than 180 days.
 
 ![The Settings tab: applications, licence lookups, mailboxes and this post office](screens/desk-settings.png)
 
-*Figure 60. Settings.*
+*Figure 61. Settings.*
 
 ### Applications
 
@@ -3591,3 +3769,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.81.0 | 2026-12-02 | Section 27: **Devices** shows one line a device key, with how many credentials it holds, and **Revoke** takes them all; a gateway's line, and what revoking it does. Sections 18, 19 and 37: when a scan changes, the gateway updates its registration and keeps its credential (RP-5 1.10.0), and registers again only at a post office that takes no updates; its log says *registration updated*. The desk had listed KK4ODA-1's sixteen credentials at radiopost.org as sixteen lines, read as so many accounts. |
 | 1.82.0 | 2026-12-05 | Section 18, *Data2G as well*: Data2G 1.0 as a third modem beside Aether and Mercury on one radio, keyed through the same rigctld, reached by `radiopost-vara --data2g`; the adapters table names it; **Modem** in a channel offers **Data2G**, at 500, 1200 or 2300 Hz. Section 8.5, calling a gateway with Data2G. Sections 10 and 11: Data2G hears Data2G's CQ frames, sends beacons, and carries no alerts. The adapter passed the adapter checks on two Data2G 1.0.0-beta1 joined by pipes (RP-4 1.10.0 §9.7). |
 | 1.83.0 | 2026-12-05 | Section 18: *A gateway on another modem*, a gateway on Data2G alone, step by step, and on Mercury alone; *More than one modem* opens with a table of the setups (Aether alone, Data2G or Mercury alone, Aether with Mercury, with Data2G, with both, HF and VHF on two radios); *Data2G as well* no longer needs Mercury first. Section 19: *The gateway on its own, and beside the client*: the client registers the gateway and need not stay open; both on one Aether; a client call ends a gateway's scan; with more modems on one radio, stop the gateway before calling from the client. Sections 3 and 17 and the quick reference name the other modems. |
+| 1.84.0 | 2026-12-05 | Section 18: *Aether, Mercury and Data2G on one radio*, the whole set-up in order, with each program's ports, the gateway's Setup for three modems, the log's lines and one `gateway-helpers.bat` that starts all five helpers (new Figure 48; later figures renumbered); *More than one modem*'s table points to it. Sections 8.5 and 18: Data2G 1.0 is a pre-release, v1.0.0-beta1, listed below v0.6.1, which GitHub marks *Latest*; an adapter that prints only its usage, ending `[--fm]`, is from before 0.1.0-beta.49. Section 4: `radiopost update` brings the tools folder up to date. |
