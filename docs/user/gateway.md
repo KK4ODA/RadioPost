@@ -78,7 +78,7 @@ again (step 2) so that the post office knows.
 
 **More modems** (wishlist W26) lets one gateway answer on several modems: Aether and Mercury on one
 radio, or Aether on HF and packet on VHF. Give each modem's RPMI adapter (`radiopost-mercury`,
-`radiopost-vara`, from the tools archive), one a line, as `host:port`. The gateway carries one
+`radiopost-vara`, `radiopost-vara --data2g`, from the tools archive), one a line, as `host:port`. The gateway carries one
 session at a time: while it carries one, it tells the other modems not to answer, and a call one of
 them answered before it heard is ended (`abort`) once the session is over. Calls to partners
 (RP-7 §2) go on the first **Modem**. Every modem but Aether checks no band rules, so the gateway
@@ -87,7 +87,8 @@ that modem's transmissions within the rules (RP-4 §8). Two modems on one radio 
 rigctld, since only one program can hold a CAT port, and the gateway does not scan. The manual's
 *More than one modem* (§18) sets up Aether and Mercury on one radio step by step: Mercury on ports
 8400, 8401 and 8410, clear of Aether's 8300, 8301 and 8100, and keyed with `-R 2 -A
-127.0.0.1:4532`.
+127.0.0.1:4532`. Its *Data2G as well* adds Data2G 1.0 as a third modem, on ports 8500, 8501 and
+8510, keyed through the same rigctld (RP-4 §9.7).
 
 **2. Registration.** **RadioPost app's home** is the folder where the RadioPost app on this
 computer keeps its keys and credentials (`.radiopost` in your user folder): leave it. **Account**

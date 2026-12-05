@@ -935,11 +935,12 @@ pub fn modem_said(store: &Store, opts: &Options) -> Result<String, Error> {
 /// adapter's words into the name a gateway's channel gives its modem (RP-5 §4.4). RP-4 §3 leaves
 /// `hello`'s `modem` free text, so each adapter's own words are matched here, with whatever
 /// follows them (Aether's adapter adds Aether's version). `None` for words no name has, such as
-/// the simulated channel's: the page then lists every channel.
+/// the simulated channel's: the page then lists every channel. Data2G's 0.x versions have none:
+/// `data2g` is the signal of Data2G 1.0 and later, which 0.x does not hear (RP-0 §9.4).
 #[must_use]
 pub fn modem_kind(said: &str) -> Option<&'static str> {
     // each adapter's words (RP-4 §9) and the name they stand for; "AX.25" covers "AX.25 packet"
-    const WORDS: [(&str, &str); 8] = [
+    const WORDS: [(&str, &str); 9] = [
         ("aether hf", "aether"),
         ("aether fm", "aether-fm"),
         ("mercury", "mercury"),
@@ -948,8 +949,12 @@ pub fn modem_kind(said: &str) -> Option<&'static str> {
         ("ardop", "ardop"),
         ("ax.25", "ax25"),
         ("radiopost-tcp", "tcp"),
+        ("data2g", "data2g"),
     ];
     let said = said.trim().to_ascii_lowercase();
+    if said.starts_with("data2g 0.") {
+        return None;
+    }
     WORDS
         .iter()
         .find(|(words, _)| {
@@ -2907,6 +2912,9 @@ mod tests {
             ("ARDOP", Some("ardop")),
             ("AX.25 packet", Some("ax25")),
             ("radiopost-tcp 0.1.0-beta.40 (TLS)", Some("tcp")),
+            ("Data2G 1.0.0-beta1", Some("data2g")),
+            ("Data2G", Some("data2g")),
+            ("Data2G 0.6.1", None),
             ("  mercury  ", Some("mercury")),
             ("the loopback adapter", None),
             ("Mercury2", None),

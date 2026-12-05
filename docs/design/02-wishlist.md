@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | **Status** | Draft |
-| **Version** | 0.3.68 |
-| **Updated** | 2026-12-02 |
+| **Version** | 0.3.69 |
+| **Updated** | 2026-12-05 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | **Follows** | [The detailed design](00-detailed-design.md), §9 and §10 |
@@ -123,7 +123,7 @@ rules:
 | W17 | Gateways ranked by propagation | Radio | Medium | Fits today; optional additions (RP-4, RP-5) sharpen it | Partly implemented: predictions shown, the order is W58's |
 | W18 | Mail coming down compressed | Radio | High | Fits today | Implemented |
 | W19 | Shorter short messages: a dictionary | Radio | Low | Optional addition; breaking if made required | Planned |
-| W20 | An adapter for VARA-style modems: VARA and Mercury | Adapters | Medium | Fits today; G11 to name Mercury | Implemented |
+| W20 | An adapter for VARA-style modems: VARA, Mercury and Data2G | Adapters | Medium | Fits today; G11 to name Mercury | Implemented |
 | W21 | An ARDOP adapter | Adapters | Low | Fits today (checked) | Implemented |
 | W22 | An AX.25 packet adapter | Adapters | Low | Fits today | Implemented |
 | W23 | A phone version | Radio | Low | Fits today; optional addition for RPMI across devices | Planned |
@@ -783,7 +783,7 @@ HF and VHF packet, each modem on a radio of its own or sharing one.
 | Requested by | The plan: design §5.2 (*Modem host*); the county EOC of concept §2. The author (KK4ODA), 2026-11-11: Aether HF and Mercury on one gateway. Requesters: 1. |
 | Component | Gateway. |
 | Compatibility | **Fits today.** The gateway holds one RPMI connection per adapter (RP-4 §2), and its record lists every channel with its modem (RP-5 §4.4): the same dial twice, once per modem, is allowed. Two modems on one radio need no protocol either: the gateway turns `listen` off on the others while one has a call or a link (RP-4 §4), and each modem hears the other's signal as busy (RP-4 §5). Listing a Mercury channel needs a modem name RP-5 §4.4 does not have: an **optional protocol addition** (§13, G11). |
-| Existing coverage | Built (2026-11-15): `more_modems` in the gateway's settings (Setup's **More modems**, `radiopost-gateway modem --add`), each an RPMI adapter or Aether. The gateway carries one session at a time: while it carries one on a modem it turns `listen` off on the others, and a call one of them answered before it heard is aborted once the session is over; calls to partners go on the first modem; each channel in the registration names its modem. `gateway/tests/several_modems.rs` runs one gateway on two loopback channels. Two sessions at once on two radios are not built: one gateway, one session. |
+| Existing coverage | Built (2026-11-15): `more_modems` in the gateway's settings (Setup's **More modems**, `radiopost-gateway modem --add`), each an RPMI adapter or Aether. The gateway carries one session at a time: while it carries one on a modem it turns `listen` off on the others, and a call one of them answered before it heard is aborted once the session is over; calls to partners go on the first modem; each channel in the registration names its modem. `gateway/tests/several_modems.rs` runs one gateway on two loopback channels. Two sessions at once on two radios are not built: one gateway, one session. A third modem, Data2G, through the VARA adapter's `--data2g` (2026-12-05; the manual's *Data2G as well*): the gateway takes any number. |
 | Dependencies | W20 for Mercury; W22 for packet; W40, since Mercury checks no band rules; G11. |
 | Effort | Medium for a modem per radio. Large for two modems on one radio: shared audio and keying, the gateway holding one modem quiet while the other works, a guide, and tests with two real modems. |
 | Priority | **Medium.** A gateway that serves both modems' users doubles who can reach it; it is not needed for the pilot. |
@@ -1104,15 +1104,15 @@ HF modem, as a client or a gateway.
 
 | | |
 |---|---|
-| Requested by | The plan: concept §7, design §5.4, Phase 5 (VARA). The author (KK4ODA), 2026-11-11 (Mercury). Requesters: 1. |
+| Requested by | The plan: concept §7, design §5.4, Phase 5 (VARA). The author (KK4ODA), 2026-11-11 (Mercury), 2026-12-05 (Data2G). Requesters: 1. |
 | Component | Adapter. |
 | Compatibility | **Fits today.** Mercury offers a VARA-compatible TNC interface (its `docs/TNC.md`: commands on port 8300, data on 8301), so RP-4 §9.2's mapping serves both; a note in RP-4 §9 on where Mercury differs is informative, a PATCH. Neither can be shared: a host holds the single `MYCALL` list. Neither checks band rules (RP-4 §8). Mercury's `BUFFER 0` means the other station has acknowledged everything, so its adapter can report `delivered`; VARA's means only sent. Naming Mercury in a gateway's record needs G11. |
-| Existing coverage | Mercury built (2026-11-12), `adapters/mercury` (`radiopost-mercury`), from Mercury's `docs/TNC.md` and its source, and RP-4 §9.6 written from it. It passes the tester's A-01 to A-04 through two adapters on a stand-in for two Mercury modems on one channel; and against two real Mercury 1.9.23 processes, their audio joined by named pipes at the air's pace (2026-11-12, about five and a half minutes). Running it on the real modem found that a CQ frame decodes before its sender unkeys: the caller now waits 0.7 s after the other station's (RP-4 0.6.6). VARA built (2026-11-15), `adapters/vara` (`radiopost-vara`, `--fm` for VARA FM): Mercury's bridge speaking VARA's published commands, RP-4 1.0.1 §9.2. It passes A-01 to A-04 through two adapters on the Mercury stand-in in its VARA mode; it has never run against VARA, which the project does not run. |
+| Existing coverage | Mercury built (2026-11-12), `adapters/mercury` (`radiopost-mercury`), from Mercury's `docs/TNC.md` and its source, and RP-4 §9.6 written from it. It passes the tester's A-01 to A-04 through two adapters on a stand-in for two Mercury modems on one channel; and against two real Mercury 1.9.23 processes, their audio joined by named pipes at the air's pace (2026-11-12, about five and a half minutes). Running it on the real modem found that a CQ frame decodes before its sender unkeys: the caller now waits 0.7 s after the other station's (RP-4 0.6.6). VARA built (2026-11-15), `adapters/vara` (`radiopost-vara`, `--fm` for VARA FM): Mercury's bridge speaking VARA's published commands, RP-4 1.0.1 §9.2. It passes A-01 to A-04 through two adapters on the Mercury stand-in in its VARA mode; it has never run against VARA, which the project does not run. Data2G built (2026-12-05): the VARA adapter's `--data2g`, from Data2G's `docs/arq.md` §9 and RP-4 1.10.0 §9.7 written from it (its `DATA2G ON`, `VERSION`, `BW1200`, callsigns with `/`, its reasons for an end, `SN` asked, `BUFFER` as delivery, `CQFRAME`, its own identification, a link's `abort` as `DISCONNECT`). The unchanged VARA adapter passed A-01 to A-04 on two Data2G 1.0.0-beta1 hosts joined by pipes; the Data2G dialect found two faults and passes them again: Data2G's ID frame after a session keyed over a call placed at once, and its `ABORT`, which sends nothing, left the far side's link to its timeout. |
 | Dependencies | W40 for an unattended gateway; G11 to list Mercury channels. |
 | Effort | Medium: one adapter, with each modem's differences. |
 | Priority | **Medium.** The author asks for Mercury, and the two modems reach many users. |
 | Recommendation | **Modify**: one adapter for both, built and tested against Mercury first. Mercury is open source and runs on Linux, so the adapter and the tester's A-01 to A-04 can run against a real modem in CI; VARA is proprietary and is never run by the project, so it follows from its published commands. Whether Mercury joins Phase 5's adapters, ahead of ARDOP, is the author's call. |
-| Status | Implemented: Mercury built, run against the real modem and on the air (2026-11-27, a mobile to the KK4ODA-1 gateway on 7.101 MHz, the gateway answering on Aether and Mercury at once); VARA built from its published commands, tried against a stand-in only. |
+| Status | Implemented: Mercury built, run against the real modem and on the air (2026-11-27, a mobile to the KK4ODA-1 gateway on 7.101 MHz, the gateway answering on Aether and Mercury at once); VARA built from its published commands, tried against a stand-in only.; Data2G built and run against the real modem, not yet on the air |
 | Author decision | VARA is a black box (CLAUDE.md): only its published command list is used. |
 | Notes | Mercury's air interface is published (FreeDV and codec2 OFDM modes, documented in its repository), so an open monitor (W42) can read sessions over it, which it cannot over VARA. Mercury is GPL-3.0; the adapter talks to it over TCP, as the post office talks to Stalwart, so RadioPost's licences are unaffected. Writing the adapter found that Mercury does not identify the station: its CALL carries the caller's callsign, its ACCEPT only a CRC of the called station's, and a session's frames none (RP-4 §9.6). A gateway answering by Mercury never put its callsign on the air in a form anyone could read. The author's decision (2026-11-12): the adapter sends `CQFRAME` after each session, which carries a callsign any Mercury decodes; the station called first, the caller once it has heard it (RP-4 §9.6). Not covered: a session longer than ten minutes is not identified within it. |
 
@@ -1388,3 +1388,4 @@ not lost. A wish is reconsidered on new evidence, not on being asked again by th
 | 0.3.66 | 2026-11-30 | W60, lists: instructions to a group, and who has them, accepted and implemented ([lists, for instructions to a group](08-lists.md), D54). W2's note and W34's coverage point to it. |
 | 0.3.67 | 2026-11-30 | W60: email to a list built too (D55, RP-6 1.5.0 §2.7). |
 | 0.3.68 | 2026-12-02 | G25: a gateway's record updated with `PUT`, no longer registered again at each change of its scan (RP-5 1.10.0 §6.4); the desk shows one line a device key. |
+| 0.3.69 | 2026-12-05 | W20: Data2G built (RP-4 1.10.0 §9.7, the modem name `data2g` in RP-0 1.7.0 §9.4); W26: Data2G as a gateway's third modem. |

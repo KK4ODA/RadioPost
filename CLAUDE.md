@@ -246,6 +246,23 @@ HF (`KK4ODA/aether-hf`), but RadioPost is modem-independent.
   (`vara_fault`); no `delivered` (VARA's `BUFFER` counts what is not yet sent); no `CQFRAME`.
   Its tests run on Mercury's stand-in in its VARA mode (`Air::vara`, reached by `#[path]`). VARA
   is never run: only its published commands are used.
+  `--data2g` is Data2G 1.x (RP-4 1.10.0 §9.7, modem name `data2g`, RP-0 1.7.0 §9.4; the author's
+  ask, 2026-12-05): `Dialect::Data2G`, read from Data2G's `docs/arq.md` §9 (Artistic-2.0; its
+  repository, `arodland/Data2G`, only read). `hello` asks `DATA2G ON` (VARA and Mercury say
+  `WRONG`), then `CHAT OFF` and `VERSION` (`VERSION Data2G 1.0.0-beta1`, no `OK`: `modem`).
+  `BUFFER` is the unacknowledged count, so `delivered`; `DISCONNECTED <reason>` gives the end
+  (`data2g_link_end`, `data2g_call_end`, `failed`'s `heard`); `SN` asked every 10 s of a link;
+  `CQFRAME` for beacons and heard, a beacon known by `PTT ON`/`OFF`; `BW1200`; callsigns of 1–10
+  with `/` (`data2g_fault`). Data2G identifies itself (an ID frame 2.5 s after a session): a call or
+  beacon waits for its `PTT OFF`, 15 s at most (`DATA2G_ID_MS`), since a call placed at the close
+  went first and the ID keyed over its answer. Its `ABORT` sends nothing, so a link's `abort` and a
+  host leaving are `CLEANTXBUFFER` + `DISCONNECT` (`close_now`), `ABORT` after a minute unanswered.
+  `tests/data2g.rs` is sans-IO; `tests/data2g_host.rs` runs two real `data2g-host` joined by
+  `--audio-io pipe:IN,OUT` (raw float32 8 kHz, exact zeros while unkeyed) through A-01 to A-04
+  (`DATA2G=<data2g-host> … --ignored`; build its `native/` with Qt 6, `-DDATA2G_BUILD_RIG=OFF
+  -DDATA2G_BUILD_QTAUDIO=OFF -DDATA2G_BUILD_GUI=OFF`, `ninja data2g-host`); A-02 took 77 s.
+  `gateway/tests/data2g.rs` (ignored, the same `DATA2G`) is a gateway on two loopbacks and a real
+  Data2G, a client calling over a second Data2G: mail both ways in 24 s.
   `adapters/packet` (`radiopost-packet`) is RP-4 §9.4 on a TNC's AGWPE port (default 8000; Dire
   Wolf's `server.c` read for what the API leaves open): `frame` (the 36-byte header), `bridge`
   (callsigns registered with `X` only while the host listens, or for a call's own callsign; `D`

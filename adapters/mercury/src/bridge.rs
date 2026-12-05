@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! One RPMI host on Mercury's TNC interface: RP-4 §9.6's table, with no input or output of its
 //! own. The same bridge serves VARA HF and VARA FM (RP-4 §9.2), whose published TNC commands
-//! Mercury's copy: [`Dialect`] says which, and what differs.
+//! Mercury's copy, and Data2G (RP-4 §9.7), which speaks them with extensions of its own:
+//! [`Dialect`] says which, and what differs.
 //!
 //! The program gives the bridge each line the host writes ([`Bridge::from_host`]), each line
 //! Mercury writes on its control port ([`Bridge::from_modem`]), the bytes of its data port
@@ -40,6 +41,10 @@ pub const MAX_CALLSIGNS: usize = 5;
 pub const MAX_CALLSIGN: usize = 15;
 /// The longest callsign Mercury's CALL frame carries, the caller's.
 pub const MAX_CALLER: usize = 14;
+/// The bandwidths Data2G takes: VARA's, and `BW1200`, its own (its `docs/arq.md` §9).
+pub const DATA2G_BANDWIDTHS: [i64; 4] = [500, 1200, 2300, 2750];
+/// The longest callsign Data2G packs: ten of A to Z, 0 to 9, `/` and `-` (its `frames.CALL_CHARS`).
+pub const DATA2G_CALLSIGN: usize = 10;
 /// The most bytes a host should keep queued (`caps.max_queue`).
 pub const MAX_QUEUE: u64 = 65536;
 /// The most bytes Mercury holds unconfirmed at once: half its own queue of 64 KiB, which drops
@@ -74,6 +79,16 @@ const PEER_ID_MS: u64 = 35_000;
 /// How long after an `SN` a CQ frame heard is taken to be the frame it measured.
 const SN_FRESH_MS: u64 = 2000;
 
+/// How often Data2G is asked for the strength of what it hears during a link: it says it only
+/// when asked (`SN`).
+const SN_EVERY_MS: u64 = 10_000;
+/// How long after a session Data2G may still be about to identify the station: an ID frame 2.5 s
+/// after the close and past the other station's, about 2 s long, and a Morse identifier after it
+/// when its operator adds one. A call or a beacon waits for its keying to end, this long at most:
+/// on two Data2G 1.0.0-beta1 joined by pipes, a call placed at the close went out first, and the
+/// ID keyed over the answer to it.
+const DATA2G_ID_MS: u64 = 15_000;
+
 /// How many stations heard are kept for `stations` (RP-4 §4.4).
 const HEARD_KEPT: usize = 200;
 
@@ -87,6 +102,8 @@ const NOT_MERCURY: &str =
     "the modem there is not Mercury 1.9.23 or later: it does not know BUSYDETECT";
 /// What a host is told when the modem there does not answer as VARA's published commands say.
 const NOT_VARA: &str = "the modem there did not answer CHAT OFF as VARA's published commands do";
+/// What a host is told when the modem there does not answer as Data2G does.
+const NOT_DATA2G: &str = "the modem there did not answer DATA2G ON as Data2G does";
 
 /// The longest base of a callsign VARA's published grammar takes, and the shortest.
 const VARA_BASE: std::ops::RangeInclusive<usize> = 3..=7;
@@ -104,6 +121,11 @@ pub enum Dialect {
     VaraHf,
     /// VARA FM (RP-4 §9.2): as VARA HF, with no bandwidth commands.
     VaraFm,
+    /// Data2G (RP-4 §9.7), by its own host interface (its `docs/arq.md` §9): VARA's commands, and
+    /// `DATA2G ON`, which it answers `OK` and VARA `WRONG`. Under it `BUFFER` counts what the
+    /// other station has not acknowledged, so delivery is reported, and `DISCONNECTED` says why.
+    /// It sends and reports CQ frames, and identifies the station itself with an ID frame.
+    Data2G,
 }
 
 impl Dialect {
@@ -114,6 +136,7 @@ impl Dialect {
             Dialect::Mercury => "Mercury",
             Dialect::VaraHf => "VARA HF",
             Dialect::VaraFm => "VARA FM",
+            Dialect::Data2G => "Data2G",
         }
     }
 
@@ -123,32 +146,60 @@ impl Dialect {
         match self {
             Dialect::Mercury | Dialect::VaraHf => &BANDWIDTHS,
             Dialect::VaraFm => &[],
+            Dialect::Data2G => &DATA2G_BANDWIDTHS,
         }
     }
 
     fn is_vara(self) -> bool {
-        self != Dialect::Mercury
+        matches!(self, Dialect::VaraHf | Dialect::VaraFm)
+    }
+
+    /// Whether `BUFFER` counts what the other station has not acknowledged, so that `delivered`
+    /// can be told: Mercury's does, VARA's counts what is not yet sent.
+    fn delivers(self) -> bool {
+        !self.is_vara()
+    }
+
+    /// Whether the modem reports the CQ frames it hears and sends a host's as one: Mercury and
+    /// Data2G. VARA's `CQFRAME` waits to be read in its published commands.
+    fn has_cq(self) -> bool {
+        !self.is_vara()
+    }
+
+    /// Whether the adapter identifies the station after a session: only on Mercury, whose
+    /// signal carries the called station's callsign as a CRC alone.
+    fn adapter_identifies(self) -> bool {
+        self == Dialect::Mercury
     }
 
     /// Why the modem cannot hold `callsign` for a host, if it cannot.
     #[must_use]
     pub fn callsign_fault(self, callsign: &str) -> Option<&'static str> {
-        if self.is_vara() {
-            vara_fault(callsign)
-        } else {
-            callsign_fault(callsign)
+        match self {
+            Dialect::Mercury => callsign_fault(callsign),
+            Dialect::VaraHf | Dialect::VaraFm => vara_fault(callsign),
+            Dialect::Data2G => data2g_fault(callsign),
         }
     }
 
     /// Why the modem cannot call `remote`, if it cannot.
     #[must_use]
     pub fn remote_fault(self, remote: &str) -> Option<&'static str> {
-        if self.is_vara() {
-            vara_fault(remote)
-        } else {
-            remote_fault(remote)
+        match self {
+            Dialect::Mercury => remote_fault(remote),
+            Dialect::VaraHf | Dialect::VaraFm => vara_fault(remote),
+            Dialect::Data2G => data2g_fault(remote),
         }
     }
+}
+
+/// What Data2G packs in its frames: 1 to 10 of A to Z, 0 to 9, `/` and `-` (its
+/// `frames.pack_call`). A longer one is refused by its `MYCALL` and `CONNECT`.
+#[must_use]
+pub fn data2g_fault(callsign: &str) -> Option<&'static str> {
+    let carried = |b: u8| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'/' || b == b'-';
+    (callsign.is_empty() || callsign.len() > DATA2G_CALLSIGN || !callsign.bytes().all(carried))
+        .then_some("Data2G takes callsigns of 1 to 10 capitals, digits, / and -")
 }
 
 /// VARA's published callsign grammar: 3 to 7 capitals and digits, then `-1` to `-15`, `-T` or
@@ -171,6 +222,39 @@ pub fn vara_fault(callsign: &str) -> Option<&'static str> {
     });
     (!(base_ok && ssid_ok))
         .then_some("VARA takes callsigns of 3 to 7 capitals and digits, then -1 to -15, -T or -R")
+}
+
+/// RPMI's `reason` for a link Data2G ended for the reason word `why` of its `DISCONNECTED` (its
+/// `docs/arq.md` §9) when the host did not ask.
+fn data2g_link_end(why: &str) -> &'static str {
+    match why {
+        "PEER" | "PEER_RECONNECTED" => "remote",
+        "IDLE" | "LINK_LOST" => "timeout",
+        // CLIENT and ABORT: Data2G's operator, or another program on its ports; LINK_FAILED
+        _ => "failure",
+    }
+}
+
+/// RPMI's `failed` for a call Data2G ended for the reason word `why`: its `code`, its text, and
+/// whether the station called was heard (a refusal comes from it; no answer says nothing).
+fn data2g_call_end(why: &str) -> (&'static str, &'static str, Option<bool>) {
+    match why {
+        "BUSY" => ("busy", "the station called is busy", Some(true)),
+        "NOT_LISTENING" => ("refused", "the station called is not listening", Some(true)),
+        "REFUSED" => ("refused", "the station called refused the call", Some(true)),
+        "VERSION" => (
+            "refused",
+            "the station called runs a Data2G that does not hear this one",
+            Some(true),
+        ),
+        "CAPS" => (
+            "refused",
+            "the station called cannot do what the call asks",
+            Some(true),
+        ),
+        "CLIENT" | "ABORT" => ("aborted", "the call was given up at the modem", None),
+        _ => ("timeout", "no answer", None),
+    }
 }
 
 /// What the bridge asks of the program that drives it.
@@ -204,6 +288,14 @@ enum Waiting {
     },
     Ident,
     Beacon,
+    /// Data2G's `VERSION`, asked at `hello`: `VERSION <version>` answers it, not `OK`.
+    Version {
+        rid: Option<Value>,
+    },
+    /// Data2G's `SN`: `SN <dB>` answers it, or `WRONG` before a frame of the session's is heard.
+    Snr,
+    /// Data2G's `CLEANTXBUFFER`: a `CLEANTXBUFFER` line answers it.
+    Clean,
     Plain(&'static str),
 }
 
@@ -273,7 +365,8 @@ struct Link {
     quality_told: Option<(Option<f64>, Option<u64>)>,
 }
 
-/// An `ABORT` whose DISCONNECT frame may still be going out.
+/// An `ABORT` whose DISCONNECT frame may still be going out; on Data2G, a `DISCONNECT` whose
+/// session has not yet ended.
 #[derive(Debug)]
 struct Tail {
     until: u64,
@@ -358,6 +451,10 @@ pub struct Bridge {
     beacon: Option<Beacon>,
     /// Mercury keyed while answering a call that has not come up.
     answer_keyed: bool,
+    /// What Data2G answered to `VERSION`.
+    version: Option<String>,
+    /// When Data2G is next asked `SN`.
+    sn_due: u64,
 }
 
 impl Default for Bridge {
@@ -442,6 +539,8 @@ impl Bridge {
             ident: None,
             beacon: None,
             answer_keyed: false,
+            version: None,
+            sn_due: 0,
         }
     }
 
@@ -526,7 +625,7 @@ impl Bridge {
             bandwidths: self.dialect.bandwidths().to_vec(),
             max_links: 1,
             // VARA's BUFFER says what is sent, not what the other station holds
-            delivery: !self.dialect.is_vara(),
+            delivery: self.dialect.delivers(),
             broadcast: false,
             quality: true,
             busy: self.detector == Some(true),
@@ -537,10 +636,10 @@ impl Bridge {
             scan: false,
             call_s: false,
             tone: false,
-            // Mercury reports each CQ frame it hears; VARA's `CQFRAME` waits to be read in its
-            // published command list (RP-4 §9.2)
-            heard: !self.dialect.is_vara(),
-            // a beacon waits for a clear channel, which only Mercury's busy detector says
+            // Mercury and Data2G report each CQ frame they hear; VARA's `CQFRAME` waits to be read
+            // in its published command list (RP-4 §9.2)
+            heard: self.dialect.has_cq(),
+            // a beacon waits for a clear channel, which the modem's busy detector says
             beacon: self.beacons(),
             position: false,
         };
@@ -549,12 +648,23 @@ impl Bridge {
             rid,
             &[
                 ("version", VERSION.into()),
-                ("modem", self.name().into()),
+                ("modem", self.modem_named().into()),
                 ("caps", caps.to_json()),
             ],
         )));
         self.busy_told = false;
         self.update_busy(out);
+    }
+
+    /// The modem's name for `hello`: Data2G's with the version it gave, since its 0.x and 1.x do
+    /// not hear each other.
+    fn modem_named(&self) -> String {
+        match &self.version {
+            // Data2G's answer names it: `VERSION Data2G 1.0.0-beta1`
+            Some(v) if v.starts_with(self.name()) => v.clone(),
+            Some(v) => format!("{} {v}", self.name()),
+            None => self.name().to_owned(),
+        }
     }
 
     /// The Unix time, in milliseconds, at the start of the clock [`Bridge::tick`] is given: what a
@@ -565,9 +675,10 @@ impl Bridge {
 
     /// A CQ frame heard (RP-4 §4.4, §9.6): a station beaconing or identifying, `heard` to the host
     /// and kept for `stations`. Its strength is the `SN` just before it, when one came in the last
-    /// two seconds. VARA's `CQFRAME` is not used until it is read in VARA's published commands.
+    /// two seconds (Mercury's; Data2G says none for a CQ frame). VARA's `CQFRAME` is not used until
+    /// it is read in VARA's published commands.
     fn note_heard(&mut self, callsign: &str, bandwidth: Option<i64>, out: &mut Vec<Out>) {
-        if self.dialect.is_vara() || callsign.is_empty() {
+        if !self.dialect.has_cq() || callsign.is_empty() {
             return;
         }
         let mut entry = Message::new();
@@ -624,12 +735,16 @@ impl Bridge {
             Request::Hello { .. } => {
                 if self.detector.is_some() {
                     self.say_hello(rid_ref, &mut out);
-                } else if self.dialect.is_vara() {
-                    // a published command, and what a mail program wants: VARA's chat mode off
-                    self.command("CHAT OFF", Waiting::Probe { rid }, &mut out);
                 } else {
-                    // only Mercury knows this command, and only from 1.9.23
-                    self.command("BUSYDETECT", Waiting::Probe { rid }, &mut out);
+                    let probe = match self.dialect {
+                        // a published command, and what a mail program wants: VARA's chat mode off
+                        Dialect::VaraHf | Dialect::VaraFm => "CHAT OFF",
+                        // only Mercury knows this command, and only from 1.9.23
+                        Dialect::Mercury => "BUSYDETECT",
+                        // Data2G's own: VARA answers it WRONG
+                        Dialect::Data2G => "DATA2G ON",
+                    };
+                    self.command(probe, Waiting::Probe { rid }, &mut out);
                 }
             }
             Request::Callsigns(wanted) => self.on_callsigns(wanted, rid, &mut out),
@@ -671,7 +786,7 @@ impl Bridge {
                 out.push(Out::Host(error(rid_ref, "unsupported", &text)));
             }
             Request::Status => out.push(Out::Host(self.status(rid_ref))),
-            Request::Stations if !self.dialect.is_vara() => {
+            Request::Stations if self.dialect.has_cq() => {
                 let list: Vec<Value> = self.heard.iter().cloned().map(Value::Object).collect();
                 let m = answer_with("stations", rid_ref, &[("stations", list.into())]);
                 out.push(Out::Host(m));
@@ -775,6 +890,7 @@ impl Bridge {
             Some(_) => {
                 let text = match self.dialect {
                     Dialect::VaraFm => "VARA FM has no bandwidth to choose".to_owned(),
+                    Dialect::Data2G => "Data2G has 500, 1200, 2300 and 2750 Hz".to_owned(),
                     d => format!("{} has 500, 2300 and 2750 Hz", d.name()),
                 };
                 out.push(refuse("unsupported", &text));
@@ -841,7 +957,8 @@ impl Bridge {
         if call.in_flight || call.placed {
             return;
         }
-        let identifying = !self.owed.is_empty() || self.ident.is_some();
+        let closing = self.dialect == Dialect::Data2G && self.tail.is_some();
+        let identifying = !self.owed.is_empty() || self.ident.is_some() || closing;
         if matches!(call.steps.front(), Some(Step::Connect))
             && (self.now < self.quiet_until || identifying)
         {
@@ -871,12 +988,22 @@ impl Bridge {
 
     /// Ends the host's call with no link: `failed` once it had its `ok`, `error` before.
     fn end_call(&mut self, code: &str, text: &str, out: &mut Vec<Out>) {
+        self.end_call_heard(code, text, None, out);
+    }
+
+    /// [`Bridge::end_call`], saying whether the station called was heard (RP-4 §5), when the
+    /// modem says.
+    fn end_call_heard(&mut self, code: &str, text: &str, heard: Option<bool>, out: &mut Vec<Out>) {
         let Some(call) = self.call.take() else {
             return;
         };
         let members = [("code", code.into()), ("text", text.into())];
         let op = if call.told { "failed" } else { "error" };
-        out.push(Out::Host(answer_with(op, Some(&call.id), &members)));
+        let mut m = answer_with(op, Some(&call.id), &members);
+        if let (Some(h), "failed") = (heard, op) {
+            m.insert("heard".into(), h.into());
+        }
+        out.push(Out::Host(m));
     }
 
     fn on_send(
@@ -929,7 +1056,11 @@ impl Bridge {
             l.asked = true;
             l.held.clear();
             Self::ok(rid, out);
-            self.abort(out);
+            if self.dialect == Dialect::Data2G {
+                self.close_now(out);
+            } else {
+                self.abort(out);
+            }
             return;
         }
         let Some(call) = self.call.as_mut() else {
@@ -952,12 +1083,41 @@ impl Bridge {
     }
 
     /// `ABORT`: Mercury says `DISCONNECTED` at once, and its DISCONNECT frame goes out after.
+    /// Data2G's sends nothing on the air: the other station finds the link lost.
     fn abort(&mut self, out: &mut Vec<Out>) {
+        if self.dialect != Dialect::Data2G {
+            self.tail = Some(Tail {
+                until: self.now + TAIL_MS,
+                keyed: false,
+            });
+        }
+        self.command("ABORT", Waiting::Plain("ABORT"), out);
+    }
+
+    /// Data2G's end of a link `abort` asks for: what is queued dropped, and `DISCONNECT`, so that
+    /// the other station hears the session end (Data2G's `ABORT` sends nothing, and leaves it to
+    /// its link timeout: 93 s on two Data2G 1.0.0-beta1 joined by pipes). The host is told now;
+    /// Data2G's `DISCONNECTED` ends the [`Tail`].
+    fn close_now(&mut self, out: &mut Vec<Out>) {
+        if let Some(l) = self.link.take() {
+            out.push(Out::Host(answer_with(
+                "disconnected",
+                None,
+                &[
+                    ("link", l.id.into()),
+                    ("reason", "local".into()),
+                    ("text", "the host ended the link".into()),
+                ],
+            )));
+            self.update_busy(out);
+        }
+        self.early.clear();
         self.tail = Some(Tail {
             until: self.now + TAIL_MS,
             keyed: false,
         });
-        self.command("ABORT", Waiting::Plain("ABORT"), out);
+        self.command("CLEANTXBUFFER", Waiting::Clean, out);
+        self.command("DISCONNECT", Waiting::Plain("DISCONNECT"), out);
     }
 
     /// Feeds Mercury, and tells the host what the other station holds.
@@ -975,7 +1135,7 @@ impl Bridge {
             out.push(Out::Data(bytes));
         }
         // VARA's BUFFER says what is sent, not what the other station holds: nothing is delivered
-        while !self.dialect.is_vara() && l.refs.front().is_some_and(|(end, _)| *end <= l.acked) {
+        while self.dialect.delivers() && l.refs.front().is_some_and(|(end, _)| *end <= l.acked) {
             if let Some((_, reference)) = l.refs.pop_front() {
                 out.push(Out::Host(answer_with(
                     "delivered",
@@ -1050,6 +1210,10 @@ impl Bridge {
         let now = self.now;
         if self.tail.as_ref().is_some_and(|t| now >= t.until) {
             self.tail = None;
+            if self.dialect == Dialect::Data2G {
+                // a DISCONNECT the other station never answered: Data2G is made to let it go
+                self.command("ABORT", Waiting::Plain("ABORT"), &mut out);
+            }
             self.settle_listen(&mut out);
         }
         while self
@@ -1067,14 +1231,29 @@ impl Bridge {
         self.advance_call(&mut out);
         self.settle();
         self.progress(&mut out);
+        self.ask_snr(&mut out);
         out
+    }
+
+    /// Asks Data2G how strongly it hears the other station, every [`SN_EVERY_MS`] of a link: it
+    /// says so only when asked.
+    fn ask_snr(&mut self, out: &mut Vec<Out>) {
+        if self.dialect != Dialect::Data2G
+            || self.link.is_none()
+            || self.now < self.sn_due
+            || self.waiting.iter().any(|a| matches!(a.what, Waiting::Snr))
+        {
+            return;
+        }
+        self.sn_due = self.now + SN_EVERY_MS;
+        self.command("SN", Waiting::Snr, out);
     }
 
     /// The station has transmitted under `callsign`: it identifies once the air is its own, after
     /// the other station, `peer`, has identified if this station called it.
     fn owe(&mut self, callsign: &str, peer: Option<&str>, bandwidth: Option<i64>) {
-        if self.dialect.is_vara() {
-            // VARA identifies as its operator sets it: its published commands have nothing for it
+        if !self.dialect.adapter_identifies() {
+            // VARA identifies as its operator sets it, Data2G with its own ID frame
             return;
         }
         if !self.owed.iter().any(|c| same(c, callsign)) {
@@ -1100,10 +1279,11 @@ impl Bridge {
             && !self.call.as_ref().is_some_and(|c| c.placed)
     }
 
-    /// Whether this adapter sends a host's beacon: on Mercury, whose busy detector says when the
-    /// channel is clear (RP-4 §9.6). VARA's `CQFRAME` waits to be read in its published commands.
+    /// Whether this adapter sends a host's beacon: on Mercury and Data2G, whose busy detectors
+    /// say when the channel is clear (RP-4 §9.6, §9.7). VARA's `CQFRAME` waits to be read in its
+    /// published commands.
     fn beacons(&self) -> bool {
-        !self.dialect.is_vara() && self.detector == Some(true)
+        self.dialect.has_cq() && self.detector == Some(true)
     }
 
     /// RP-4 §4.4 `beacon`: the host's callsign as a `CQFRAME`, held until the channel is clear
@@ -1236,14 +1416,27 @@ impl Bridge {
             "WRONG" => self.answered(false, &mut out),
             "BUSYDETECT" => self.on_probe(rest == "ON", &mut out),
             "CONNECTED" => self.on_connected(rest, &mut out),
-            "DISCONNECTED" => self.on_disconnected(&mut out),
+            "DISCONNECTED" => self.on_disconnected(rest, &mut out),
+            "VERSION" => self.on_version(rest, &mut out),
+            "CLEANTXBUFFER" => {
+                // `SETTLED` comes later, unasked; anything else answers the command
+                let clean = |a: &Asked| matches!(a.what, Waiting::Clean);
+                if !rest.starts_with("SETTLED") && self.waiting.front().is_some_and(clean) {
+                    self.waiting.pop_front();
+                }
+            }
             "PENDING" => {
-                if let Some(i) = self.ident.as_mut().filter(|i| !i.keyed) {
+                let mercury = self.dialect == Dialect::Mercury;
+                if let Some(i) = self.ident.as_mut().filter(|i| mercury && !i.keyed) {
                     // the CQ frame is on the air
                     i.keyed = true;
                     return out;
                 }
-                if let Some(b) = self.beacon.as_mut().filter(|b| b.sent && !b.keyed) {
+                if let Some(b) = self
+                    .beacon
+                    .as_mut()
+                    .filter(|b| mercury && b.sent && !b.keyed)
+                {
                     // the beacon's CQ frame is on the air
                     b.keyed = true;
                     return out;
@@ -1255,9 +1448,10 @@ impl Bridge {
                 self.settle_listen(&mut out);
             }
             "CANCELPENDING" => {
-                if self.ident.as_ref().is_some_and(|i| i.keyed) {
+                let mercury = self.dialect == Dialect::Mercury;
+                if mercury && self.ident.as_ref().is_some_and(|i| i.keyed) {
                     self.ident = None;
-                } else if self.beacon.as_ref().is_some_and(|b| b.keyed) {
+                } else if mercury && self.beacon.as_ref().is_some_and(|b| b.keyed) {
                     self.beacon_over(true, None, &mut out);
                 } else {
                     self.pending = false;
@@ -1292,10 +1486,17 @@ impl Bridge {
             }
             "PTT" => self.on_ptt(rest == "ON", &mut out),
             "SN" => {
+                if matches!(self.waiting.front(), Some(a) if matches!(a.what, Waiting::Snr)) {
+                    // Data2G's answer to the `SN` asked
+                    self.waiting.pop_front();
+                }
                 if let Ok(snr) = rest.parse::<f64>()
                     && snr.is_finite()
                 {
-                    self.sn_at = Some((snr, self.now));
+                    if self.dialect == Dialect::Mercury {
+                        // Mercury's SN comes just before the frame it measured
+                        self.sn_at = Some((snr, self.now));
+                    }
                     self.snr_db = Some(snr);
                     self.tell_quality(&mut out);
                 }
@@ -1312,9 +1513,29 @@ impl Bridge {
                 self.update_busy(&mut out);
                 self.send_beacon(&mut out);
             }
-            _ => {} // REGISTERED, IAMALIVE, CQFRAME, MONITOR and what a later Mercury adds
+            _ => {} // REGISTERED, IAMALIVE, MONITOR, Data2G's MODE and REF, and what comes later
         }
         out
+    }
+
+    /// `VERSION <version>`: Data2G's answer to the question its probe asked, after which the host
+    /// that said `hello` is answered.
+    fn on_version(&mut self, version: &str, out: &mut Vec<Out>) {
+        let asked = |a: &Asked| matches!(a.what, Waiting::Version { .. });
+        if !self.waiting.front().is_some_and(asked) {
+            return;
+        }
+        let Some(Asked { host, what }) = self.waiting.pop_front() else {
+            return;
+        };
+        if !version.is_empty() {
+            self.version = Some(version.to_owned());
+        }
+        if let Waiting::Version { rid } = what
+            && host == self.host
+        {
+            self.say_hello(rid.as_ref(), out);
+        }
     }
 
     /// `BUSYDETECT ON` or `OFF`: Mercury 1.9.23 or later answering the question `hello` asked.
@@ -1340,7 +1561,31 @@ impl Bridge {
         if on && self.pending && self.link.is_none() && self.ident.is_none() {
             self.answer_keyed = true;
         }
-        let Some(tail) = self.tail.as_mut() else {
+        // Data2G brackets nothing it sends with PENDING: its ID frame after a session, and its CQ
+        // frame, are known by their keying, when it is answering no call
+        if self.dialect == Dialect::Data2G && !self.pending {
+            if let Some(i) = self.ident.as_mut() {
+                if on {
+                    i.keyed = true;
+                } else if i.keyed {
+                    self.ident = None;
+                    self.send_beacon(out);
+                    self.advance_call(out);
+                }
+            } else if let Some(b) = self.beacon.as_mut().filter(|b| b.sent) {
+                if on {
+                    b.keyed = true;
+                } else if b.keyed {
+                    self.beacon_over(true, None, out);
+                }
+            }
+        }
+        // Data2G's DISCONNECT is over when it says DISCONNECTED, not when one transmission is
+        let Some(tail) = self
+            .tail
+            .as_mut()
+            .filter(|_| self.dialect != Dialect::Data2G)
+        else {
             return;
         };
         if on {
@@ -1353,6 +1598,43 @@ impl Bridge {
         }
     }
 
+    /// The answer to the probe `hello` sent: the modem is the one this adapter speaks, or the host is
+    /// told there is none.
+    fn probe_answered(&mut self, ok: bool, mine: bool, rid: Option<Value>, out: &mut Vec<Out>) {
+        if ok && self.dialect == Dialect::Data2G {
+            // Data2G took DATA2G ON; its busy detector reports whenever it changes its mind
+            self.detector = Some(true);
+            self.settle_listen(out);
+            if mine {
+                // what a mail program wants, and the version: Data2G 0.x and 1.x do not
+                // hear each other
+                self.command("CHAT OFF", Waiting::Plain("CHAT OFF"), out);
+                self.command("VERSION", Waiting::Version { rid }, out);
+            }
+            return;
+        }
+        if ok && self.dialect.is_vara() {
+            // VARA took CHAT OFF: its busy detector reports whenever it changes its mind
+            self.detector = Some(true);
+            self.settle_listen(out);
+            if mine {
+                self.say_hello(rid.as_ref(), out);
+            }
+            return;
+        }
+        // any other answer: not the modem this adapter speaks
+        self.modem_lost = true;
+        self.lost_why.clear();
+        self.lost_why.push_str(match self.dialect {
+            Dialect::VaraHf | Dialect::VaraFm => NOT_VARA,
+            Dialect::Mercury => NOT_MERCURY,
+            Dialect::Data2G => NOT_DATA2G,
+        });
+        if mine {
+            out.push(Out::Host(error(rid.as_ref(), "no-modem", &self.lost_why)));
+        }
+    }
+
     /// `OK` or `WRONG`, for the oldest command still unanswered.
     fn answered(&mut self, ok: bool, out: &mut Vec<Out>) {
         let Some(asked) = self.waiting.pop_front() else {
@@ -1360,28 +1642,7 @@ impl Bridge {
         };
         let mine = asked.host == self.host;
         match asked.what {
-            Waiting::Probe { rid } => {
-                if ok && self.dialect.is_vara() {
-                    // VARA took CHAT OFF: its busy detector reports whenever it changes its mind
-                    self.detector = Some(true);
-                    self.settle_listen(out);
-                    if mine {
-                        self.say_hello(rid.as_ref(), out);
-                    }
-                    return;
-                }
-                // any other answer than BUSYDETECT's own: not a Mercury this adapter knows
-                self.modem_lost = true;
-                self.lost_why.clear();
-                self.lost_why.push_str(if self.dialect.is_vara() {
-                    NOT_VARA
-                } else {
-                    NOT_MERCURY
-                });
-                if mine {
-                    out.push(Out::Host(error(rid.as_ref(), "no-modem", &self.lost_why)));
-                }
-            }
+            Waiting::Probe { rid } => self.probe_answered(ok, mine, rid, out),
             Waiting::Callsigns { rid, wanted } => {
                 if !ok {
                     self.mycall.clear();
@@ -1442,6 +1703,14 @@ impl Bridge {
                     self.beacon_over(false, Some(why), out);
                 }
             }
+            Waiting::Version { rid } => {
+                // a modem that would not say: the host is answered all the same
+                if mine {
+                    self.say_hello(rid.as_ref(), out);
+                }
+            }
+            // no frame of the session's heard yet; a CLEANTXBUFFER refused finds DISCONNECT behind it
+            Waiting::Snr | Waiting::Clean => {}
             Waiting::Plain(what) => {
                 if !ok && mine && self.hello {
                     let text = format!("{} refused {what}", self.name());
@@ -1507,7 +1776,12 @@ impl Bridge {
                     .unwrap_or(dialed);
                 self.ghost = Some(ours.to_owned());
                 self.owed_bw = bandwidth.unwrap_or(IDENT_BW);
-                self.abort(out);
+                if self.dialect == Dialect::Data2G {
+                    // the caller hears the session end, rather than wait out its link timeout
+                    self.command("DISCONNECT", Waiting::Plain("DISCONNECT"), out);
+                } else {
+                    self.abort(out);
+                }
             }
         }
     }
@@ -1540,6 +1814,7 @@ impl Bridge {
         self.tail = None;
         self.snr_db = None;
         self.rate_bps = None;
+        self.sn_due = self.now + SN_EVERY_MS;
         self.link = Some(Link {
             id: link.clone(),
             remote: remote.to_owned(),
@@ -1577,13 +1852,30 @@ impl Bridge {
         self.update_busy(out);
     }
 
-    fn on_disconnected(&mut self, out: &mut Vec<Out>) {
+    /// `DISCONNECTED`, and after it, from Data2G, why (`rest`).
+    fn on_disconnected(&mut self, rest: &str, out: &mut Vec<Out>) {
         self.pending = false;
         self.early.clear();
+        let data2g = self.dialect == Dialect::Data2G;
+        let why = rest.split_whitespace().next().unwrap_or("");
+        let aborted = self.link.as_ref().is_some_and(|l| l.asked && !l.closing);
+        if data2g && self.link.is_some() && !aborted {
+            // Data2G identifies the station after a session, by itself: a call or a beacon waits
+            // for that keying to end
+            self.ident = Some(Ident {
+                until: self.now + DATA2G_ID_MS,
+                keyed: false,
+            });
+        }
         if let Some(l) = self.link.take() {
             self.owe_for(&l);
             let (reason, text) = if l.ending {
                 ("local", "the host ended the link".to_owned())
+            } else if data2g && !why.is_empty() {
+                (
+                    data2g_link_end(why),
+                    format!("Data2G says the session ended: {rest}"),
+                )
             } else {
                 // the modem does not say why: the other station closed it, or it was lost
                 ("remote", format!("{} says the session ended", self.name()))
@@ -1601,9 +1893,24 @@ impl Bridge {
         } else if let Some(ours) = self.ghost.take() {
             let bw = self.owed_bw;
             self.owe(&ours, None, Some(bw));
+            if data2g {
+                self.ident = Some(Ident {
+                    until: self.now + DATA2G_ID_MS,
+                    keyed: false,
+                });
+            }
+        } else if data2g && self.tail.take().is_some() {
+            // the session the host aborted, or left, is over: Data2G identifies after it
+            self.ident = Some(Ident {
+                until: self.now + DATA2G_ID_MS,
+                keyed: false,
+            });
         } else if self.call.as_ref().is_some_and(|c| c.placed) {
             if self.call.as_ref().is_some_and(|c| c.aborted) {
                 self.end_call("aborted", "the host aborted", out);
+            } else if data2g && !why.is_empty() {
+                let (code, text, heard) = data2g_call_end(why);
+                self.end_call_heard(code, &format!("{text} (Data2G: {rest})"), heard, out);
             } else {
                 self.end_call("timeout", "no answer", out);
             }
@@ -1662,7 +1969,9 @@ impl Bridge {
             self.owe_for(l);
         }
         let aborting = link.as_ref().is_some_and(|l| l.asked && !l.closing);
-        if (link.is_some() && !aborting) || call.is_some_and(|c| c.placed && !c.aborted) {
+        if self.dialect == Dialect::Data2G && link.is_some() && !aborting {
+            self.close_now(&mut out);
+        } else if (link.is_some() && !aborting) || call.is_some_and(|c| c.placed && !c.aborted) {
             self.abort(&mut out);
         }
         self.settle_listen(&mut out);

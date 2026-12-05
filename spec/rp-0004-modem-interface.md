@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | **Status** | Stable |
-| **Version** | 1.9.0 |
-| **Updated** | 2026-11-28 |
+| **Version** | 1.10.0 |
+| **Updated** | 2026-12-05 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | **Depends on** | RP-0 |
@@ -596,8 +596,8 @@ so the adapter answers `listen` off with `error` `unsupported`.
 VARA's published TNC command list (EA5HVK, *VARA Protocol Native TNC Commands*) uses a command port
 (text lines ended by CR, **8300** by default) and a data port (raw bytes, the next port). VARA is
 proprietary: an adapter uses only its published commands, and assumes nothing else about it.
-Mercury (§9.6) copies this interface, so RadioPost's VARA adapter is its Mercury adapter speaking
-VARA's commands, and this table gives what differs:
+Mercury (§9.6) and Data2G (§9.7) copy this interface, so RadioPost's VARA adapter is its Mercury
+adapter speaking VARA's commands, and this table gives what differs:
 
 | RPMI | VARA |
 |---|---|
@@ -817,6 +817,46 @@ than ten minutes the adapter sends none: a CQ frame keyed then would land on the
 **What Mercury does not do.** It checks no band rules (§8): a gateway's operator, or the gateway,
 must. Mercury's broadcasts, KISS frames on a port of their own, are not carried by the adapter yet.
 
+### 9.7 Data2G
+
+Data2G, an open HF modem (Artistic-2.0), offers VARA HF's command and data ports
+(8300 and 8301 by default) with commands of its own, which its `docs/arq.md` §9 describes. RadioPost's
+VARA adapter speaks it with `--data2g`. A Data2G 1.x does not connect to a 0.x on the air, so a
+gateway lists a Data2G channel (RP-0 §9.4, `data2g`) only for Data2G 1.0 and later. This table gives
+what differs from VARA (§9.2), and is checked against Data2G 1.0.0-beta1:
+
+| RPMI | Data2G |
+|---|---|
+| `hello` | `DATA2G ON`, which marks a program that knows Data2G and which VARA and Mercury answer `WRONG`: anything but `OK` gives the host `no-modem`. Then `CHAT OFF`, and `VERSION`, which Data2G answers `VERSION Data2G <version>`: that is `modem`. `caps.bandwidths` is 500, 1200, 2300 and 2750; `busy`, `quality`, `delivery`, `heard` and `beacon` are true; `broadcast`, `regulatory`, `shared` and `dial` are false. |
+| `callsigns` | `MYCALL <call> [<call>…]`. Data2G packs 1 to 10 capitals, digits, `/` and `-`, so a callsign with `/` (RP-0 §6.1) can be used; the adapter refuses others (`refused`). |
+| `listen` | `LISTEN ON` / `LISTEN OFF`, held as for Mercury (§9.6, *Answering*). |
+| `connect` | `CONNECT <as> <remote>`, after `MYCALL` and `BW500`, `BW1200`, `BW2300` or `BW2750` as for VARA. `CONNECTED <caller> <called> <bandwidth>` gives `connected`. |
+| `failed` | `DISCONNECTED <reason>` before `CONNECTED`. `BUSY` gives `busy`; `NOT_LISTENING`, `REFUSED`, `VERSION` and `CAPS` give `refused`; each of these says `heard` true, since the station called answered. `ABORT` and `CLIENT` give `aborted`; any other reason, `timeout`. |
+| `disconnected` | `DISCONNECTED <reason>` once the link is up: `local` when the host ended it; `remote` for `PEER` and `PEER_RECONNECTED`; `timeout` for `IDLE` and `LINK_LOST`; `failure` for any other. |
+| `send` / `received` | The data port. Data2G drops bytes written before `CONNECTED`; the adapter writes none then. |
+| `disconnect` | `DISCONNECT`. |
+| `abort` | A call: `ABORT`. A link: `CLEANTXBUFFER`, then `DISCONNECT`, and the host is told `disconnected` `local` at once. Data2G's `ABORT` sends nothing on the air, and the other station would keep the link until its own timeout (93 s on the bench); a `DISCONNECT` with nothing queued ends it within an exchange. A `DISCONNECT` still unanswered after a minute is followed by `ABORT`. A host that leaves with a link up is treated the same way. |
+| `quality` | `SN`, asked every 10 seconds of a link: Data2G answers `SN <dB>`, or `WRONG` before it has heard a frame of the session, and says nothing unasked. |
+| `busy` | `BUSY ON` / `BUSY OFF`. |
+| `incoming` | As for VARA: `PENDING`, `CANCELPENDING`, `CONNECTED`. |
+| `heard` / `stations` | `CQFRAME <callsign> <bandwidth>` heard, as for Mercury (§9.6). |
+| `beacon` | `CQFRAME <as> <bandwidth>`, held until Data2G says `BUSY OFF` and nothing of the station's is on the air, within `within_s`. Data2G brackets a CQ frame with `PTT ON` and `PTT OFF`, not `PENDING`: `beacon-sent` true at its `PTT OFF`. |
+
+**Delivery.** With `DATA2G ON`, Data2G's `BUFFER <n>` counts the bytes the other station has not
+acknowledged, as Mercury's does, so `BUFFER 0` means delivered, and the adapter reports `delivered`
+and `queued` from it under Mercury's two rules (§9.6, *Delivery*).
+
+**Identification.** Data2G identifies the station by itself: an ID frame at least every ten minutes
+of a session and one at its end (after its `DISC_ACK`, or 2.5 s after it closes), and in Morse too
+if its operator asks. The adapter sends nothing for it. It does wait for the ID frame: after a
+session, a call or a beacon waits for the `PTT OFF` of Data2G's next transmission, or 15 seconds. On
+the bench, a call placed the moment a session ended went out first, and Data2G's ID frame keyed over
+the other station's answer.
+
+**One program at a time.** Data2G's command port has one `MYCALL` list and one `LISTEN`, and any
+connection may write to its data port, so the adapter has the modem to itself (`shared` false).
+Data2G's broadcast groups and its KISS port are not carried by the adapter.
+
 ---
 
 ## Change log
@@ -855,3 +895,4 @@ must. Mercury's broadcasts, KISS frames on a port of their own, are not carried 
 | 1.7.0 | 2026-11-28 | Beacons and the stations heard (§4.4; [finding, beaconing and calling P2P stations](../docs/design/07-p2p-stations.md), D51, wishlist W59): `caps.heard`, `caps.beacon` and `caps.position` (§3); the `stations` and `beacon` requests and their members (§4); `heard`'s `kind`, `to`, `answers`, `dial_hz`, `position` and `at`, and the `stations` and `beacon-sent` events (§5); `status`'s `beaconing` (§4); beacons among what a host may make the modem transmit, never repeated by the adapter (§8). §9.1, Aether's heard list and beacons; §9.2, VARA's `CQFRAME` not used until checked; §9.6, Mercury's `CQFRAME`. Test vectors: `rpmi-conversations.json`'s *beacons and the stations heard*, `rpmi-lines.json`'s malformed `beacon` members. MINOR, announced (RP-0 §8.4): nothing for an implementation to do; an adapter that says none of the three caps and a host that ignores them work as before. |
 | 1.8.0 | 2026-11-28 | `beacon`'s `modem_position` (§4.4): false, the beacon carries no position of the modem's own when given none. Test vectors: a beacon with it in *beacons and the stations heard*, a malformed one in `rpmi-lines.json`. MINOR, announced (RP-0 §8.4): nothing for an implementation to do; an adapter that ignores the member sends what it would have. |
 | 1.9.0 | 2026-11-28 | `beacon-sent`'s and `heard`'s `form` and `width_hz` (§4.4, §5): how a beacon went on the air, apart from the bandwidth the station runs, which a beacon states. An operator on the air read his listening station's 2300 Hz as the width of its beacon, which is 400 Hz on Aether's tone floor at either bandwidth, and looked for a way to change it. §9.1: Aether's beacon's `rung`, `kind` and `width_hz`, and a heard beacon's mode from `capabilities.modes`. The simulated modem sends neither member, so the test vectors are unchanged. MINOR, announced (RP-0 §8.4): nothing for an implementation to do; a host that ignores the members shows what it did. |
+| 1.10.0 | 2026-12-05 | §9.7, Data2G: its `DATA2G ON` and `VERSION` at `hello`, `BW1200`, callsigns of up to 10 characters with `/`, its reasons for an end, `SN` asked, `BUFFER` as delivery, `CQFRAME` for beacons and the stations heard, its own identification, and a link's `abort` as `DISCONNECT`, since its `ABORT` sends nothing on the air. Written from running RadioPost's adapter, and the conformance tester's A-01 to A-04, on two Data2G 1.0.0-beta1 joined by pipes. §9.2 names it. MINOR, announced (RP-0 §8.4): informative only, nothing for an implementation to do. |

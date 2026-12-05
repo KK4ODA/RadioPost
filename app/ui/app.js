@@ -470,7 +470,7 @@ let modemKind = null;
 // RP-0 §9.4's modem names as people read them, as RadioPost Gateway's Setup writes them
 const MODEM_LABELS = {aether: "Aether HF", "aether-fm": "Aether FM", mercury: "Mercury",
                       "vara-hf": "VARA HF", "vara-fm": "VARA FM", ardop: "ARDOP", ax25: "Packet",
-                      tcp: "TCP"};
+                      tcp: "TCP", data2g: "Data2G"};
 const modemLabel = (name) => MODEM_LABELS[name] || name;
 
 // the channels of a gateway's that the modem in the Modem box can call on: those naming it, or

@@ -5,8 +5,8 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.81.0 |
-| **Updated** | 2026-12-02 |
+| **Version** | 1.82.0 |
+| **Updated** | 2026-12-05 |
 | **Describes** | RadioPost 0.1.0-beta.48 |
 | **Licence** | CC BY 4.0 |
 
@@ -945,6 +945,31 @@ With Mercury:
 Mercury first carried RadioPost on the air on 27 November 2026: a mobile's two sessions with the
 KK4ODA-1 gateway on 7.101 MHz at 2300 Hz.
 
+### 8.5 Calling with Data2G
+
+A gateway that also answers on Data2G can be called with Data2G, as with Mercury in
+[8.4](#84-calling-with-mercury). You need Data2G 1.0 or later: Data2G 0.x does not hear 1.x on
+the air.
+
+1. Start Data2G, keying your radio itself ([Data2G's User's Guide](https://github.com/arodland/Data2G/blob/master/docs/user-guide.md),
+   its section 4). If Aether runs on this computer with its external programs port or its KISS
+   port on, give Data2G other ports in its Settings, Station, **Ports**: **VARA command port**
+   8500 and **KISS port** 8510.
+2. Start the adapter, `radiopost-vara.exe` from the tools archive, speaking Data2G:
+
+   ```
+   .\radiopost-vara.exe --data2g --vara 127.0.0.1:8500
+   ```
+
+   Leave out `--vara` when Data2G is on its own ports, 8300 and 8301. The adapter waits at
+   `127.0.0.1:8600`.
+3. In RadioPost, put `127.0.0.1:8600` in **Modem**.
+4. Choose the gateway, set the radio's dial yourself, and call, as in [8.2](#82-tune-and-call).
+
+With Data2G, as with Mercury, you set the dial by hand, **Channel** offers the gateway's Data2G
+channels only, such as *7.101 MHz, Data2G, 2300 Hz*, and nothing checks the band rules but you.
+Data2G identifies your station by itself, with a short ID burst at the end of each session.
+
 ## 9. Reading your mail
 
 Click a message in the **Inbox** to read it.
@@ -1221,8 +1246,8 @@ modem hearing it.
 
 The strength is what your station heard: one direction only. A beacon reads low on a strong or
 fading path, so a station heard at +5 dB may be stronger. A modem hears only stations of its own
-kind: Aether hears Aether stations, and Mercury hears Mercury's CQ frames. With Mercury the list
-fills while you listen or call; VARA lists nothing yet. Gateways are left out. A station using
+kind: Aether hears Aether stations, Mercury hears Mercury's CQ frames, and Data2G Data2G's. With
+Mercury or Data2G the list fills while you listen or call; VARA lists nothing yet. Gateways are left out. A station using
 one of your own callsigns is listed: it is your other station, such as the home station
 beaconing as the callsign you also have at the mobile. RadioPost keeps what it heard for seven days, each station once a band, in `stations.json` in
 your home folder.
@@ -1277,8 +1302,8 @@ again when it restarts. A beacon on a timer is for when you are at the station: 
 alone is under automatic control, where a beacon is allowed only in a few segments (§97.203(d)).
 
 A beacon also says whether calls to your callsign are answered now: yes while you listen for P2P.
-It needs a modem that sends beacons: Aether 0.2.0-beta.183 or later, or Mercury with its busy
-detector on. VARA sends none for RadioPost yet. RadioPost keeps your choices in `beacon.json` in
+It needs a modem that sends beacons: Aether 0.2.0-beta.183 or later, Mercury with its busy
+detector on, or Data2G 1.0 or later. VARA sends none for RadioPost yet. RadioPost keeps your choices in `beacon.json` in
 your home folder.
 
 ![The Station box on P2P, listening, with Beacon pressed in and its menu open under its arrow: Send a beacon now; Repeat with 15 min chosen; Only while listening for P2P ticked; Position in the beacon with Exact chosen, saying 33.78123, −84.38765 from the GPS 4 s ago; the next beacon due in 8 minutes, the last sent at 3:17 PM on 7.101 MHz, and repeating until four hours from its start](screens/client-beacon-menu.png)
@@ -1348,7 +1373,7 @@ still read every alert: nothing is encrypted.
 
 You need:
 
-- Aether as your modem. VARA, ARDOP, Mercury and packet carry no alerts.
+- Aether as your modem. VARA, ARDOP, Mercury, Data2G and packet carry no alerts.
 - RadioPost open. Alerts arrive only while its window is open (or `radiopost panel` runs).
 - A clock right to a few minutes. An alert more than ten minutes from your clock is not taken.
 
@@ -2114,7 +2139,7 @@ welcome.
 | Adapter | Modem | Where it reaches the modem, unless told |
 |---|---|---|
 | `radiopost-mercury` | Mercury | `--mercury 127.0.0.1:8300`, Mercury's control port; its data port is the next |
-| `radiopost-vara` | VARA HF, or VARA FM with `--fm` | `--vara 127.0.0.1:8300`, VARA's command port; its data port is the next |
+| `radiopost-vara` | VARA HF; VARA FM with `--fm`; Data2G 1.0 or later with `--data2g` | `--vara 127.0.0.1:8300`, the modem's command port; its data port is the next |
 | `radiopost-ardop` | ARDOP (ardopcf) | `--ardop 127.0.0.1:8515` |
 | `radiopost-packet` | A packet TNC's AGWPE port, such as Dire Wolf's | `--tnc 127.0.0.1:8000`, and `--port 0`, the TNC's first radio port |
 
@@ -2295,6 +2320,63 @@ To try the file without restarting the computer:
 3. The gateway's log says *the adapter of 127.0.0.1:8601 went away …*, then *also listening on
    127.0.0.1:8601* once the adapter is back.
 4. In Aether, click **Key 1 s** again: the radio keys, so Aether found rigctld again.
+
+#### Data2G as well
+
+Data2G can answer beside Aether and Mercury on the same radio, keyed through the same rigctld. Set
+up Aether and Mercury first, as above. The steps go on from there. Data2G 0.x does not hear 1.x
+on the air, so use Data2G 1.0 or later, and give callers the same.
+
+1. **Install Data2G** from [Data2G's releases](https://github.com/arodland/Data2G/releases)
+   (`data2g-…-windows-x64-setup.exe`, which installs to `C:\Program Files\Data2G`).
+2. **Set it up in its window**, `data2g-gui`, from the Start Menu. Under **Settings...**:
+
+   - Station: the gateway's callsign. Under **Ports**, **VARA command port** 8500 and **KISS
+     port** 8510. Its own, 8300, 8301 and 8100, are Aether's.
+   - Rig: **Radio interface** *Sound card + Hamlib*; **Input** and **Output** the radio's card, as
+     for Mercury; **Rig** *Hamlib NET rigctl* (model 2) with **Device** empty, which is rigctld at
+     `127.0.0.1:4532`; **PTT** *CAT*. **Test PTT** keys the radio for half a second.
+
+   Save, and check that Aether's waterfall still moves: three programs now share the radio's card.
+   Set Data2G's **Output volume** as its User's Guide says. Close the window: the next step runs
+   Data2G without one, and only one Data2G runs at a time.
+3. **Start Data2G** without a window. In PowerShell:
+
+   ```
+   & 'C:\Program Files\Data2G\data2g-host.exe'
+   ```
+
+   It reads the settings saved in step 2. Leave its window open.
+4. **Start the adapter**, `radiopost-vara.exe` from the tools archive, speaking Data2G:
+
+   ```
+   .\radiopost-vara.exe --data2g --listen 127.0.0.1:8602 --vara 127.0.0.1:8500
+   ```
+
+   It says *RPMI on 127.0.0.1:8602, Data2G's command port at 127.0.0.1:8500*. Leave its window
+   open.
+5. **The gateway's Setup.** Click **Stop**, then **Setup**. Add `127.0.0.1:8602` to **More
+   modems**, on a line of its own under Mercury's. **The modem does not check the band rules: I
+   do** stays ticked: Data2G checks none either. Click **Save**. In step 2, click **Add a
+   channel** and give the same dial, **Modem** set to **Data2G**, and the **Bandwidth** callers
+   should call at: 500, 1200 or 2300 Hz. Click **Register with …**, then **Start**. The log says
+   *also listening on 127.0.0.1:8602*.
+
+Data2G identifies the station by itself: a short ID burst at the end of each session, and every
+ten minutes of a long one. Its Settings, Station, **CW ID** adds Morse to it. After a session the
+adapter waits for that burst before it lets Data2G call or beacon, so the two do not key at once.
+
+To start Data2G with Windows, add two lines to `gateway-helpers.bat`, after Mercury's adapter:
+
+```bat
+start "Data2G" /min "C:\Program Files\Data2G\data2g-host.exe"
+timeout /t 5 /nobreak >nul
+start "radiopost-vara" /min C:\RadioPost-tools\radiopost-tools-windows-x64\radiopost-vara.exe --data2g --listen 127.0.0.1:8602 --vara 127.0.0.1:8500
+```
+
+The adapter passed RadioPost's adapter checks on two Data2G 1.0.0-beta1 joined by pipes, and a
+gateway answering on three modems carried a user's mail both ways over Data2G. Three modems on one radio and one sound card have not
+been tried on the air yet. A report from your gateway is welcome.
 
 #### A modem on a second radio
 
@@ -3414,3 +3496,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.79.0 | 2026-11-30 | Email to a list (RP-6 1.5.0 §2.7): §13 *Lists*, a sender writing from an ordinary mail program, what the post office asks of the email, the refusal's words, and the list's copy a member reads by email. §25, §27 *The post office's lists*: a list's mailbox at the mail server, the **Mailbox** column and **Make mailbox** (Figure 54 retaken). |
 | 1.80.0 | 2026-11-30 | From the on-air sessions of 2026-11-30. Section 8.2: when RadioPost starts, it tunes the radio to the channel in **Call**, as if you had picked it, once Aether answers, trying again every 5 seconds while Aether is not running; a station whose gateway scans keeps its scan. The client had opened with KK4ODA-1 on 7.101 MHz in **Call** and the radio on 7.268 MHz, and **Tuner tone** went out on 7.268 MHz. Section 10: the same for P2P's **Dial, MHz**. **Beacon**: a click shows at once, and the log says *beacon: repeating …* and *beacon: repeating stopped*; the switch had seemed stuck in. A tune or a tuner tone gives up after 20 seconds of silence from the modem. |
 | 1.81.0 | 2026-12-02 | Section 27: **Devices** shows one line a device key, with how many credentials it holds, and **Revoke** takes them all; a gateway's line, and what revoking it does. Sections 18, 19 and 37: when a scan changes, the gateway updates its registration and keeps its credential (RP-5 1.10.0), and registers again only at a post office that takes no updates; its log says *registration updated*. The desk had listed KK4ODA-1's sixteen credentials at radiopost.org as sixteen lines, read as so many accounts. |
+| 1.82.0 | 2026-12-05 | Section 18, *Data2G as well*: Data2G 1.0 as a third modem beside Aether and Mercury on one radio, keyed through the same rigctld, reached by `radiopost-vara --data2g`; the adapters table names it; **Modem** in a channel offers **Data2G**, at 500, 1200 or 2300 Hz. Section 8.5, calling a gateway with Data2G. Sections 10 and 11: Data2G hears Data2G's CQ frames, sends beacons, and carries no alerts. The adapter passed the adapter checks on two Data2G 1.0.0-beta1 joined by pipes (RP-4 1.10.0 §9.7). |

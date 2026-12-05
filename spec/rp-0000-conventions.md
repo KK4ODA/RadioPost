@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | **Status** | Stable |
-| **Version** | 1.6.1 |
-| **Updated** | 2026-11-30 |
+| **Version** | 1.7.0 |
+| **Updated** | 2026-12-05 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 
@@ -368,6 +368,7 @@ heard there: one modem's air interface, whatever adapter drives it (RP-4 §9).
 | `aether-fm` | Aether FM: Aether's air interface for FM radios, in design | RP-4 §9.1 |
 | `ardop` | ARDOP | RP-4 §9.3 |
 | `ax25` | AX.25 packet | RP-4 §9.4 |
+| `data2g` | Data2G 1.0 and later (0.x does not hear 1.x) | RP-4 §9.7 |
 | `mercury` | Mercury, Rhizomatica's HF modem | RP-4 §9.6 |
 | `tcp` | No radio: TCP adapters linked over a network | RP-4 §9.5 |
 | `vara-fm` | VARA FM | RP-4 §9.2 |
@@ -457,3 +458,4 @@ after the program was written is not an error.
 | 1.5.0 | 2026-11-24 | §6.2: an address is written in lowercase, both parts: a program lowercases the ASCII letters of an address where it enters (typed, imported, read from an email, given in a setting or a request) and before it stores, signs or sends it, and shows addresses as it keeps them. Only the domain had been sent in lowercase, and a client kept `Ana@…` and `ana@…` as two addresses. A receiver keeps what it received and refuses nothing for its capitals. MINOR, announced (§8.4): nothing a conforming program sends is refused; implementations should lowercase addresses where they enter. |
 | 1.6.0 | 2026-11-24 | §9.5: broadcast type 5, a report (RP-8 0.3.0 §3), for position reports and other forms sent to a circle. MINOR, announced (§8.4): a program that does not know it drops it without a word, as before. |
 | 1.6.1 | 2026-11-30 | §9.5: type 2 is the `heard` to a report for one station too (RP-8 0.5.0 §5). PATCH, announced (§8.4): no number added, nothing for an implementation of RP-0 to do. |
+| 1.7.0 | 2026-12-05 | §9.4: the modem name `data2g`, Data2G 1.0 and later (RP-4 1.10.0 §9.7), so that a gateway can list a channel it answers on with Data2G. MINOR, announced (§8.4): a program that does not know the name ignores the channel, as before. |

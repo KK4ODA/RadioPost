@@ -1490,6 +1490,7 @@ dependencies = [
  "radiopost-aether",
  "radiopost-api",
  "radiopost-client",
+ "radiopost-mercury",
  "radiopost-postoffice",
  "radiopost-tester",
  "radiopost-update",

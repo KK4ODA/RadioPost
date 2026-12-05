@@ -414,6 +414,7 @@ const MODEMS = [
   {name: "aether", label: "Aether HF", mode: "USB", bandwidths: [2300, 500]},
   {name: "mercury", label: "Mercury", mode: "USB", bandwidths: [2300, 500, 2750]},
   {name: "vara-hf", label: "VARA HF", mode: "USB", bandwidths: [2300, 500, 2750]},
+  {name: "data2g", label: "Data2G", mode: "USB", bandwidths: [2300, 500, 1200]},
   {name: "ardop", label: "ARDOP", mode: "USB", bandwidths: [2000, 1000, 500, 200]},
   {name: "vara-fm", label: "VARA FM", mode: "FM", bandwidths: [12500, 25000]},
   {name: "ax25", label: "Packet", mode: "FM", bandwidths: [12500, 25000]},
