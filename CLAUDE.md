@@ -253,7 +253,9 @@ HF (`KK4ODA/aether-hf`), but RadioPost is modem-independent.
   a stand-in for two Mercury modems that logs misuse; `tests/mercury.rs` runs two real ones
   (`MERCURY=<mercury> … --ignored`, Mercury built with `make HAVE_HAMLIB=0`, which needs
   `libasound2-dev libpulse-dev`): A-01 to A-04 pass on Mercury 1.9.23 in about five and a half
-  minutes. Its pipes carry audio at the air's pace, a 20 ms block at a time, silence when nobody
+  minutes. They pass on 1.9.27 too (2026-12-05, 407 s), which connects on the air only to 1.9.27
+  (RP-4 1.11.2 §9.6: 1.9.20–1.9.24, 1.9.25–1.9.26 and 1.9.27 are three groups; Mercury's `VERSION`
+  names VARA, so the adapter cannot tell them apart). Its pipes carry audio at the air's pace, a 20 ms block at a time, silence when nobody
   sends, and drop what the receiver does not take, as Mercury's own channel bridge does: passed
   on at once, a CALL is answered while the caller is still keyed, and no call connects. Writing
   the adapter found that Mercury does not identify the station: the called station's callsign
