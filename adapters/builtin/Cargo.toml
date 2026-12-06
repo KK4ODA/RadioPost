@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+[package]
+name = "radiopost-builtin"
+description = "The modems' adapters (RP-4 §9) a RadioPost program runs inside itself, so that they update with it."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+# a member of the core workspace, so one lockfile and one CI job hold every crate
+workspace = "../../core"
+
+[dependencies]
+radiopost-aether = { path = "../aether" }
+radiopost-ardop = { path = "../ardop" }
+radiopost-mercury = { path = "../mercury" }
+radiopost-packet = { path = "../packet" }
+
+[dev-dependencies]
+rpmi = { path = "../../core/rpmi" }
+
+[lints]
+workspace = true

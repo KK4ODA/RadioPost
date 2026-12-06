@@ -109,7 +109,7 @@ const NOT_DATA2G: &str = "the modem there did not answer DATA2G ON as Data2G doe
 const VARA_BASE: std::ops::RangeInclusive<usize> = 3..=7;
 
 /// Which modem is on the other side of the VARA-style TNC interface.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Dialect {
     /// Mercury 1.9.23 or later (RP-4 §9.6): known by `BUSYDETECT`; `BUFFER` counts what the
     /// other station has not confirmed, so delivery is reported; the station's callsign does not

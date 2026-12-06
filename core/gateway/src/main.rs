@@ -22,8 +22,11 @@ directory, as the RadioPost Gateway app has it.
 
   init --callsign CALL --modem ADDR [--more-modem ADDR]... [--country US]
        [--operator-checks-rules]
-                     make a gateway: its key and settings. ADDR is an RPMI adapter's
-                     host:port, or Aether's control API (ws://127.0.0.1:8515/v1)
+                     make a gateway: its key and settings. ADDR is Aether's control API
+                     (ws://127.0.0.1:8515/v1); another modem's own port with its name in
+                     front, whose adapter the gateway runs itself (mercury://127.0.0.1:8300,
+                     data2g://, vara-hf://, vara-fm://, ardop://, ax25://); or an RPMI
+                     adapter's host:port
   modem --add ADDR | --remove ADDR
                      answer on one more modem, or no longer on it (W26): one session at a
                      time, the other modems not answering while one carries a session
@@ -137,6 +140,9 @@ impl Args {
 }
 
 fn init(dir: &Path, a: &Args) -> Result<(), String> {
+    for m in a.one("--modem").iter().chain(&a.all("--more-modem")) {
+        radiopost_builtin::Builtin::of(m)?;
+    }
     let settings = Settings {
         callsign: a.need("--callsign")?.to_uppercase(),
         modem: a.need("--modem")?,
@@ -493,6 +499,7 @@ fn modems(dir: &Path, a: &Args, command: &str) -> Result<(), String> {
         if m == s.modem || s.more_modems.contains(&m) {
             return Err(format!("the gateway answers on {m} already"));
         }
+        radiopost_builtin::Builtin::of(&m)?;
         s.more_modems.push(m);
     } else {
         let m = a.need("--remove")?;

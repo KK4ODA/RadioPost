@@ -306,6 +306,16 @@ HF (`KK4ODA/aether-hf`), but RadioPost is modem-independent.
   the web's roots), plain TCP with `--plain` on an amateur mesh, which is on the air (RP-4 0.5.0:
   §9.5 and the design had put TLS on AREDN). One host, one link; for an Internet rehearsal before
   the air (`docs/user/on-air-tests.md` §3).
+  `adapters/builtin` (`radiopost-builtin`, D56, 2026-12-06; the author: "the tools should be updated
+  automatically with each RadioPost update") runs a modem's adapter inside the program: an address
+  `<RP-0 §9.4 name>://host:port` (`mercury`, `data2g`, `vara-hf`, `vara-fm`, `ardop`, `ax25` with
+  `/N` the TNC's radio port) or `ws://` (Aether) starts it once on a loopback port
+  (`adapter_for`, keyed by `Builtin`), and the gateway's and client's `adapter_for` go through it;
+  Setup's **Modem** and **More modems**, `/api/modem`, `init` and `modem --add` refuse a name it does
+  not run (`Builtin::of`). A bare `host:port` is still an adapter program's. Two programs on one
+  computer that share a Mercury or a Data2G need one adapter program: an adapter in each takes the
+  modem from the other. `gateway/tests/builtin.rs` carries mail between a gateway and a client over
+  two stand-in Mercurys (`#[path]` to `adapters/mercury/tests/common`), both by `mercury://`.
   `core/postoffice` (`radiopost-postoffice`, program `radiopost-po`) is Phase 2's post office: a
   port of `rpref/po.py` that answers every exchange of `api-exchanges`, `api-account` and `direct`
   exactly (its randomness comes through `Draw`, so the vectors' `stream` replays tokens and session

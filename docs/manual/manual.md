@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.89.0 |
+| **Version** | 1.90.0 |
 | **Updated** | 2026-12-06 |
 | **Describes** | RadioPost 0.1.0-beta.51 |
 | **Licence** | CC BY 4.0 |
@@ -197,8 +197,8 @@ to experiment and build: every protocol it uses is published.
 - **Aether HF 0.2.0-beta.146 or later**, set up and working with your radio. Its
   [own manual](https://github.com/KK4ODA/aether-hf/blob/master/docs/manual/manual.md#part-1-getting-started)
   says how. Aether keys the radio, checks the band rules and sends your Morse identifier at the
-  end of each session. RadioPost can also call with Mercury or Data2G, through an adapter
-  ([8.4](#84-calling-with-mercury), [8.5](#85-calling-with-data2g)).
+  end of each session. RadioPost can also call with Mercury or Data2G, through their adapters,
+  which it runs itself ([8.4](#84-calling-with-mercury), [8.5](#85-calling-with-data2g)).
 - **RadioPost**, the client ([next chapter](#4-installing-radiopost)).
 - **The Internet, once**, to get your account and the list of gateways. After that, mail goes by
   radio.
@@ -937,12 +937,11 @@ RadioPost calls through the modem its **Modem** box names. A gateway that also a
    of `-i` and `-o` keys the radio for one second, to test the keying
    ([section 18](#aether-and-mercury-on-one-radio) has both). Close Aether first if it holds the
    same port. If Aether runs on this computer with its external programs port or its KISS port on,
-   start Mercury with `-p 8400 -b 8410` as a gateway does, and give its adapter
-   `--mercury 127.0.0.1:8400`.
-2. Start Mercury's adapter, `radiopost-mercury.exe` from the tools archive. Its own settings fit:
-   it waits at `127.0.0.1:8600` and finds Mercury at `127.0.0.1:8300`.
-3. In RadioPost, put `127.0.0.1:8600` in **Modem**.
-4. Choose the gateway, set the radio's dial yourself, and call, as in [8.2](#82-tune-and-call).
+   start Mercury with `-p 8400 -b 8410` as a gateway does.
+2. In RadioPost, put `mercury://127.0.0.1:8300` in **Modem**: Mercury's control port, with its
+   name in front, or `mercury://127.0.0.1:8400` for Mercury on 8400. RadioPost runs Mercury's
+   adapter itself, and updates it when it updates.
+3. Choose the gateway, set the radio's dial yourself, and call, as in [8.2](#82-tune-and-call).
 
 With Mercury:
 
@@ -971,16 +970,10 @@ below **v0.6.1**, which GitHub marks *Latest*.
    its section 4). If Aether runs on this computer with its external programs port or its KISS
    port on, give Data2G other ports in its Settings, Station, **Ports**: **VARA command port**
    8500 and **KISS port** 8510.
-2. Start the adapter, `radiopost-vara.exe` from the tools archive, speaking Data2G:
-
-   ```
-   .\radiopost-vara.exe --data2g --vara 127.0.0.1:8500
-   ```
-
-   Leave out `--vara` when Data2G is on its own ports, 8300 and 8301. The adapter waits at
-   `127.0.0.1:8600`.
-3. In RadioPost, put `127.0.0.1:8600` in **Modem**.
-4. Choose the gateway, set the radio's dial yourself, and call, as in [8.2](#82-tune-and-call).
+2. In RadioPost, put `data2g://127.0.0.1:8500` in **Modem**: Data2G's command port, with its
+   name in front, or `data2g://127.0.0.1:8300` for Data2G on its own ports, 8300 and 8301.
+   RadioPost runs Data2G's adapter itself.
+3. Choose the gateway, set the radio's dial yourself, and call, as in [8.2](#82-tune-and-call).
 
 With Data2G, as with Mercury, you set the dial by hand, **Channel** offers the gateway's Data2G
 channels only, such as *7.101 MHz, Data2G, 2300 Hz*, and nothing checks the band rules but you.
@@ -2035,8 +2028,8 @@ Click **Set up the gateway**. Setup has three steps.
 
 1. **Callsign**: yours with an SSID, such as `KK4ODA-1`. Callers call this.
 2. **Modem**: leave `ws://127.0.0.1:8515/v1`, where Aether listens on the same computer. For a
-   gateway on another modem, give its adapter's address, such as `127.0.0.1:8600`
-   ([A gateway on another modem](#a-gateway-on-another-modem)). For Aether on another computer,
+   gateway on another modem, give the modem's own port with its name in front, such as
+   `data2g://127.0.0.1:8300` ([A gateway on another modem](#a-gateway-on-another-modem)). For Aether on another computer,
    give its address, such as `ws://barn-pi:8515/v1`, and Aether's token in **Token**, which shows
    under it ([35](#35-radiopost-and-aether-hf)). Left empty, **Token** keeps the one kept.
 3. **More modems**: leave it empty, unless the gateway is to answer on other modems too
@@ -2144,10 +2137,11 @@ records are not published yet: its **Domain** and its **API address** (`https://
 
 ### A gateway on another modem
 
-A gateway can answer on a modem other than Aether, such as Data2G, with no Aether at all. The
-modem's adapter, a small program in the tools archive, stands between the gateway and the modem,
-and its address goes in **Modem**. These steps set up a gateway on Data2G 1.0 or later, on
-Windows. Data2G 0.x does not hear 1.x on the air, so callers need 1.0 or later too.
+A gateway can answer on a modem other than Aether, such as Data2G, with no Aether at all.
+**Modem** names the modem by its own port, with its name in front, such as
+`data2g://127.0.0.1:8300`, and the gateway runs the modem's adapter itself
+([The modems' addresses](#the-modems-addresses)). These steps set up a gateway on Data2G 1.0 or
+later, on Windows. Data2G 0.x does not hear 1.x on the air, so callers need 1.0 or later too.
 
 1. **Install Data2G** from [Data2G's releases](https://github.com/arodland/Data2G/releases)
    (`data2g-…-windows-x64-setup.exe`, which installs to `C:\Program Files\Data2G`). In December
@@ -2166,22 +2160,13 @@ Windows. Data2G 0.x does not hear 1.x on the air, so callers need 1.0 or later t
    & 'C:\Program Files\Data2G\data2g-host.exe'
    ```
 
-4. **Start the adapter**, `radiopost-vara.exe` from the tools archive, speaking Data2G, and leave
-   it open:
-
-   ```
-   .\radiopost-vara.exe --data2g
-   ```
-
-   It says *RPMI on 127.0.0.1:8600, Data2G's command port at 127.0.0.1:8300*. An adapter that prints only its usage, ending `[--fm]`, is from
-   before RadioPost 0.1.0-beta.49: update the tools folder ([section 4](#4-installing-radiopost)).
-5. **The gateway's Setup, step 1.** Put `127.0.0.1:8600` in **Modem**, and leave **More modems**
-   empty. Tick **The modem does not check the band rules: I do**: Data2G checks none, and without
-   the tick the gateway does not use it. Click **Save**.
-6. **Step 2.** Under **Channels**, list the dial the radio stays on, with **Modem** set to
+4. **The gateway's Setup, step 1.** Put `data2g://127.0.0.1:8300` in **Modem**, Data2G's command
+   port, and leave **More modems** empty. Tick **The modem does not check the band rules: I do**:
+   Data2G checks none, and without the tick the gateway does not use it. Click **Save**.
+5. **Step 2.** Under **Channels**, list the dial the radio stays on, with **Modem** set to
    **Data2G** and the **Bandwidth** callers should call at: 500, 1200 or 2300 Hz. Leave **Scan
    these channels** clear: only Aether scans. Click **Register with …**.
-7. **Start.** The log says *listening as KK4ODA-1 on 127.0.0.1:8600*.
+6. **Start.** The log says *listening as KK4ODA-1 on data2g://127.0.0.1:8300*.
 
 Keep the radio on a dial where an unattended station may send Data2G's signal, such as 7.101 MHz,
 whose 3 kHz above the dial lie inside 40 m's automatic-control segment
@@ -2190,10 +2175,9 @@ identifies the station by itself, with a short ID burst at the end of each sessi
 Data2G alone carried a user's mail both ways on the bench, two Data2G 1.0.0-beta1 joined by
 pipes; not yet on the air.
 
-A gateway on Mercury alone is set up the same way: rigctld, Mercury and its adapter,
-`radiopost-mercury`, as in steps 2, 3 and 5 to 7 of
-[Aether and Mercury on one radio](#aether-and-mercury-on-one-radio), and that adapter's address,
-`127.0.0.1:8601`, in **Modem**.
+A gateway on Mercury alone is set up the same way: rigctld and Mercury as in steps 2, 3, 5 and 6
+of [Aether and Mercury on one radio](#aether-and-mercury-on-one-radio), and
+`mercury://127.0.0.1:8400` in **Modem**.
 
 ### More than one modem
 
@@ -2208,8 +2192,8 @@ A gateway can answer on several modems, one session at a time:
 | Aether, Mercury and Data2G | One | [Aether, Mercury and Data2G on one radio](#aether-mercury-and-data2g-on-one-radio) |
 | Aether on HF and packet on VHF | Two | [A modem on a second radio](#a-modem-on-a-second-radio) |
 
-The first modem goes in **Modem**. Each other modem is reached through its adapter, a small
-program in the tools archive, and the adapter's address goes in **More modems**, one a line.
+The first modem goes in **Modem**, and the others in **More modems**, one a line, each named as
+[The modems' addresses](#the-modems-addresses) says.
 
 - The gateway carries **one session at a time**. While a session runs on one modem, the others do
   not answer. A call another modem answered just before is ended once the session is over.
@@ -2225,23 +2209,38 @@ The KK4ODA-1 gateway first answered on Aether and Mercury at once, on one radio,
 2026 (7.101 MHz, 2300 Hz), and carried a mobile's mail over each. A report from your gateway is
 welcome.
 
-#### The adapters
+#### The modems' addresses
 
-| Adapter | Modem | Where it reaches the modem, unless told |
-|---|---|---|
-| `radiopost-mercury` | Mercury | `--mercury 127.0.0.1:8300`, Mercury's control port; its data port is the next |
-| `radiopost-vara` | VARA HF; VARA FM with `--fm`; Data2G 1.0 or later with `--data2g` | `--vara 127.0.0.1:8300`, the modem's command port; its data port is the next |
-| `radiopost-ardop` | ARDOP (ardopcf) | `--ardop 127.0.0.1:8515` |
-| `radiopost-packet` | A packet TNC's AGWPE port, such as Dire Wolf's | `--tnc 127.0.0.1:8000`, and `--port 0`, the TNC's first radio port |
+The gateway reaches each modem through an adapter, which speaks to the modem in the modem's own
+commands. It runs the adapter itself when **Modem** or **More modems** names the modem's own port
+with the modem's name in front:
 
-Every adapter waits for the gateway at `127.0.0.1:8600` unless given `--listen`. Give each one its
-own port, from 8601 up. Some of these modems' own ports are Aether's: 8300 and 8301 are Aether's
-external programs port, 8100 its KISS port and 8515 its control port. Run such a modem on other
-ports, and tell its adapter where.
+| Address, with each modem's own port | Modem |
+|---|---|
+| `ws://127.0.0.1:8515/v1` | Aether HF |
+| `mercury://127.0.0.1:8300` | Mercury, by its control port; its data port is the next |
+| `data2g://127.0.0.1:8300` | Data2G 1.0 or later, by its command port; its data port is the next |
+| `vara-hf://127.0.0.1:8300` | VARA HF, by its command port; its data port is the next |
+| `vara-fm://127.0.0.1:8300` | VARA FM, as VARA HF |
+| `ardop://127.0.0.1:8515` | ARDOP (ardopcf), by its command port |
+| `ax25://127.0.0.1:8000` | A packet TNC's AGWPE port, such as Dire Wolf's; `ax25://127.0.0.1:8000/1` for the TNC's second radio port |
+
+An adapter the gateway runs is part of the gateway: it is updated when the gateway is updated, and
+there is nothing more to start. This needs RadioPost Gateway 0.1.0-beta.52 or later. Some of these
+modems' own ports are Aether's: 8300 and 8301 are Aether's external programs port, 8100 its KISS
+port and 8515 its control port. Run such a modem on other ports, and give those.
+
+Each adapter is also a program in the tools archive: `radiopost-mercury`, `radiopost-vara`
+(`--fm` for VARA FM, `--data2g` for Data2G), `radiopost-ardop` and `radiopost-packet`. It waits at
+`127.0.0.1:8600` unless given `--listen`, and that address goes in **Modem** or **More modems**.
+An adapter program is updated only by `.\radiopost.exe update` in its folder
+([section 4](#4-installing-radiopost)). Use one when the gateway and the client on one computer
+share a Mercury or a Data2G: the program serves one of them at a time, where an adapter inside
+each would take the modem from the other.
 
 #### Aether and Mercury on one radio
 
-![The gateway's computer: RadioPost Gateway reaches Aether directly and Mercury through its adapter; both modems key the radio through rigctld and share its sound card](fig/two-modems.svg)
+![The gateway's computer: RadioPost Gateway reaches Aether directly and Mercury through the adapter it runs itself; both modems key the radio through rigctld and share its sound card](fig/two-modems.svg)
 
 *Figure 47. Aether and Mercury on one radio.*
 
@@ -2250,7 +2249,7 @@ one program can hold the radio's CAT port, so both key the radio through rigctld
 server, which serves several programs at once.
 
 The steps set up an FTDX10 on Windows, its CAT on COM6 at 38400 baud. Use your own radio's model,
-port and rate. The commands go in PowerShell. The gateway is off the air from step 1 to step 10.
+port and rate. The commands go in PowerShell. The gateway is off the air from step 1 to step 9.
 
 1. **Free the radio's CAT port.** In RadioPost Gateway, click **Stop** and close it. Close Aether
    too: keyed over CAT, it holds the port.
@@ -2318,7 +2317,7 @@ port and rate. The commands go in PowerShell. The gateway is off the air from st
      Aether's external programs port.
    - `-b 8410`: its broadcast port. Its own, 8100, is Aether's KISS port.
    - `-R 2 -A 127.0.0.1:4532`: key the radio through rigctld. Without them Mercury keys nothing,
-     and its adapter does not either: Mercury would play its audio with the radio not
+     and the gateway does not either: Mercury would play its audio with the radio not
      transmitting.
    - `-i` and `-o`: the capture and playback IDs from step 5, such as
      `'{0.0.1.00000000}.{a99eb1c1-90c3-4555-a8b8-416f79b14b47}'`. Keep the single quotes:
@@ -2333,26 +2332,18 @@ port and rate. The commands go in PowerShell. The gateway is off the air from st
    stopped, Mercury took the card for itself; stop Mercury and do not go on.
 
    Set Mercury's transmit level as its own documentation says. Aether's level does not change it.
-7. **Start the adapter.** It is `radiopost-mercury.exe`, in the tools archive
-   ([section 4](#4-installing-radiopost) says how to open it). In a third PowerShell window, in
-   its folder:
-
-   ```
-   .\radiopost-mercury.exe --listen 127.0.0.1:8601 --mercury 127.0.0.1:8400
-   ```
-
-   It says *RPMI on 127.0.0.1:8601, Mercury's control port at 127.0.0.1:8400*. Leave its window
-   open. Mercury serves one program at a time: while the adapter holds it, no other program
-   reaches Mercury.
-8. **The gateway's Setup, step 1.** Open RadioPost Gateway and click **Setup**. Put
-   `127.0.0.1:8601` in **More modems**. Tick **The modem does not check the band rules: I do**:
-   Mercury neither checks them nor says where the radio's dial is, and without the tick the
-   gateway leaves it unused (the log says *127.0.0.1:8601 will not be used: …*). Aether still
+7. **The gateway's Setup, step 1.** Open RadioPost Gateway and click **Setup**. Put
+   `mercury://127.0.0.1:8400` in **More modems**: Mercury's control port, with its name in front.
+   The gateway runs Mercury's adapter itself. Mercury serves one program at a time: while the
+   gateway holds it, no other program reaches Mercury. Tick **The modem does not check the band
+   rules: I do**: Mercury neither checks them nor says where the radio's dial is, and without the
+   tick the gateway leaves it unused (the log says *mercury://127.0.0.1:8400 will not be used:
+   …*). Aether still
    checks its own transmissions. Mercury's are yours: keep the radio on a dial where an unattended
    station may send Mercury's signal. On 7.101 MHz it stays within 3 kHz above the dial, inside
    40 m's automatic-control segment, 7.100 to 7.105 MHz. Click **Save**. The gateway says
    *Saved. Register again so the post office knows.*
-9. **Step 2, the registration.** Clear **Scan these channels** for now: scan once Mercury answers
+8. **Step 2, the registration.** Clear **Scan these channels** for now: scan once Mercury answers
    ([Scanning with more than one modem](#scanning-with-more-than-one-modem)). Under **Channels**, keep only the
    dial the radio stays on, with **Modem** set to **Aether HF**, and remove the others: without a scan the
    gateway listens nowhere else. Click **Add a channel** and give the same dial, **Modem**
@@ -2360,18 +2351,17 @@ port and rate. The commands go in PowerShell. The gateway is off the air from st
    **Register with …**.
 
    A gateway that scanned gives up its other channels for this first test.
-10. **Start.** Click **Start**. The log says:
+9. **Start.** Click **Start**. The log says:
 
-    - *listening as KK4ODA-1 on ws://127.0.0.1:8515/v1 and 127.0.0.1:8601*;
-    - *registration updated, since what it listens on changed: …*, when the gateway scanned before;
-    - *also listening on 127.0.0.1:8601*: Mercury answers.
+   - *listening as KK4ODA-1 on ws://127.0.0.1:8515/v1 and mercury://127.0.0.1:8400*;
+   - *registration updated, since what it listens on changed: …*, when the gateway scanned before;
+   - *also listening on mercury://127.0.0.1:8400*: Mercury answers.
 
-    The last line is the check. The **Modem** box names both modems as Setup has them, whether or
-    not they answer. *waiting for 127.0.0.1:8601: …* means the adapter or Mercury is not running.
-    The gateway tries again every 5 seconds, so start the one missing and leave the gateway
-    running.
+   The last line is the check. The **Modem** box names both modems as Setup has them, whether or
+   not they answer. *waiting for mercury://127.0.0.1:8400: …* means Mercury is not running. The
+   gateway tries again every 5 seconds, so start Mercury and leave the gateway running.
 
-After each Mercury session the adapter identifies the station with Mercury's CQ frame, which
+After each Mercury session the gateway's Mercury adapter identifies the station with Mercury's CQ frame, which
 carries the callsign in Mercury's own signal. Mercury sends no Morse identifier.
 
 On Linux, a sound card that one program opens directly (Mercury's `plughw:…`) is closed to the
@@ -2380,31 +2370,28 @@ Aether yet.
 
 #### Starting them with Windows
 
-rigctld, Mercury and the adapter start in that order: Mercury needs rigctld when it starts, and the
-adapter needs Mercury. Aether and RadioPost Gateway can start in any order. Aether reaches rigctld
-only when it needs the radio, and the gateway tries the adapter again every 5 seconds.
+rigctld starts before Mercury, which needs it when it starts. Aether and RadioPost Gateway can
+start in any order. Aether reaches rigctld only when it needs the radio, and the gateway tries
+Mercury again every 5 seconds.
 
-A file in Windows' Startup folder starts them at each login: rigctld, Mercury and its adapter,
-then Aether and RadioPost Gateway. Open it in Notepad:
+A file in Windows' Startup folder starts them at each login: rigctld and Mercury, then Aether and
+RadioPost Gateway. Open it in Notepad:
 
 ```
 notepad "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Startup\gateway-helpers.bat"
 ```
 
-Let Notepad create it, paste this in with your radio's numbers, Mercury's card IDs and your tools
-folder in `TOOLS`, and save:
+Let Notepad create it, paste this in with your radio's numbers and Mercury's card IDs, and save:
 
 ```bat
 @echo off
 rem The gateway's programs in order. A program already running is left alone,
 rem so running the file again starts only what is missing.
-set "TOOLS=C:\RadioPost-tools\radiopost-tools-windows-x64"
 
 call :running rigctld.exe || start "rigctld" /min C:\Hamlib\bin\rigctld.exe -m 1042 -r COM6 -s 38400 -T 127.0.0.1
 timeout /t 3 /nobreak >nul
 call :running mercury.exe || start "Mercury" /min /d "C:\Program Files\MercuryHF" "C:\Program Files\MercuryHF\mercury.exe" -p 8400 -b 8410 -R 2 -A 127.0.0.1:4532 -i "CAPTURE-ID" -o "PLAYBACK-ID"
 timeout /t 5 /nobreak >nul
-call :running radiopost-mercury.exe || start "radiopost-mercury" /min "%TOOLS%\radiopost-mercury.exe" --listen 127.0.0.1:8601 --mercury 127.0.0.1:8400
 call :running aether-hf.exe || start "" "%LOCALAPPDATA%\Aether HF\aether-hf.exe"
 timeout /t 10 /nobreak >nul
 
@@ -2433,12 +2420,13 @@ Gateway itself: take out any shortcut to it from the Startup folder, or two woul
 
 To try the file without restarting the computer:
 
-1. Close the three PowerShell windows: rigctld, Mercury and the adapter. A program started by hand
-   counts as running, and the file would leave it in its window.
-2. Double-click `gateway-helpers.bat` in the Startup folder. Three minimized windows appear on
-   the taskbar. Aether and the gateway, already open, are left alone.
-3. The gateway's log says *the adapter of 127.0.0.1:8601 went away …*, then *also listening on
-   127.0.0.1:8601* once the adapter is back.
+1. Close the two PowerShell windows: rigctld and Mercury. A program started by hand counts as
+   running, and the file would leave it in its window.
+2. Double-click `gateway-helpers.bat` in the Startup folder. Two minimized windows appear on the
+   taskbar. Aether and the gateway, already open, are left alone.
+3. The gateway's log says *the adapter of mercury://127.0.0.1:8400 went away …* and *waiting for
+   mercury://127.0.0.1:8400: …*, then *also listening on mercury://127.0.0.1:8400* once Mercury is
+   back.
 4. In Aether, click **Key 1 s** again: the radio keys, so Aether found rigctld again.
 
 Run the file again whenever one of them has stopped: it starts that one and nothing else.
@@ -2475,34 +2463,25 @@ or later, and give callers the same.
    It reads the settings saved in step 2; the two ports given here take the place of the saved
    ones. Without them, a Data2G whose saved ports are still its own, 8300, finds Aether there and
    stops at once. Leave its window open.
-4. **Start the adapter**, `radiopost-vara.exe` from the tools archive, speaking Data2G:
-
-   ```
-   .\radiopost-vara.exe --data2g --listen 127.0.0.1:8602 --vara 127.0.0.1:8500
-   ```
-
-   It says *RPMI on 127.0.0.1:8602, Data2G's command port at 127.0.0.1:8500*. Leave its window
-   open. An adapter that prints only its usage, ending `[--fm]`, is from
-   before RadioPost 0.1.0-beta.49: update the tools folder ([section 4](#4-installing-radiopost)).
-5. **The gateway's Setup.** Click **Stop**, then **Setup**. Add `127.0.0.1:8602` to **More
-   modems**, on a line of its own (under Mercury's, when the gateway has it). Tick **The modem does
-   not check the band rules: I do**: Data2G checks none. Click **Save**. In step 2, click **Add a
-   channel** and give the same dial, **Modem** set to **Data2G**, and the **Bandwidth** callers
-   should call at: 500, 1200 or 2300 Hz. Click **Register with …**, then **Start**. The log says
-   *also listening on 127.0.0.1:8602*.
+4. **The gateway's Setup.** Click **Stop**, then **Setup**. Add `data2g://127.0.0.1:8500` to
+   **More modems**, Data2G's command port, on a line of its own (under Mercury's, when the gateway
+   has it). The gateway runs Data2G's adapter itself. Tick **The modem does not check the band
+   rules: I do**: Data2G checks none. Click **Save**. In step 2, click **Add a channel** and give
+   the same dial, **Modem** set to **Data2G**, and the **Bandwidth** callers should call at: 500,
+   1200 or 2300 Hz. Click **Register with …**, then **Start**. The log says *also listening on
+   data2g://127.0.0.1:8500*.
 
 Data2G identifies the station by itself: a short ID burst at the end of each session, and every
 ten minutes of a long one. Its Settings, Station, **CW ID** adds Morse to it. After a session the
-adapter waits for that burst before it lets Data2G call or beacon, so the two do not key at once.
+gateway's Data2G adapter waits for that burst before it lets Data2G call or beacon, so the two do
+not key at once.
 
-To start Data2G with Windows, add these lines to `gateway-helpers.bat`
+To start Data2G with Windows, add this line to `gateway-helpers.bat`
 ([Starting them with Windows](#starting-them-with-windows)), just before Aether's line. A gateway
-without Mercury leaves out Mercury's line, the wait after it, and Mercury's adapter's line.
+without Mercury leaves out Mercury's line and the wait after it.
 
 ```bat
 call :running data2g-host.exe || start "Data2G" /min "C:\Program Files\Data2G\data2g-host.exe" --command-port 8500 --kiss-port 8510
-timeout /t 5 /nobreak >nul
-call :running radiopost-vara.exe || start "radiopost-vara" /min "%TOOLS%\radiopost-vara.exe" --data2g --listen 127.0.0.1:8602 --vara 127.0.0.1:8500
 ```
 
 The adapter passed RadioPost's adapter checks on two Data2G 1.0.0-beta1 joined by pipes, and a
@@ -2511,16 +2490,16 @@ been tried on the air yet. A report from your gateway is welcome.
 
 #### Aether, Mercury and Data2G on one radio
 
-![The gateway's computer: RadioPost Gateway reaches Aether directly, and Mercury and Data2G through their adapters; all three modems key the radio through rigctld and share its sound card](fig/three-modems.svg)
+![The gateway's computer: RadioPost Gateway reaches Aether directly, and Mercury and Data2G through the adapters it runs itself; all three modems key the radio through rigctld and share its sound card](fig/three-modems.svg)
 
 *Figure 48. Aether, Mercury and Data2G on one radio.*
 
 These steps put the two sections above together, in order, for a gateway that answers on all three
 modems. They set up an FTDX10 on Windows, its CAT on COM6 at 38400 baud: use your own radio's
 model, port and rate. The commands go in PowerShell, each program in a window of its own, left
-open. The gateway is off the air from step 1 to step 16.
-[Aether and Mercury on one radio](#aether-and-mercury-on-one-radio) says more about steps 1 to 7,
-and [Data2G as well](#data2g-as-well) about steps 8 to 11.
+open. The gateway is off the air from step 1 to step 14.
+[Aether and Mercury on one radio](#aether-and-mercury-on-one-radio) says more about steps 1 to 6,
+and [Data2G as well](#data2g-as-well) about steps 7 to 9.
 
 Each program has ports of its own:
 
@@ -2529,15 +2508,13 @@ Each program has ports of its own:
 | Aether | 8515, its control port; 8300 and 8301, its external programs port; 8100, its KISS port |
 | rigctld | 4532 |
 | Mercury | 8400 and 8401; 8410, its broadcasts |
-| Mercury's adapter, `radiopost-mercury` | 8601 |
 | Data2G | 8500 and 8501; 8510, its KISS port |
-| Data2G's adapter, `radiopost-vara --data2g` | 8602 |
 
 Two things to have first:
 
-- **A tools folder from RadioPost 0.1.0-beta.49 or later.** An older `radiopost-vara` does not know
-  `--data2g`: it prints only its usage, which ends `[--fm]`. In the tools folder,
-  `.\radiopost.exe update` brings every program in it up to date ([section 4](#4-installing-radiopost)).
+- **RadioPost Gateway 0.1.0-beta.52 or later**, which runs Mercury's and Data2G's adapters
+  itself. With an older one, run the adapter programs instead
+  ([The modems' addresses](#the-modems-addresses)).
 - **Data2G 1.0.** In December 2026 it is a pre-release. On
   [Data2G's releases](https://github.com/arodland/Data2G/releases) it is **v1.0.0-beta1**, marked
   *Pre-release*, below **v0.6.1**, which GitHub marks *Latest*. Take 1.0, not 0.6.1: Data2G 0.x
@@ -2589,15 +2566,8 @@ Two things to have first:
    If Windows Defender Firewall asks about Mercury, click **Cancel**. Aether's waterfall must
    still move. If it stopped, Mercury took the sound card for itself: stop Mercury and go no
    further.
-7. **Start Mercury's adapter**, in the tools folder:
-
-   ```
-   .\radiopost-mercury.exe --listen 127.0.0.1:8601 --mercury 127.0.0.1:8400
-   ```
-
-   It says *RPMI on 127.0.0.1:8601, Mercury's control port at 127.0.0.1:8400*.
-8. **Install Data2G 1.0**: `data2g-1.0.0-beta1-windows-x64-setup.exe`, or a later 1.x.
-9. **Set Data2G up** in `data2g-gui`, under **Settings...**:
+7. **Install Data2G 1.0**: `data2g-1.0.0-beta1-windows-x64-setup.exe`, or a later 1.x.
+8. **Set Data2G up** in `data2g-gui`, under **Settings...**:
 
    - Station: the gateway's callsign. Under **Ports**, **VARA command port** 8500 and **KISS
      port** 8510.
@@ -2607,7 +2577,7 @@ Two things to have first:
 
    Save. Aether's waterfall must still move. Set the **Output volume** as Data2G's User's Guide
    says, then close the window: only one Data2G runs at a time.
-10. **Start Data2G** without a window, on the ports of step 9:
+9. **Start Data2G** without a window, on the ports of step 8:
 
     ```
     & 'C:\Program Files\Data2G\data2g-host.exe' --command-port 8500 --kiss-port 8510
@@ -2615,51 +2585,42 @@ Two things to have first:
 
     Without the two ports, a Data2G that saved its own, 8300, finds Aether there and stops.
 
-11. **Start Data2G's adapter**, in the tools folder:
-
-    ```
-    .\radiopost-vara.exe --data2g --listen 127.0.0.1:8602 --vara 127.0.0.1:8500
-    ```
-
-    It says *RPMI on 127.0.0.1:8602, Data2G's command port at 127.0.0.1:8500*.
-12. **The gateway's Setup, step 1.** Open RadioPost Gateway and click **Setup**. Leave **Modem**
-    on Aether. In **More modems**, put `127.0.0.1:8601`, and `127.0.0.1:8602` on the next line.
-    Tick **The modem does not check the band rules: I do**. Click **Save**.
-13. **Step 2.** Clear **Scan these channels** for now: scan once all three answer (below). Under
+10. **The gateway's Setup, step 1.** Open RadioPost Gateway and click **Setup**. Leave **Modem**
+    on Aether. In **More modems**, put `mercury://127.0.0.1:8400`, and `data2g://127.0.0.1:8500`
+    on the next line: each modem's own port, with its name in front. The gateway runs their
+    adapters itself. Tick **The modem does not check the band rules: I do**. Click **Save**.
+11. **Step 2.** Clear **Scan these channels** for now: scan once all three answer (below). Under
     **Channels**, keep only the dial the radio stays on, such as 7.101 MHz, with **Modem** set to
     **Aether HF**.
-14. Click **Add a channel** twice, both times on the same dial: one with **Modem** set to
+12. Click **Add a channel** twice, both times on the same dial: one with **Modem** set to
     **Mercury** and a **Bandwidth** of 500, 2300 or 2750 Hz, one with **Modem** set to **Data2G**
     and a **Bandwidth** of 500, 1200 or 2300 Hz.
-15. Click **Register with …**.
-16. **Start.** The log says:
+13. Click **Register with …**.
+14. **Start.** The log says:
 
-    - *listening as KK4ODA-1 on ws://127.0.0.1:8515/v1 and 127.0.0.1:8601 and 127.0.0.1:8602*;
-    - *also listening on 127.0.0.1:8601*: Mercury answers;
-    - *also listening on 127.0.0.1:8602*: Data2G answers.
+    - *listening as KK4ODA-1 on ws://127.0.0.1:8515/v1 and mercury://127.0.0.1:8400 and
+      data2g://127.0.0.1:8500*;
+    - *also listening on mercury://127.0.0.1:8400*: Mercury answers;
+    - *also listening on data2g://127.0.0.1:8500*: Data2G answers.
 
-    *waiting for 127.0.0.1:8602: …* means that the adapter, or Data2G behind it, is not running.
-    Start the one missing and leave the gateway running: it tries again every 5 seconds.
+    *waiting for data2g://127.0.0.1:8500: …* means that Data2G is not running. Start it and leave
+    the gateway running: it tries again every 5 seconds.
 
-To start all seven at each login, the five helpers, Aether and RadioPost Gateway, put them in
-`gateway-helpers.bat` in Windows' Startup folder
+To start all five at each login, rigctld, Mercury, Data2G, Aether and RadioPost Gateway, put them
+in `gateway-helpers.bat` in Windows' Startup folder
 ([Starting them with Windows](#starting-them-with-windows)), in this order, with your radio's
-numbers, Mercury's card IDs (in double quotes here) and your tools folder in `TOOLS`:
+numbers and Mercury's card IDs (in double quotes here):
 
 ```bat
 @echo off
 rem The gateway's programs in order. A program already running is left alone,
 rem so running the file again starts only what is missing.
-set "TOOLS=C:\RadioPost-tools\radiopost-tools-windows-x64"
 
 call :running rigctld.exe || start "rigctld" /min C:\Hamlib\bin\rigctld.exe -m 1042 -r COM6 -s 38400 -T 127.0.0.1
 timeout /t 3 /nobreak >nul
 call :running mercury.exe || start "Mercury" /min /d "C:\Program Files\MercuryHF" "C:\Program Files\MercuryHF\mercury.exe" -p 8400 -b 8410 -R 2 -A 127.0.0.1:4532 -i "CAPTURE-ID" -o "PLAYBACK-ID"
 timeout /t 5 /nobreak >nul
-call :running radiopost-mercury.exe || start "radiopost-mercury" /min "%TOOLS%\radiopost-mercury.exe" --listen 127.0.0.1:8601 --mercury 127.0.0.1:8400
 call :running data2g-host.exe || start "Data2G" /min "C:\Program Files\Data2G\data2g-host.exe" --command-port 8500 --kiss-port 8510
-timeout /t 5 /nobreak >nul
-call :running radiopost-vara.exe || start "radiopost-vara" /min "%TOOLS%\radiopost-vara.exe" --data2g --listen 127.0.0.1:8602 --vara 127.0.0.1:8500
 call :running aether-hf.exe || start "" "%LOCALAPPDATA%\Aether HF\aether-hf.exe"
 timeout /t 10 /nobreak >nul
 
@@ -2692,8 +2653,8 @@ Before the gateway goes on the air:
   this radio. The gateway quiets its other modems during its own sessions only, so Mercury or
   Data2G could answer a call while the client's is under way
   ([The gateway on its own, and beside the client](#the-gateway-on-its-own-and-beside-the-client)).
-- **Identification.** Aether identifies the station itself, Mercury's adapter with Mercury's CQ
-  frame after each session, and Data2G with its own ID burst.
+- **Identification.** Aether identifies the station itself, the gateway's Mercury adapter with
+  Mercury's CQ frame after each session, and Data2G with its own ID burst.
 
 KK4ODA-1 listened on all three modems on one radio on 5 December 2026. Aether and Mercury had
 carried mail on the air before; Data2G has carried mail on the bench only.
@@ -2705,9 +2666,9 @@ Aether hears none of their frames, so the gateway keeps the radio still for them
 
 - When Mercury or Data2G starts to answer a call, its adapter says so first, and the gateway stops
   the scan with the radio left on that dial and its other modems quiet. The log says *the scan
-  holds on 7.101 MHz: a call may be arriving on 127.0.0.1:8602*. A call one of them answers
+  holds on 7.101 MHz: a call may be arriving on data2g://127.0.0.1:8500*. A call one of them answers
   without saying so first holds it too: *the scan holds on 7.101 MHz: N1CALL called on
-  127.0.0.1:8601*.
+  mercury://127.0.0.1:8400*.
 - When the call comes to nothing, or its session is over, the gateway scans again 15 seconds
   later, so a caller's next try is still heard there. The log says *scanning again: 7.101, 3.590
   MHz*.
@@ -2717,9 +2678,9 @@ Aether hears none of their frames, so the gateway keeps the radio still for them
   back to the first dial.
 
 This needs Aether 0.2.0-beta.191 or later, which can stop its scan with the radio left where it
-is; an older Aether takes the radio back to the first dial. It also needs RadioPost Gateway and the
-tools folder from 0.1.0-beta.50 or later: an older adapter does not say a call is arriving, and the
-log then says *127.0.0.1:8601 does not say when a call is arriving (RP-4 §5): the scan holds only
+is; an older Aether takes the radio back to the first dial. It also needs RadioPost Gateway
+0.1.0-beta.50 or later, and adapter programs of that release or later where the gateway uses them:
+an older adapter does not say a call is arriving, and the log then says *127.0.0.1:8601 does not say when a call is arriving (RP-4 §5): the scan holds only
 once it has answered one*. Once all three modems answer:
 
 1. **Step 2.** Under **Channels**, give each dial to be scanned once with **Modem** set to
@@ -2739,13 +2700,8 @@ the gateway comes round to the channel. A caller on Mercury does best on the hom
 #### A modem on a second radio
 
 A modem with a radio of its own shares nothing: it has its own keying and its own sound card. For
-packet on VHF, run Dire Wolf on the VHF radio, then its adapter:
-
-```
-radiopost-packet --listen 127.0.0.1:8602 --tnc 127.0.0.1:8000
-```
-
-Put `127.0.0.1:8602` in **More modems** and tick **The modem does not check the band rules: I
+packet on VHF, run Dire Wolf on the VHF radio, then put `ax25://127.0.0.1:8000`, Dire Wolf's
+AGWPE port, in **More modems** and tick **The modem does not check the band rules: I
 do**, as for Mercury. In step 2, add its channel with **Modem** set to **Packet**: on FM the frequency is
 the channel's, and the bandwidth its width, 12500 or 25000 Hz. While one radio carries a session,
 the other does not answer.
@@ -2772,7 +2728,8 @@ Click **Start**, at the top. The gateway claims its callsign at Aether and liste
 3. **Start** and **Stop**.
 4. **Setup**. Settings change only while the gateway is stopped.
 5. **Modem**: where it reaches Aether and any more modems, as Setup has them, and since when it
-   listens. Whether another modem answers is in the log: *also listening on 127.0.0.1:8601*. A gateway
+   listens. Whether another modem answers is in the log: *also listening on
+   mercury://127.0.0.1:8400*. A gateway
    that scans adds *Scanning 3 channels, now on 7.101 MHz. A caller must keep trying for 40 s to
    reach the gateway.*, or why it is not scanning.
 6. **Post offices**: whether each post office let the gateway log in at the last check. It checks
@@ -3627,9 +3584,10 @@ These notes follow the US rules (Part 97). Check your own country's.
 | Unregister: *… still wait to be reported* | Sessions carried with the Internet down hold users' mail. **Start** the gateway with the Internet up, let it report them, then unregister. |
 | Unregister: *… keeps KK4ODA-1 on its gateway list* | That post office does not take withdrawals yet. Ask its operators to remove the gateway, then click **Unregister** again. |
 | *This modem neither checks the band rules nor says where the radio's dial is* | Aether's rules are off, as they are when an external program keys the radio, and it cannot read the dial. Set Aether's keying and rules (its Setup, steps 1 and 2). |
-| *127.0.0.1:8601 will not be used: this modem neither checks the band rules …* | A modem in **More modems**, such as Mercury, checks no rules. Tick **The modem does not check the band rules: I do** in Setup, step 1, and keep its transmissions within the rules yourself ([More than one modem](#more-than-one-modem)). |
-| *waiting for 127.0.0.1:8601: cannot reach the modem* | That adapter is not running. Start it, and its modem before it. The gateway tries again every 5 seconds. |
-| *the adapter of 127.0.0.1:8601 went away … opening it again* | Its window was closed, or the computer is starting. Start it again, or run `gateway-helpers.bat` ([Starting them with Windows](#starting-them-with-windows)). |
+| *mercury://127.0.0.1:8400 will not be used: this modem neither checks the band rules …* | A modem in **More modems**, such as Mercury, checks no rules. Tick **The modem does not check the band rules: I do** in Setup, step 1, and keep its transmissions within the rules yourself ([More than one modem](#more-than-one-modem)). |
+| *waiting for mercury://127.0.0.1:8400: … could not be reached* | That modem is not running, or not on that port. Start it. The gateway tries again every 5 seconds. With an adapter program, such as *waiting for 127.0.0.1:8601: cannot reach the modem*, the adapter is not running: start it, and its modem before it. |
+| *the adapter of mercury://127.0.0.1:8400 went away … opening it again* | The modem stopped, its window closed, or the computer is starting. Start it again, or run `gateway-helpers.bat` ([Starting them with Windows](#starting-them-with-windows)). |
+| *mercury://… : RadioPost runs no adapter for …*, or *give the modem's port as host:port* | **Modem** or **More modems** names a modem RadioPost runs no adapter for, or no port. Write it as [The modems' addresses](#the-modems-addresses) says. |
 | Explorer says `radiopost-tools-windows-x64.zip` is empty | 0.1.0-beta.40's tools archive is a tar archive. Open it with Windows' own `tar` ([section 4](#4-installing-radiopost)). |
 | Aether's waterfall stops when Mercury starts | Mercury took the radio's sound card for itself. Stop Mercury; Aether hears again. |
 | *The radio is at … MHz, outside the segments …*, badge **Not answering here** | Aether's rules are off, so the gateway judges the dial itself. Turn the radio to the gateway's channel. |
@@ -3771,8 +3729,8 @@ Aether's **Send files…** on its Log tab. It sends Aether's recording with both
 2. The RadioPost client on the same computer enrolled as you.
 3. RadioPost Gateway: **Setup**, steps 1 and 2: pick the **Account**, then **Register with …**.
 4. **Start**. The badge says *Listening*.
-5. On another modem, such as Data2G: its adapter's address in **Modem**, and **The modem does not
-   check the band rules: I do** ticked.
+5. On another modem, such as Data2G: the modem's port with its name in front in **Modem**, such
+   as `data2g://127.0.0.1:8300`, and **The modem does not check the band rules: I do** ticked.
 
 ---
 
@@ -3921,3 +3879,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.88.0 | 2026-12-05 | §37: what the client and the gateway say when Aether on another computer wants its token, refuses the one kept, or cannot be reached. §35: the SSH tunnel to Aether's window on port 8516, as in Aether's manual. |
 | 1.88.1 | 2026-12-05 | §18: install the Mercury release the callers run, since 1.9.27 connects only to 1.9.27, and 1.9.25 and 1.9.26 only to each other (RP-4 1.11.2 §9.6). A caller on Mercury 1.9.27 could not reach a gateway on an older one. |
 | 1.89.0 | 2026-12-06 | Section 18: `gateway-helpers.bat` also starts Aether and RadioPost Gateway, and starts only what is not already running, so a double-click restarts what stopped; `data2g-host` is given its ports, 8500 and 8510, on its command line, since a Data2G still on its own 8300 finds Aether there and stops; scanning with Mercury and Data2G needs Aether 0.2.0-beta.191 or later. Section 19: a gateway with other modems on its radio starts from that file, not a shortcut. |
+| 1.90.0 | 2026-12-06 | Sections 8.4, 8.5, 17 and 18: RadioPost and RadioPost Gateway 0.1.0-beta.52 run Mercury's, Data2G's, VARA's, ARDOP's and packet's adapters themselves, named in **Modem** or **More modems** by the modem's own port with its name in front (`mercury://127.0.0.1:8400`, `data2g://127.0.0.1:8500`), so they update with the program and there is no adapter to start; *The adapters* becomes *The modems' addresses*, which says when an adapter program from the tools is still the one to use; the set-up steps, ports table, `gateway-helpers.bat`, log lines and Figures 47 and 48 lose the adapter programs. Messages: the new log lines, and an address RadioPost runs no adapter for. |

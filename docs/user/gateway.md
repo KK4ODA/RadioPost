@@ -14,10 +14,10 @@ gateway that can reach the Internet (§4).
 * **An HF radio and Aether HF 0.2.0-beta.146 or later**, set up and working with the radio as
   Aether's own manual says. Aether keys the radio, checks the band rules and sends the Morse
   identifier at the end of each session.
-  A gateway can answer on another modem instead, with no Aether: its adapter's `host:port` goes in
-  **Modem**, and **The modem does not check the band rules: I do** is ticked. For Data2G 1.0 or
-  later that is `radiopost-vara --data2g` at `127.0.0.1:8600` (the manual's *A gateway on another
-  modem*). Such a gateway neither tunes the radio nor scans.
+  A gateway can answer on another modem instead, with no Aether: the modem's own port with its
+  name in front goes in **Modem**, and **The modem does not check the band rules: I do** is
+  ticked. For Data2G 1.0 or later that is `data2g://127.0.0.1:8300`, and the gateway runs Data2G's
+  adapter itself (the manual's *A gateway on another modem*). Such a gateway neither tunes the radio nor scans.
 * **One place for the gateway's callsign: RadioPost Gateway's Setup** (below). Aether's own
   callsign, in its Setup step 1, is yours, and need not match the gateway's; do not copy the
   gateway's into Aether.
@@ -84,8 +84,11 @@ gateway makes its key; it is shown under the form. Change the copies setting lat
 again (step 2) so that the post office knows.
 
 **More modems** (wishlist W26) lets one gateway answer on several modems: Aether and Mercury on one
-radio, or Aether on HF and packet on VHF. Give each modem's RPMI adapter (`radiopost-mercury`,
-`radiopost-vara`, `radiopost-vara --data2g`, from the tools archive), one a line, as `host:port`. The gateway carries one
+radio, or Aether on HF and packet on VHF. Give each modem, one a line, by its own port with its
+name (RP-0 §9.4) in front: `mercury://127.0.0.1:8400`, `data2g://127.0.0.1:8500`, `vara-hf://`,
+`vara-fm://`, `ardop://`, `ax25://`. The gateway runs those modems' RPMI adapters itself
+(`radiopost_builtin`), so they update with it. An adapter program from the tools archive
+(`radiopost-mercury`, `radiopost-vara`) is given as its `host:port`. The gateway carries one
 session at a time: while it carries one, it tells the other modems not to answer, and a call one of
 them answered before it heard is ended (`abort`) once the session is over. Calls to partners
 (RP-7 §2) go on the first **Modem**. Every modem but Aether checks no band rules, so the gateway
@@ -402,7 +405,7 @@ status --off` stops reporting the gateway's status and withdraws what it reporte
 reports again, and `status` alone says which; a running gateway takes it within a second.
 
 `radiopost-gateway serve` answers calls with no panel at all, as before. `radiopost-gateway modem
---add 127.0.0.1:8601` has it answer on one more modem, `modem --remove` no longer, and `modems`
+--add mercury://127.0.0.1:8400` has it answer on one more modem, `modem --remove` no longer, and `modems`
 lists them; stop the gateway first. `radiopost-gateway block
 --caller N0CALL --note "why"` refuses a caller, `unblock --caller N0CALL` carries it again, and
 `blocked` lists the callers and post offices refused; a running gateway takes the change at the

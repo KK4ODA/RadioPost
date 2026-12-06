@@ -21,6 +21,7 @@ radiopost-api = { path = "../../core/api" }
 radiopost-update = { path = "../../core/update" }
 rpmi = { path = "../../core/rpmi" }
 radiopost-aether = { path = "../../adapters/aether" }
+radiopost-builtin = { path = "../../adapters/builtin" }
 # places, the GPS, terrain and HF predictions, shared with hf-predict (choosing a gateway, §§6, 8,
 # 10, 11): its libraries, by revision, until hf-predict tags them
 radioprop-hf = { git = "https://github.com/KK4ODA/hf-predict", rev = "0503d40f9a2a9577817559b1681d25b6dcf801cc" }

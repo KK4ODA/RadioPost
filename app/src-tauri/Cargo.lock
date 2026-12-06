@@ -2660,6 +2660,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "radiopost-ardop"
+version = "0.1.0-beta.51"
+dependencies = [
+ "radiopost-mercury",
+ "rpmi",
+ "serde_json",
+]
+
+[[package]]
+name = "radiopost-builtin"
+version = "0.1.0-beta.51"
+dependencies = [
+ "radiopost-aether",
+ "radiopost-ardop",
+ "radiopost-mercury",
+ "radiopost-packet",
+]
+
+[[package]]
 name = "radiopost-client"
 version = "0.1.0-beta.51"
 dependencies = [
@@ -2669,6 +2688,7 @@ dependencies = [
  "radiopost",
  "radiopost-aether",
  "radiopost-api",
+ "radiopost-builtin",
  "radiopost-update",
  "radioprop-geo",
  "radioprop-hf",
@@ -2680,6 +2700,22 @@ dependencies = [
  "tiny_http",
  "unicode-normalization",
  "ureq",
+]
+
+[[package]]
+name = "radiopost-mercury"
+version = "0.1.0-beta.51"
+dependencies = [
+ "rpmi",
+ "serde_json",
+]
+
+[[package]]
+name = "radiopost-packet"
+version = "0.1.0-beta.51"
+dependencies = [
+ "rpmi",
+ "serde_json",
 ]
 
 [[package]]

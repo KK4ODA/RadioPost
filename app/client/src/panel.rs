@@ -1349,6 +1349,9 @@ impl Panel {
                 // With `token`, its Token box: what an Aether on another computer asks for,
                 // kept for that address (an empty one removes it) and never sent back
                 let adapter = modem_or_default(&text("adapter"));
+                // a modem named with its adapter's name in front must be one whose adapter runs
+                // in this program (`mercury://…`)
+                radiopost_builtin::Builtin::of(&adapter)?;
                 let tokens = radiopost_aether::tokens::Tokens::in_dir(&self.base);
                 if let Some(token) = body["token"].as_str() {
                     tokens.set(&adapter, token)?;

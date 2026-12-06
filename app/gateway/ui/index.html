@@ -163,14 +163,14 @@
         <label title="The callsign callers call: the operator's callsign with an SSID, such as KK4ODA-1">Callsign
           <input name="callsign" placeholder="KK4ODA-1" autocomplete="off" spellcheck="false" required>
         </label>
-        <label title="Aether HF's control API on this computer (ws://127.0.0.1:8515/v1, as Aether runs it) or on another (ws://barn-pi:8515/v1), or an RPMI adapter's address (host:port)">Modem
+        <label title="Aether HF's control API on this computer (ws://127.0.0.1:8515/v1, as Aether runs it) or on another (ws://barn-pi:8515/v1); another modem's own port with its name in front, whose adapter the gateway runs itself (mercury://127.0.0.1:8400, data2g://127.0.0.1:8500, vara-hf://, vara-fm://, ardop://, ax25://); or an RPMI adapter's address (host:port)">Modem
           <input name="modem" spellcheck="false">
         </label>
         <label id="token-row" hidden title="The token in the settings of the Aether named in Modem ([control] token). Aether on another computer asks for it; Aether on this computer does not. Kept on this computer for that address alone, and never shown again. Leave it empty to keep the one kept">Token
           <input name="token" type="password" autocomplete="off" spellcheck="false">
         </label>
-        <label title="More modems the gateway answers on, one a line, given as the first is: Aether and Mercury on one radio, or HF and VHF packet on two. It carries one session at a time: while it carries one, the other modems do not answer. Calls to partners go on the first modem">More modems
-          <textarea name="more_modems" rows="2" spellcheck="false" placeholder="127.0.0.1:8601"></textarea>
+        <label title="More modems the gateway answers on, one a line, given as the first is: mercury://127.0.0.1:8400 is Mercury at its own port, its adapter run by the gateway and updated with it. Aether and Mercury on one radio, or HF and VHF packet on two. It carries one session at a time: while it carries one, the other modems do not answer. Calls to partners go on the first modem">More modems
+          <textarea name="more_modems" rows="2" spellcheck="false" placeholder="mercury://127.0.0.1:8400"></textarea>
         </label>
         <label title="The country the gateway operates in, as two letters: it decides which third-party mail it may hand over (RP-6 §5.1)">Country
           <input name="country" maxlength="2" value="US" spellcheck="false">

@@ -238,17 +238,20 @@ side by side, on one radio.
 
 ## Other modems
 
-RadioPost does not depend on Aether. It reaches a modem through an adapter, a small program that
-runs beside it ([RP-4](spec/rp-0004-modem-interface.md)). RadioPost's tools hold these:
+RadioPost does not depend on Aether. It reaches a modem through an adapter
+([RP-4](spec/rp-0004-modem-interface.md)), which RadioPost and RadioPost Gateway run inside
+themselves: the **Modem** box names the modem's own port with its name in front, such as
+`mercury://127.0.0.1:8300`, and the adapter is updated with the program. Each adapter is also a
+program in RadioPost's tools:
 
-| Modem | Adapter | Tried so far |
-|---|---|---|
-| [Aether HF](https://github.com/KK4ODA/aether-hf) | Built into RadioPost | On the air since 2026-11-12 |
-| Mercury HF | `radiopost-mercury` | On the air since 2026-11-27; on the bench, against two real Mercury modems |
-| VARA HF and VARA FM | `radiopost-vara` | Against a stand-in written from VARA's published commands |
-| Data2G 1.0 and later | `radiopost-vara --data2g` | On the bench, against two real Data2G 1.0.0-beta1 modems |
-| ARDOP (ardopcf) | `radiopost-ardop` | Against a stand-in written from ardopcf's documents and source |
-| AX.25 packet, on a TNC's AGWPE port (Dire Wolf and others) | `radiopost-packet` | Against a stand-in written from the AGWPE interface |
+| Modem | Address | Adapter program | Tried so far |
+|---|---|---|---|
+| [Aether HF](https://github.com/KK4ODA/aether-hf) | `ws://127.0.0.1:8515/v1` | `radiopost-aether` | On the air since 2026-11-12 |
+| Mercury HF | `mercury://127.0.0.1:8300` | `radiopost-mercury` | On the air since 2026-11-27; on the bench, against two real Mercury modems |
+| VARA HF and VARA FM | `vara-hf://`, `vara-fm://` | `radiopost-vara` | Against a stand-in written from VARA's published commands |
+| Data2G 1.0 and later | `data2g://127.0.0.1:8300` | `radiopost-vara --data2g` | On the bench, against two real Data2G 1.0.0-beta1 modems |
+| ARDOP (ardopcf) | `ardop://127.0.0.1:8515` | `radiopost-ardop` | Against a stand-in written from ardopcf's documents and source |
+| AX.25 packet, on a TNC's AGWPE port (Dire Wolf and others) | `ax25://127.0.0.1:8000` | `radiopost-packet` | Against a stand-in written from the AGWPE interface |
 
 Start the adapter and put its address, such as `127.0.0.1:8600`, in RadioPost's **Modem** box. A
 gateway adds its modems under **More modems**
@@ -309,16 +312,15 @@ says more.
 Aether:
 
 1. Set Data2G up with the radio, keying it by CAT, then run `data2g-host`.
-2. Run its adapter from the tools archive: `radiopost-vara --data2g`. It waits at
-   `127.0.0.1:8600` and reaches Data2G at `127.0.0.1:8300`.
-3. In RadioPost Gateway's **Setup**, put `127.0.0.1:8600` in **Modem** and tick **The modem does
-   not check the band rules: I do**. List the dial the radio stays on, with **Modem** set to
+2. In RadioPost Gateway's **Setup**, put `data2g://127.0.0.1:8300` in **Modem**, Data2G's command
+   port, and tick **The modem does not check the band rules: I do**. The gateway runs Data2G's
+   adapter itself. List the dial the radio stays on, with **Modem** set to
    **Data2G**, register, and **Start**.
 
 Keep the radio on a dial where an unattended station may send Data2G's signal. Callers need
 Data2G 1.0 or later too: 0.x does not hear 1.x. In December 2026, 1.0 is a pre-release,
-v1.0.0-beta1, listed below v0.6.1 on Data2G's releases page. `--data2g` needs a tools archive
-from RadioPost 0.1.0-beta.49 or later.
+v1.0.0-beta1, listed below v0.6.1 on Data2G's releases page. `data2g://` needs RadioPost Gateway
+0.1.0-beta.52 or later.
 [A gateway on another modem](docs/manual/manual.md#a-gateway-on-another-modem) has the steps.
 
 ### A gateway on several modems

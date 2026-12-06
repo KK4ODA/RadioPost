@@ -20,6 +20,7 @@ radiopost-update = { path = "../update" }
 radiopost-postoffice = { path = "../postoffice" }
 rpmi = { path = "../rpmi" }
 radiopost-aether = { path = "../../adapters/aether" }
+radiopost-builtin = { path = "../../adapters/builtin" }
 ed25519-dalek = "3"
 getrandom = "0.3"
 serde = { version = "1", features = ["derive"] }

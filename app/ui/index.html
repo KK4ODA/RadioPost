@@ -117,7 +117,7 @@
         </div>
         <p class="radio-at" id="listen-at" role="status" title="Where and how this station answers P2P calls, as the modem says: tell the station that will call you"></p>
         <p class="radio-at" id="beacon-at" role="status" title="What your beacon is doing, or what the last one did"></p>
-        <label title="Aether HF's control API (ws://127.0.0.1:8515/v1, as Aether runs it), or an RPMI adapter's address: radiopost-tcp for a rehearsal over the Internet, rpmi-loopback for tests with no radio">Modem
+        <label title="Aether HF's control API (ws://127.0.0.1:8515/v1, as Aether runs it); another modem's own port with its name in front, whose adapter RadioPost runs itself (mercury://127.0.0.1:8300, data2g://127.0.0.1:8300, vara-hf://, vara-fm://, ardop://, ax25://); or an RPMI adapter's address: radiopost-tcp for a rehearsal over the Internet, rpmi-loopback for tests with no radio">Modem
           <input id="adapter" value="ws://127.0.0.1:8515/v1" spellcheck="false">
         </label>
         <label id="token-row" hidden title="The token in the settings of the Aether named in Modem ([control] token). Aether on another computer asks for it; Aether on this computer does not. Kept on this computer for that address alone, and never shown again: type a new one to change it, or press Enter in the empty box to remove it">Token

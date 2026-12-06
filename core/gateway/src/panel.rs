@@ -445,6 +445,10 @@ impl Panel {
         if more_modems.contains(&modem) {
             return Err("a modem is given twice: the first is not one of the others".into());
         }
+        // a modem named with its adapter's name in front must be one whose adapter runs here
+        for m in std::iter::once(&modem).chain(&more_modems) {
+            radiopost_builtin::Builtin::of(m)?;
+        }
         let country = match text(body, "country").to_uppercase() {
             c if c.is_empty() => "US".to_owned(),
             c if c.len() == 2 && c.chars().all(|ch| ch.is_ascii_uppercase()) => c,

@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::io;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use ed25519_dalek::SigningKey;
@@ -918,42 +918,24 @@ impl Engine for Calling {
     }
 }
 
-/// The address of the modem's RPMI adapter: as given, or for Aether's control API the Aether
-/// adapter started in this process (RP-4 §9.1).
+/// The address of the modem's RPMI adapter: as given, or for a modem named with its adapter's
+/// name in front (`ws://…` for Aether, `mercury://…`, `data2g://…`), the adapter this process
+/// runs for it (`radiopost_builtin`), which updates with the gateway.
 fn adapter_for(modem: &str) -> Result<SocketAddr, String> {
-    if modem.starts_with("ws://") {
-        // one adapter for each Aether this process reaches: it serves each host in turn
-        static STARTED: OnceLock<Mutex<HashMap<String, SocketAddr>>> = OnceLock::new();
-        let mut started = STARTED
-            .get_or_init(Mutex::default)
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        if let Some(at) = started.get(modem) {
-            return Ok(*at);
-        }
-        let note: radiopost_aether::serve::Note = std::sync::Arc::new(|line: &str| {
-            radiopost::logfile::line(&format!("Aether adapter: {line}"));
-        });
-        let at = radiopost_aether::serve::listen_noting(
-            "127.0.0.1:0",
-            modem,
-            note,
-            radiopost::logfile::path(),
-        )
-        .map_err(|e| format!("cannot start the Aether adapter: {e}"))?;
-        started.insert(modem.to_owned(), at);
-        Ok(at)
-    } else {
-        modem
-            .parse()
-            .or_else(|_| {
-                std::net::ToSocketAddrs::to_socket_addrs(modem)
-                    .ok()
-                    .and_then(|mut a| a.next())
-                    .ok_or(())
-            })
-            .map_err(|()| format!("{modem} is not a modem's address"))
+    if let Some(at) =
+        radiopost_builtin::adapter_for(modem, radiopost::logfile::line, radiopost::logfile::path())?
+    {
+        return Ok(at);
     }
+    modem
+        .parse()
+        .or_else(|_| {
+            std::net::ToSocketAddrs::to_socket_addrs(modem)
+                .ok()
+                .and_then(|mut a| a.next())
+                .ok_or(())
+        })
+        .map_err(|()| format!("{modem} is not a modem's address"))
 }
 
 struct Modem {

@@ -3051,6 +3051,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "radiopost-ardop"
+version = "0.1.0-beta.51"
+dependencies = [
+ "radiopost-mercury",
+ "rpmi",
+ "serde_json",
+]
+
+[[package]]
+name = "radiopost-builtin"
+version = "0.1.0-beta.51"
+dependencies = [
+ "radiopost-aether",
+ "radiopost-ardop",
+ "radiopost-mercury",
+ "radiopost-packet",
+]
+
+[[package]]
 name = "radiopost-gateway"
 version = "0.1.0-beta.51"
 dependencies = [
@@ -3059,6 +3078,7 @@ dependencies = [
  "radiopost",
  "radiopost-aether",
  "radiopost-api",
+ "radiopost-builtin",
  "radiopost-postoffice",
  "radiopost-update",
  "rpmi",
@@ -3079,6 +3099,22 @@ dependencies = [
  "tauri-plugin-dialog",
  "tauri-plugin-updater",
  "tauri-plugin-window-state",
+]
+
+[[package]]
+name = "radiopost-mercury"
+version = "0.1.0-beta.51"
+dependencies = [
+ "rpmi",
+ "serde_json",
+]
+
+[[package]]
+name = "radiopost-packet"
+version = "0.1.0-beta.51"
+dependencies = [
+ "rpmi",
+ "serde_json",
 ]
 
 [[package]]

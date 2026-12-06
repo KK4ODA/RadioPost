@@ -8,9 +8,8 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::io;
-use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use radiopost::message::{Compression, Message};
@@ -429,33 +428,19 @@ impl Engine for Answering {
     }
 }
 
-/// The address to reach a modem at: an RPMI adapter's `host:port` as given, or for Aether HF's
-/// control API (`ws://…`) the Aether adapter (RP-4 §9.1) this program runs for it, started on first
-/// use and kept, one for each address.
+/// The address to reach a modem at: an RPMI adapter's `host:port` as given, or for a modem named
+/// with its adapter's name in front (`ws://…` for Aether HF's control API, RP-4 §9.1;
+/// `mercury://…`, `data2g://…`) the adapter this program runs for it (`radiopost_builtin`),
+/// started on first use and kept, one for each address, and updated with the program.
 pub(crate) fn adapter_for(modem: &str) -> Result<String, Error> {
-    static RUNNING: OnceLock<Mutex<HashMap<String, SocketAddr>>> = OnceLock::new();
-    if !modem.starts_with("ws://") {
-        return Ok(modem.to_owned());
-    }
-    let mut running = RUNNING
-        .get_or_init(Mutex::default)
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner);
-    if let Some(at) = running.get(modem) {
-        return Ok(at.to_string());
-    }
-    let note: radiopost_aether::serve::Note = std::sync::Arc::new(|line: &str| {
-        radiopost::logfile::line(&format!("Aether adapter: {line}"));
-    });
-    let at = radiopost_aether::serve::listen_noting(
-        "127.0.0.1:0",
+    match radiopost_builtin::adapter_for(
         modem,
-        note,
+        radiopost::logfile::line,
         radiopost::logfile::path(),
-    )
-    .map_err(|e| format!("cannot start the Aether adapter: {e}"))?;
-    running.insert(modem.to_owned(), at);
-    Ok(at.to_string())
+    )? {
+        Some(at) => Ok(at.to_string()),
+        None => Ok(modem.to_owned()),
+    }
 }
 
 /// How long a `busy` answer to `hello` is tried again: an adapter that serves one program at a

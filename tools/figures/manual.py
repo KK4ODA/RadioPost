@@ -573,7 +573,14 @@ def fig_two_modems() -> None:
         "gateway",
         tag="RadioPost Gateway",
         title="Answers on both",
-        rows=["one session at a", "time: the other", "modem does not", "answer meanwhile"],
+        rows=[
+            "one session at a",
+            "time: the other",
+            "modem does not",
+            "answer meanwhile;",
+            "runs Mercury's",
+            "adapter itself",
+        ],
         icon="antenna",
     )
     f.box(
@@ -590,22 +597,13 @@ def fig_two_modems() -> None:
     f.box(
         262,
         194,
-        142,
+        310,
         104,
         "neutral",
-        tag="radiopost-mercury",
-        title="Its adapter",
-        mono_rows=["127.0.0.1:8601"],
-    )
-    f.box(
-        430,
-        194,
-        142,
-        104,
-        "neutral",
-        tag="Mercury",
-        title="Ports 8400",
-        rows=["and 8401;", "broadcasts 8410"],
+        tag="Mercury, in More modems",
+        title="mercury://127.0.0.1:8400",
+        rows=["its data port 8401;", "broadcasts 8410"],
+        title_size=14,
     )
     f.box(
         622,
@@ -630,7 +628,6 @@ def fig_two_modems() -> None:
     )
     f.link([(214, 110), (258, 110)], "local", head=False)
     f.link([(214, 246), (258, 246)], "local", head=False)
-    f.link([(406, 246), (426, 246)], "local", head=False)
     # each modem reaches both: rigctld and the sound card
     f.link([(574, 110), (618, 110)], "local", head=False)
     f.link([(574, 246), (618, 246)], "local", head=False)
@@ -673,7 +670,15 @@ def fig_three_modems() -> None:
         "gateway",
         tag="RadioPost Gateway",
         title="Answers on three",
-        rows=["one session at a", "time: the other", "modems do not", "answer meanwhile"],
+        rows=[
+            "one session at a",
+            "time: the other",
+            "modems do not",
+            "answer meanwhile;",
+            "runs Mercury's",
+            "and Data2G's",
+            "adapters itself",
+        ],
         icon="antenna",
     )
     f.box(
@@ -690,42 +695,24 @@ def fig_three_modems() -> None:
     f.box(
         262,
         194,
-        142,
+        310,
         104,
         "neutral",
-        tag="radiopost-mercury",
-        title="Its adapter",
-        mono_rows=["127.0.0.1:8601"],
-    )
-    f.box(
-        430,
-        194,
-        142,
-        104,
-        "neutral",
-        tag="Mercury",
-        title="Ports 8400",
-        rows=["and 8401;", "broadcasts 8410"],
+        tag="Mercury, in More modems",
+        title="mercury://127.0.0.1:8400",
+        rows=["its data port 8401;", "broadcasts 8410"],
+        title_size=14,
     )
     f.box(
         262,
         324,
-        142,
+        310,
         104,
         "neutral",
-        tag="radiopost-vara",
-        title="Its adapter",
-        mono_rows=["--data2g", "127.0.0.1:8602"],
-    )
-    f.box(
-        430,
-        324,
-        142,
-        104,
-        "neutral",
-        tag="Data2G 1.0",
-        title="Ports 8500",
-        rows=["and 8501;", "KISS 8510"],
+        tag="Data2G 1.0, in More modems",
+        title="data2g://127.0.0.1:8500",
+        rows=["its data port 8501;", "KISS 8510"],
+        title_size=14,
     )
     f.box(
         622,
@@ -751,8 +738,6 @@ def fig_three_modems() -> None:
     f.link([(214, 110), (258, 110)], "local", head=False)
     f.link([(214, 246), (258, 246)], "local", head=False)
     f.link([(214, 376), (258, 376)], "local", head=False)
-    f.link([(406, 246), (426, 246)], "local", head=False)
-    f.link([(406, 376), (426, 376)], "local", head=False)
     # each modem reaches both: rigctld and the sound card
     f.link([(574, 110), (618, 110)], "local", head=False)
     f.link([(574, 246), (618, 246)], "local", head=False)
@@ -777,8 +762,8 @@ def fig_three_modems() -> None:
         38,
         510,
         [
-            "rigctld runs first, then Mercury and its adapter, then Data2G and its adapter. All"
-            " three modems key the radio through rigctld.",
+            "rigctld runs first, then Mercury and Data2G. All three modems key the radio through"
+            " rigctld.",
         ],
     )
     f.legend(560, [LOCAL, ("internet", "A cable to the radio")])
