@@ -5,8 +5,8 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.88.1 |
-| **Updated** | 2026-12-05 |
+| **Version** | 1.89.0 |
+| **Updated** | 2026-12-06 |
 | **Describes** | RadioPost 0.1.0-beta.51 |
 | **Licence** | CC BY 4.0 |
 
@@ -2384,35 +2384,64 @@ rigctld, Mercury and the adapter start in that order: Mercury needs rigctld when
 adapter needs Mercury. Aether and RadioPost Gateway can start in any order. Aether reaches rigctld
 only when it needs the radio, and the gateway tries the adapter again every 5 seconds.
 
-A file in Windows' Startup folder starts the three at each login. Open it in Notepad:
+A file in Windows' Startup folder starts them at each login: rigctld, Mercury and its adapter,
+then Aether and RadioPost Gateway. Open it in Notepad:
 
 ```
 notepad "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Startup\gateway-helpers.bat"
 ```
 
-Let Notepad create it, paste this in with your radio's numbers, Mercury's card IDs and the
-adapter's folder, and save:
+Let Notepad create it, paste this in with your radio's numbers, Mercury's card IDs and your tools
+folder in `TOOLS`, and save:
 
 ```bat
 @echo off
-start "rigctld" /min C:\Hamlib\bin\rigctld.exe -m 1042 -r COM6 -s 38400 -T 127.0.0.1
+rem The gateway's programs in order. A program already running is left alone,
+rem so running the file again starts only what is missing.
+set "TOOLS=C:\RadioPost-tools\radiopost-tools-windows-x64"
+
+call :running rigctld.exe || start "rigctld" /min C:\Hamlib\bin\rigctld.exe -m 1042 -r COM6 -s 38400 -T 127.0.0.1
 timeout /t 3 /nobreak >nul
-start "Mercury" /min /d "C:\Program Files\MercuryHF" "C:\Program Files\MercuryHF\mercury.exe" -p 8400 -b 8410 -R 2 -A 127.0.0.1:4532 -i "CAPTURE-ID" -o "PLAYBACK-ID"
+call :running mercury.exe || start "Mercury" /min /d "C:\Program Files\MercuryHF" "C:\Program Files\MercuryHF\mercury.exe" -p 8400 -b 8410 -R 2 -A 127.0.0.1:4532 -i "CAPTURE-ID" -o "PLAYBACK-ID"
 timeout /t 5 /nobreak >nul
-start "radiopost-mercury" /min C:\RadioPost-tools\radiopost-tools-windows-x64\radiopost-mercury.exe --listen 127.0.0.1:8601 --mercury 127.0.0.1:8400
+call :running radiopost-mercury.exe || start "radiopost-mercury" /min "%TOOLS%\radiopost-mercury.exe" --listen 127.0.0.1:8601 --mercury 127.0.0.1:8400
+call :running aether-hf.exe || start "" "%LOCALAPPDATA%\Aether HF\aether-hf.exe"
+timeout /t 10 /nobreak >nul
+
+rem RadioPost Gateway's program is the one in its folder that is not the uninstaller.
+set "GATEWAY="
+for %%F in ("%LOCALAPPDATA%\RadioPost Gateway\*.exe") do if /i not "%%~nxF"=="uninstall.exe" set "GATEWAY=%%~nxF"
+if not defined GATEWAY (
+  echo No RadioPost Gateway program found in "%LOCALAPPDATA%\RadioPost Gateway".
+  pause
+  exit /b 1
+)
+call :running "%GATEWAY%" || start "" "%LOCALAPPDATA%\RadioPost Gateway\%GATEWAY%"
+exit /b 0
+
+rem Whether a program of this name is running.
+:running
+tasklist /fo csv /nh /fi "imagename eq %~1" | find /i "%~1" >nul
+exit /b
 ```
 
 Here the IDs go in double quotes. `/d` starts Mercury in its own folder, so it reads `mercury.ini`
-and writes its log there.
+and writes its log there. Each line first asks Windows whether the program is already running
+(`call :running`) and starts it only if not. Keep **Answer calls when the app opens** ticked in the
+gateway's Setup, step 1, so that the gateway answers without a click. The file starts RadioPost
+Gateway itself: take out any shortcut to it from the Startup folder, or two would start.
 
 To try the file without restarting the computer:
 
-1. Close the three PowerShell windows: rigctld, Mercury and the adapter.
+1. Close the three PowerShell windows: rigctld, Mercury and the adapter. A program started by hand
+   counts as running, and the file would leave it in its window.
 2. Double-click `gateway-helpers.bat` in the Startup folder. Three minimized windows appear on
-   the taskbar.
+   the taskbar. Aether and the gateway, already open, are left alone.
 3. The gateway's log says *the adapter of 127.0.0.1:8601 went away …*, then *also listening on
    127.0.0.1:8601* once the adapter is back.
 4. In Aether, click **Key 1 s** again: the radio keys, so Aether found rigctld again.
+
+Run the file again whenever one of them has stopped: it starts that one and nothing else.
 
 #### Data2G as well
 
@@ -2440,10 +2469,12 @@ or later, and give callers the same.
 3. **Start Data2G** without a window. In PowerShell:
 
    ```
-   & 'C:\Program Files\Data2G\data2g-host.exe'
+   & 'C:\Program Files\Data2G\data2g-host.exe' --command-port 8500 --kiss-port 8510
    ```
 
-   It reads the settings saved in step 2. Leave its window open.
+   It reads the settings saved in step 2; the two ports given here take the place of the saved
+   ones. Without them, a Data2G whose saved ports are still its own, 8300, finds Aether there and
+   stops at once. Leave its window open.
 4. **Start the adapter**, `radiopost-vara.exe` from the tools archive, speaking Data2G:
 
    ```
@@ -2465,13 +2496,13 @@ ten minutes of a long one. Its Settings, Station, **CW ID** adds Morse to it. Af
 adapter waits for that burst before it lets Data2G call or beacon, so the two do not key at once.
 
 To start Data2G with Windows, add these lines to `gateway-helpers.bat`
-([Starting them with Windows](#starting-them-with-windows)), after rigctld's, or after Mercury's
-adapter when the gateway has Mercury too:
+([Starting them with Windows](#starting-them-with-windows)), just before Aether's line. A gateway
+without Mercury leaves out Mercury's line, the wait after it, and Mercury's adapter's line.
 
 ```bat
-start "Data2G" /min "C:\Program Files\Data2G\data2g-host.exe"
+call :running data2g-host.exe || start "Data2G" /min "C:\Program Files\Data2G\data2g-host.exe" --command-port 8500 --kiss-port 8510
 timeout /t 5 /nobreak >nul
-start "radiopost-vara" /min C:\RadioPost-tools\radiopost-tools-windows-x64\radiopost-vara.exe --data2g --listen 127.0.0.1:8602 --vara 127.0.0.1:8500
+call :running radiopost-vara.exe || start "radiopost-vara" /min "%TOOLS%\radiopost-vara.exe" --data2g --listen 127.0.0.1:8602 --vara 127.0.0.1:8500
 ```
 
 The adapter passed RadioPost's adapter checks on two Data2G 1.0.0-beta1 joined by pipes, and a
@@ -2576,11 +2607,13 @@ Two things to have first:
 
    Save. Aether's waterfall must still move. Set the **Output volume** as Data2G's User's Guide
    says, then close the window: only one Data2G runs at a time.
-10. **Start Data2G** without a window:
+10. **Start Data2G** without a window, on the ports of step 9:
 
     ```
-    & 'C:\Program Files\Data2G\data2g-host.exe'
+    & 'C:\Program Files\Data2G\data2g-host.exe' --command-port 8500 --kiss-port 8510
     ```
+
+    Without the two ports, a Data2G that saved its own, 8300, finds Aether there and stops.
 
 11. **Start Data2G's adapter**, in the tools folder:
 
@@ -2608,21 +2641,47 @@ Two things to have first:
     *waiting for 127.0.0.1:8602: …* means that the adapter, or Data2G behind it, is not running.
     Start the one missing and leave the gateway running: it tries again every 5 seconds.
 
-To start the five helpers at each login, put them in `gateway-helpers.bat` in Windows' Startup
-folder ([Starting them with Windows](#starting-them-with-windows)), in this order, with your
-radio's numbers, Mercury's card IDs (in double quotes here) and your tools folder:
+To start all seven at each login, the five helpers, Aether and RadioPost Gateway, put them in
+`gateway-helpers.bat` in Windows' Startup folder
+([Starting them with Windows](#starting-them-with-windows)), in this order, with your radio's
+numbers, Mercury's card IDs (in double quotes here) and your tools folder in `TOOLS`:
 
 ```bat
 @echo off
-start "rigctld" /min C:\Hamlib\bin\rigctld.exe -m 1042 -r COM6 -s 38400 -T 127.0.0.1
+rem The gateway's programs in order. A program already running is left alone,
+rem so running the file again starts only what is missing.
+set "TOOLS=C:\RadioPost-tools\radiopost-tools-windows-x64"
+
+call :running rigctld.exe || start "rigctld" /min C:\Hamlib\bin\rigctld.exe -m 1042 -r COM6 -s 38400 -T 127.0.0.1
 timeout /t 3 /nobreak >nul
-start "Mercury" /min /d "C:\Program Files\MercuryHF" "C:\Program Files\MercuryHF\mercury.exe" -p 8400 -b 8410 -R 2 -A 127.0.0.1:4532 -i "CAPTURE-ID" -o "PLAYBACK-ID"
+call :running mercury.exe || start "Mercury" /min /d "C:\Program Files\MercuryHF" "C:\Program Files\MercuryHF\mercury.exe" -p 8400 -b 8410 -R 2 -A 127.0.0.1:4532 -i "CAPTURE-ID" -o "PLAYBACK-ID"
 timeout /t 5 /nobreak >nul
-start "radiopost-mercury" /min C:\RadioPost-tools\radiopost-tools-windows-x64\radiopost-mercury.exe --listen 127.0.0.1:8601 --mercury 127.0.0.1:8400
-start "Data2G" /min "C:\Program Files\Data2G\data2g-host.exe"
+call :running radiopost-mercury.exe || start "radiopost-mercury" /min "%TOOLS%\radiopost-mercury.exe" --listen 127.0.0.1:8601 --mercury 127.0.0.1:8400
+call :running data2g-host.exe || start "Data2G" /min "C:\Program Files\Data2G\data2g-host.exe" --command-port 8500 --kiss-port 8510
 timeout /t 5 /nobreak >nul
-start "radiopost-vara" /min C:\RadioPost-tools\radiopost-tools-windows-x64\radiopost-vara.exe --data2g --listen 127.0.0.1:8602 --vara 127.0.0.1:8500
+call :running radiopost-vara.exe || start "radiopost-vara" /min "%TOOLS%\radiopost-vara.exe" --data2g --listen 127.0.0.1:8602 --vara 127.0.0.1:8500
+call :running aether-hf.exe || start "" "%LOCALAPPDATA%\Aether HF\aether-hf.exe"
+timeout /t 10 /nobreak >nul
+
+rem RadioPost Gateway's program is the one in its folder that is not the uninstaller.
+set "GATEWAY="
+for %%F in ("%LOCALAPPDATA%\RadioPost Gateway\*.exe") do if /i not "%%~nxF"=="uninstall.exe" set "GATEWAY=%%~nxF"
+if not defined GATEWAY (
+  echo No RadioPost Gateway program found in "%LOCALAPPDATA%\RadioPost Gateway".
+  pause
+  exit /b 1
+)
+call :running "%GATEWAY%" || start "" "%LOCALAPPDATA%\RadioPost Gateway\%GATEWAY%"
+exit /b 0
+
+rem Whether a program of this name is running.
+:running
+tasklist /fo csv /nh /fi "imagename eq %~1" | find /i "%~1" >nul
+exit /b
 ```
+
+A program already running is left alone, so a double-click on the file starts only what is
+missing. With **Answer calls when the app opens** ticked, the gateway answers once it opens.
 
 Before the gateway goes on the air:
 
@@ -2657,9 +2716,11 @@ Aether hears none of their frames, so the gateway keeps the radio still for them
   rigctld or FLRig. That covers the moment before the gateway has stopped the scan, and the way
   back to the first dial.
 
-This needs RadioPost Gateway and the tools folder from 0.1.0-beta.50 or later: an older adapter
-does not say a call is arriving, and the log then says *127.0.0.1:8601 does not say when a call is
-arriving (RP-4 §5): the scan holds only once it has answered one*. Once all three modems answer:
+This needs Aether 0.2.0-beta.191 or later, which can stop its scan with the radio left where it
+is; an older Aether takes the radio back to the first dial. It also needs RadioPost Gateway and the
+tools folder from 0.1.0-beta.50 or later: an older adapter does not say a call is arriving, and the
+log then says *127.0.0.1:8601 does not say when a call is arriving (RP-4 §5): the scan holds only
+once it has answered one*. Once all three modems answer:
 
 1. **Step 2.** Under **Channels**, give each dial to be scanned once with **Modem** set to
    **Aether HF**, the first the home dial. Give the same dials again for **Mercury** and for
@@ -2812,6 +2873,9 @@ as it opens. To open it when you sign in:
   `shell:startup`).
 - macOS: add it to **Login Items** (System Settings, General).
 - Linux: add it to your desktop's startup applications.
+
+A gateway with Mercury or Data2G on the same radio starts it from `gateway-helpers.bat` instead
+([Starting them with Windows](#starting-them-with-windows)), after the programs it needs.
 
 **Arranging the windows.** RadioPost Gateway, the RadioPost client and Aether each open where you
 left them. One layout for one screen: the gateway on the left, full height; Aether in **Compact**
@@ -3856,3 +3920,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.87.0 | 2026-12-05 | §4, §6, §18 and §35: Aether on another computer. Its address in **Modem**, its token in the new **Token** box (the client's under **Modem**, the gateway's in Setup, step 1), kept in `aether-tokens.json` and never shown again; Aether's `[control]` settings for it; what RadioPost says without the token; and `radiopost token` for the command line. §23: `radiopost-gateway modem --token`. §24: `aether-tokens.json`. |
 | 1.88.0 | 2026-12-05 | §37: what the client and the gateway say when Aether on another computer wants its token, refuses the one kept, or cannot be reached. §35: the SSH tunnel to Aether's window on port 8516, as in Aether's manual. |
 | 1.88.1 | 2026-12-05 | §18: install the Mercury release the callers run, since 1.9.27 connects only to 1.9.27, and 1.9.25 and 1.9.26 only to each other (RP-4 1.11.2 §9.6). A caller on Mercury 1.9.27 could not reach a gateway on an older one. |
+| 1.89.0 | 2026-12-06 | Section 18: `gateway-helpers.bat` also starts Aether and RadioPost Gateway, and starts only what is not already running, so a double-click restarts what stopped; `data2g-host` is given its ports, 8500 and 8510, on its command line, since a Data2G still on its own 8300 finds Aether there and stops; scanning with Mercury and Data2G needs Aether 0.2.0-beta.191 or later. Section 19: a gateway with other modems on its radio starts from that file, not a shortcut. |
