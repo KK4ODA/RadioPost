@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.90.0 |
+| **Version** | 1.91.0 |
 | **Updated** | 2026-12-06 |
 | **Describes** | RadioPost 0.1.0-beta.51 |
 | **Licence** | CC BY 4.0 |
@@ -2868,7 +2868,16 @@ If you tune the radio yourself, in Aether, at the radio or with **Stop** on Aeth
 scan stops and the radio stays where you put it. Aether also ends a scan when fewer than two of its
 channels are left that the radio will take. The gateway says so in its log and on **Modem**, and
 does not start the scan again by itself: you moved the radio for a reason. Click **Stop** and
-**Start** to scan again. A call to a partner ([section 22](#22-partners-forwarding-by-radio))
+**Start** to scan again.
+
+A radio that answers nothing at all, because rigctld has closed or the radio is off, does not end
+the scan from Aether 0.2.0-beta.193 on. Aether keeps the channels and waits, its scan line says
+**radio not answering**, and the scan goes on by itself when the radio answers again. The
+gateway's log says nothing of it, since what it listens on has not changed; Aether's log does. While
+the radio answers nothing, no modem on it can transmit. If rigctld has closed, run
+`gateway-helpers.bat` again ([Starting them with Windows](#starting-them-with-windows)): it starts
+rigctld and nothing else. An older Aether ended the scan, leaving the gateway on one channel until
+**Stop** and **Start**. A call to a partner ([section 22](#22-partners-forwarding-by-radio))
 stops the scan for the call and starts it again after.
 
 When a scan ends, the gateway updates its registration to the one channel the radio stays on, so
@@ -3880,3 +3889,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.88.1 | 2026-12-05 | §18: install the Mercury release the callers run, since 1.9.27 connects only to 1.9.27, and 1.9.25 and 1.9.26 only to each other (RP-4 1.11.2 §9.6). A caller on Mercury 1.9.27 could not reach a gateway on an older one. |
 | 1.89.0 | 2026-12-06 | Section 18: `gateway-helpers.bat` also starts Aether and RadioPost Gateway, and starts only what is not already running, so a double-click restarts what stopped; `data2g-host` is given its ports, 8500 and 8510, on its command line, since a Data2G still on its own 8300 finds Aether there and stops; scanning with Mercury and Data2G needs Aether 0.2.0-beta.191 or later. Section 19: a gateway with other modems on its radio starts from that file, not a shortcut. |
 | 1.90.0 | 2026-12-06 | Sections 8.4, 8.5, 17 and 18: RadioPost and RadioPost Gateway 0.1.0-beta.52 run Mercury's, Data2G's, VARA's, ARDOP's and packet's adapters themselves, named in **Modem** or **More modems** by the modem's own port with its name in front (`mercury://127.0.0.1:8400`, `data2g://127.0.0.1:8500`), so they update with the program and there is no adapter to start; *The adapters* becomes *The modems' addresses*, which says when an adapter program from the tools is still the one to use; the set-up steps, ports table, `gateway-helpers.bat`, log lines and Figures 47 and 48 lose the adapter programs. Messages: the new log lines, and an address RadioPost runs no adapter for. |
+| 1.91.0 | 2026-12-06 | Section 19, *When a scan stops*: a radio that answers nothing, because rigctld has closed or the radio is off, no longer ends the scan from Aether 0.2.0-beta.193 on; Aether waits and goes on when the radio answers again. |
