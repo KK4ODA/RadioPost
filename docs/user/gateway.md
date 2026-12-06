@@ -50,7 +50,10 @@ gateway that can reach the Internet (§4).
 * **RadioPost Gateway**, from the [releases](https://github.com/KK4ODA/RadioPost/releases): the
   installer named `RadioPost Gateway` for Windows (`…-setup.exe`), macOS (`.dmg`) or
   Linux (`.deb` or `.AppImage`). The installers are not signed yet: on Windows, SmartScreen asks
-  once (More info, then Run anyway); on macOS, open it with Control-click, then Open.
+  once (More info, then Run anyway); on macOS, open it once from System Settings, Privacy &
+  Security, Open Anyway. Version 0.1.0-beta.51 and earlier are said to be damaged on a Mac: the
+  [manual's §4](../manual/manual.md#4-installing-radiopost) has the Terminal command that opens
+  them.
 * **RadioPost**, the client, on the same computer, enrolled as you with your post office (its
   Setup, with the code your post office's operator gave you). The gateway registers in your name
   through it. With several accounts in it (its callsigns, each with its own post office), you

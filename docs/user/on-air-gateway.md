@@ -30,7 +30,10 @@ the RadioPost app, and the gateway, which its operator runs with RadioPost Gatew
 * **RadioPost**, from the [releases](https://github.com/KK4ODA/RadioPost/releases): the installer
   named `RadioPost` for Windows (`…-setup.exe`), macOS (`.dmg`) or Linux (`.deb` or
   `.AppImage`). The installers are not signed yet: on Windows, SmartScreen asks once (More info,
-  then Run anyway); on macOS, open it with Control-click, then Open.
+  then Run anyway); on macOS, open it once from System Settings, Privacy & Security, Open Anyway.
+  Version 0.1.0-beta.51 and earlier are said to be damaged on a Mac: the
+  [manual's §4](../manual/manual.md#4-installing-radiopost) has the Terminal command that opens
+  them.
   From 0.1.0-beta.5 on, RadioPost says when a newer release is out and updates itself:
   **Update and restart** at the top of its window.
 * **The Internet, once**, to enroll and to fetch the list of gateways. The tests themselves go by

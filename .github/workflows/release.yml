@@ -18,7 +18,10 @@
 # each tools archive gets a signature; client.json, gateway.json and tools.json say what the
 # release offers, and a tagged release puts them on the rolling `channel-beta` release, where the
 # programs look. A program installs only what that key signed. The installers themselves are not
-# code-signed yet: Windows' SmartScreen and macOS' Gatekeeper warn on a first install.
+# code-signed yet: Windows' SmartScreen warns on a first install, and macOS' Gatekeeper refuses the
+# app until the user opens it from Privacy & Security. The macOS apps carry an ad-hoc signature
+# (tauri.conf.json's bundle.macOS.signingIdentity "-"): without one, Gatekeeper on Apple Silicon
+# calls a downloaded app damaged and offers no way to open it (0.1.0-beta.51 and earlier).
 #
 # The notes name every change to a Stable specification since the previous v* tag, as RP-0 §8.4
 # asks of the programs that carry it: tools/announced.py reads the change-log rows added since.
@@ -310,8 +313,9 @@ jobs:
           notes="Built from ${GITHUB_SHA::7}. RadioPost is the client; RadioPost Gateway is the
           gateway, for the computer at a gateway's radio. Installed programs of 0.1.0-beta.5 and
           later say when a newer release is out and update themselves. The installers are not
-          code-signed yet: Windows' SmartScreen asks once (More info, Run anyway), and on macOS open
-          the app with Control-click, Open. The tools archive holds radiopost, radiopost-aether,
+          code-signed yet: Windows' SmartScreen asks once (More info, Run anyway). On macOS, the
+          first open says Apple could not verify the app: close that message, then click Open
+          Anyway in System Settings, Privacy & Security. The tools archive holds radiopost, radiopost-aether,
           radiopost-tcp, radiopost-mercury, radiopost-vara, radiopost-packet, radiopost-ardop, rpmi-loopback, radiopost-issue, radiopost-tester,
           radiopost-gateway, radiopost-po and radiopost-test-service. RadioPost-Manual-<version>.pdf is the user's manual
           for this release, and RadioPost-Server-Guide-<version>.pdf the guide to running a post
