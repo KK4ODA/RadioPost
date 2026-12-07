@@ -5,8 +5,8 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.92.0 |
-| **Updated** | 2026-12-06 |
+| **Version** | 1.93.0 |
+| **Updated** | 2026-12-07 |
 | **Describes** | RadioPost 0.1.0-beta.52 |
 | **Licence** | CC BY 4.0 |
 
@@ -426,7 +426,8 @@ again with a new code**.
    The box called **Call** keeps the last gateway, or the last station, you called, and **▾** at
    its right lists the others. The green **Call** button puts the station on the air. **Listen for P2P** is a switch:
    click it and it stays in, its lamp lit, and reads **Listening for P2P**. RadioPost then answers
-   station-to-station calls to your callsign until you click it again. **Modem** is where
+   station-to-station calls to your callsign until you click it again. When RadioPost starts, it
+   asks whether to switch it on ([section 10](#10-station-to-station)). **Modem** is where
    RadioPost finds Aether, `ws://127.0.0.1:8515/v1`. Change it only if Aether's control port is
    not the usual one, to call with another modem ([8.4](#84-calling-with-mercury)), or when
    Aether runs on another computer. A **Token** box then shows under it
@@ -1197,6 +1198,19 @@ Agree on a frequency and a bandwidth first.
 While the switch is on, **Call** and **Tuner tone** are greyed: the radio is listening. Click
 **Listening for P2P** to stop listening, then call.
 
+When RadioPost starts, it asks whether to listen for P2P, so a station left listening needs one
+click. **Listen for P2P** switches it on, as if you had clicked the switch: RadioPost tunes the
+radio to the P2P **Dial, MHz** and listens there, or listens where the radio is when that box is
+empty. **Not now**, or the Esc key, leaves it off. If you never listen, untick **Ask each time
+RadioPost starts**: RadioPost then asks no more, and Setup's **When RadioPost starts** brings the
+question back ([section 12](#12-setup-box-by-box)). It asks once each time it starts, not each time
+the window opens again, and only when the callsign in use has a credential. A click on **Listen
+for P2P** or **Call** before you answer also answers it.
+
+![The question when RadioPost starts, over the window: Listen for P2P? Answer P2P calls to N0CALL from now on, on 7.103 MHz. The buttons Listen for P2P and Not now, and the box Ask each time RadioPost starts, ticked](screens/client-ask-listen.png)
+
+*Figure 27. The question when RadioPost starts.*
+
 Everything else goes on while the station listens. Write, change and delete messages as usual: a
 station that calls takes what is in the outbox for it then, even a message saved a moment before.
 During a session, **Write** and the buttons that change messages are greyed until it ends.
@@ -1245,7 +1259,7 @@ stopped the scan and tuned there.
 
 ![The Station box for a station call: the callsign, the dial and the bandwidth, the band predicted unlikely to work with 80 m likely, and the dial to set by hand](screens/client-call-station.png)
 
-*Figure 27. A station call: the band predicted, on a radio whose dial Aether cannot set.*
+*Figure 28. A station call: the band predicted, on a radio whose dial Aether cannot set.*
 
 **The stations your modem heard.** In P2P, the number beside **▾** at the right of **Call** says
 how many stations your modem heard in the last half hour. Click **▾**, or press the down arrow in
@@ -1282,7 +1296,7 @@ nothing.
 
 ![The Station box on P2P with the list under Call open: on 7.101 MHz, N6CALL starred, a favourite, worked before; N2CALL at +8 dB 2 minutes ago, a beacon on rung 0, 400 Hz wide, that answers calls, running 2300 Hz, 95 km at 40 degrees; N5CALL-7 calling N3CALL; on 40 m at another dial N4CALL; on 80 m N7CALL, faded; then the heading of the stations called before](screens/client-called.png)
 
-*Figure 28. The stations your modem heard, and those you called before.*
+*Figure 29. The stations your modem heard, and those you called before.*
 
 **Beacons.** **Beacon**, beside **Call**, puts your callsign on the air, addressed to nobody, so
 that stations listening list you, with how well they hear you. It is a switch, as **Listen for P2P**
@@ -1332,7 +1346,7 @@ your home folder.
 
 ![The Station box on P2P, listening, with Beacon pressed in and its menu open under its arrow: Send a beacon now; Repeat with 15 min chosen; Only while listening for P2P ticked; Position in the beacon with Exact chosen, saying 33.78123, −84.38765 from the GPS 4 s ago; the next beacon due in 8 minutes, the last sent at 3:17 PM on 7.101 MHz, and repeating until four hours from its start](screens/client-beacon-menu.png)
 
-*Figure 29. Beacon's menu.*
+*Figure 30. Beacon's menu.*
 
 **A station's details.** A right click on a line of the list, or Shift+F10 on the line picked,
 shows what RadioPost knows of the station: how often and how strongly it was heard, on which dials
@@ -1347,7 +1361,7 @@ station in the middle, its dot larger and ringed in blue, 2 degrees of longitude
 
 ![A station's details: N4CALL heard 6 times, last 25 minutes ago, a beacon at 500 Hz; at EM78, within about 100 km, 520 km at 350 degrees; its readings on 7.083 MHz at +6, +4 and +2 dB and one on 80 m at -1 dB; Call on 7.083 MHz, Pin to the top and Show on the map](screens/client-station-details.png)
 
-*Figure 30. A station's details.*
+*Figure 31. A station's details.*
 
 **On the map.** When a station heard gave its position, the list's last line is **Show on the
 map**: the stations on the world map, bright when heard in the last half hour and faded after, and
@@ -1359,7 +1373,7 @@ move. Click a station to put it in **Call**. Escape or **Close** closes the map.
 
 ![The stations heard on the map, with Fit, + and − above it: four bright dots and a faded one around the position in use in Georgia, in the Maidenhead fields EM and FM with the coast to the east, and a note that one station heard gave no position](screens/client-heard-map.png)
 
-*Figure 31. The stations heard, on the map.*
+*Figure 32. The stations heard, on the map.*
 
 Mail addressed to the other station's address crosses. Each side keeps a record of the session.
 When you next have the Internet, a line under the Station box says how many sessions wait to be
@@ -1403,7 +1417,7 @@ You need:
 
 ![Alerts and reports: an alert sent and answered, one heard, Send a report folded, and two circles with their checks, Family's keyword shown](screens/client-alerts.png)
 
-*Figure 32. Alerts and reports.*
+*Figure 33. Alerts and reports.*
 
 ### 10.2 Set up a circle
 
@@ -1490,7 +1504,7 @@ front, and a red box shows the alert, with the dial it was heard on.
 
 ![An alert from KK4ODA in the circle Family, with Acknowledge, Call back, three quick replies and a line of your own](screens/client-alarm.png)
 
-*Figure 33. An alert arriving.*
+*Figure 34. An alert arriving.*
 
 - **Acknowledge** stops the alarm. The other station sees *seen*.
 - **Received**, **Calling you now** and **Can't now** answer with that line, and stop the alarm.
@@ -1526,7 +1540,7 @@ Anyone listening can read it.
 
 ![Send a report: a Position Report to Riverside net on its watch dial, every 15 minutes, with the line that says when it goes next and Stop](screens/client-report.png)
 
-*Figure 34. A Position Report going to a circle every 15 minutes.*
+*Figure 35. A Position Report going to a circle every 15 minutes.*
 
 A report sent again goes only while RadioPost's window is open, and for four hours at most. Each
 time, a position that was your station's own (not one you typed) is brought up to date, so the net
@@ -1557,7 +1571,7 @@ its own account, its own address and its own mail.
 
 ![One computer with three callsigns, each its own account, and a shared key, address list and log](fig/callsigns.svg)
 
-*Figure 35. Several callsigns on one computer.*
+*Figure 36. Several callsigns on one computer.*
 
 ### 11.1 Add a callsign
 
@@ -1619,7 +1633,7 @@ Click **Setup** at the bottom of the left-hand column.
 
 ![The Setup page: enrollment, post office, accept list and usual gateways](screens/client-setup.png)
 
-*Figure 36. Setup.*
+*Figure 37. Setup.*
 
 ### Enroll with your post office
 
@@ -1660,7 +1674,7 @@ Where your station is. The gateway list is in order of distance from it
 
 ![Setup's Places and GPS: two places saved, the GPS read from an iPhone over TCP, and the position in use](screens/client-places.png)
 
-*Figure 37. Places and GPS.*
+*Figure 38. Places and GPS.*
 
 The line at the top says which position is in use, and why when it is not the GPS's present fix:
 *In use: the GPS, EM73tr, 2 s ago*, or *GPS silent for 6 minutes: using Home, EM73tr.*
@@ -1710,7 +1724,7 @@ names the profile in use.
 
 ![Setup's Station profiles: a mobile profile and a home one, each value set or assumed](screens/client-stations.png)
 
-*Figure 38. Station profiles.*
+*Figure 39. Station profiles.*
 
 Each profile shows what a prediction would use at **HF** and at **VHF** and above: the power, the
 antenna and its height, its gain, and the feed line's loss, and the **Noise** where it is. A value
@@ -1733,7 +1747,7 @@ when you ask, from the Copernicus DEM's public copy, and kept on this computer.
 
 ![Setup's Terrain: what is held, the area within 50 km being prepared at 90 m, and the notices of the data held](screens/client-terrain-setup.png)
 
-*Figure 39. Terrain.*
+*Figure 40. Terrain.*
 
 The first line says what is held: tiles of a degree square, at 90 m or 30 m, their size, and the
 folder. To have the terrain before you go where there is no Internet, pick how far around the place
@@ -1751,7 +1765,7 @@ RadioPost plays a sound when something happens, and tells you about new mail by 
 
 ![Setup's Sounds and notifications: speakers chosen, a sound for each event, quiet hours, and how mail arrives](screens/client-sounds.png)
 
-*Figure 40. Sounds and notifications.*
+*Figure 41. Sounds and notifications.*
 
 **Mind the radio's sound card.** If this computer's sound goes to the radio's sound card (a
 SignaLink, or the radio's own USB audio), these sounds go on the air, and with VOX they key the
@@ -1782,6 +1796,12 @@ in Addresses ([section 13](#13-addresses-and-the-trash)). Emergency mail arrives
 Important. Only an address or a group you set can reach Time-sensitive: anyone can choose
 Emergency.
 
+### When RadioPost starts
+
+**Ask whether to listen for P2P**: ticked, RadioPost asks each time it starts whether to listen
+for P2P ([section 10](#10-station-to-station)). Untick it and RadioPost starts with
+**Listen for P2P** off and asks nothing. It holds for every callsign on this computer.
+
 ### Forms kept here
 
 The forms your group made, kept on this computer for every callsign it works. RadioPost's own
@@ -1800,7 +1820,7 @@ their labels, and gives the form to any station that asks for it.
 
 ![Setup's Forms kept here: two forms of groups' own, each with Export and Remove, and Import a form](screens/client-forms-kept.png)
 
-*Figure 41. Forms kept here.*
+*Figure 42. Forms kept here.*
 
 ### This device's key, Credential, Post offices trusted
 
@@ -1886,7 +1906,7 @@ address goes on the air; and only its **senders** may write to it.
 
 ![Lists in Addresses: the county's ARES list, and who has the instructions sent to it](screens/client-lists.png)
 
-*Figure 42. A list, and who has its mail.*
+*Figure 43. A list, and who has its mail.*
 
 **Lists**, under Groups, shows the lists that name you, as your post office last gave them. Click
 **Refresh** to ask it again, over the Internet. **You are** says what you are on each list:
@@ -1947,7 +1967,7 @@ RadioPost keeps working when the Internet fails at a gateway.
 
 ![Before: the post office copies your mail to your usual gateway. During: the gateway serves the copies and keeps what you send. After: it reports](fig/cutoff.svg)
 
-*Figure 43. When the Internet is down.*
+*Figure 44. When the Internet is down.*
 
 **Before.** Name your usual gateways in Setup ([section 12](#usual-gateways)). Your post office
 then copies each new message for you to them as it arrives.
@@ -1990,7 +2010,7 @@ licensed operator can run one.
 
 ![Two users call the gateway by radio; the gateway's computer runs RadioPost Gateway and Aether HF and reaches each caller's post office](fig/gateway.svg)
 
-*Figure 44. A gateway station.*
+*Figure 45. A gateway station.*
 
 A gateway is usually left answering with nobody at the radio. It is then under **automatic
 control**, and the rules for that apply ([The rules](#36-the-rules)).
@@ -2031,13 +2051,13 @@ Open RadioPost Gateway. Until it is set up and registered, it says what is missi
 
 ![A new RadioPost Gateway: the notice says it is not set up, with Set up the gateway](screens/gateway-first.png)
 
-*Figure 45. RadioPost Gateway before setup.*
+*Figure 46. RadioPost Gateway before setup.*
 
 Click **Set up the gateway**. Setup has three steps.
 
 ![The gateway's Setup page: the gateway, its registration with two channels, and post offices](screens/gateway-setup.png)
 
-*Figure 46. Setting up the gateway.*
+*Figure 47. Setting up the gateway.*
 
 ### Step 1. The gateway
 
@@ -2257,7 +2277,7 @@ each would take the modem from the other.
 
 ![The gateway's computer: RadioPost Gateway reaches Aether directly and Mercury through the adapter it runs itself; both modems key the radio through rigctld and share its sound card](fig/two-modems.svg)
 
-*Figure 47. Aether and Mercury on one radio.*
+*Figure 48. Aether and Mercury on one radio.*
 
 Both modems hear the radio's receive audio all the time, and only one transmits at a time. Only
 one program can hold the radio's CAT port, so both key the radio through rigctld, Hamlib's radio
@@ -2507,7 +2527,7 @@ been tried on the air yet. A report from your gateway is welcome.
 
 ![The gateway's computer: RadioPost Gateway reaches Aether directly, and Mercury and Data2G through the adapters it runs itself; all three modems key the radio through rigctld and share its sound card](fig/three-modems.svg)
 
-*Figure 48. Aether, Mercury and Data2G on one radio.*
+*Figure 49. Aether, Mercury and Data2G on one radio.*
 
 These steps put the two sections above together, in order, for a gateway that answers on all three
 modems. They set up an FTDX10 on Windows, its CAT on COM6 at 38400 baud: use your own radio's
@@ -2735,7 +2755,7 @@ Click **Start**, at the top. The gateway claims its callsign at Aether and liste
 
 ![The RadioPost Gateway window with numbered marks on its parts](screens/gateway-window.png)
 
-*Figure 49. The RadioPost Gateway window.*
+*Figure 50. The RadioPost Gateway window.*
 
 1. **The gateway's callsign**, and the account it is registered under. To its left, beside
    *RadioPost Gateway*, is the version you are running.
@@ -2802,7 +2822,7 @@ While a session runs, a box shows who called, the account, since when, and the m
 
 ![The window during a session, with the Session under way box and its Disconnect button](screens/gateway-session.png)
 
-*Figure 50. A session at the gateway.*
+*Figure 51. A session at the gateway.*
 
 **Ending one session.** The box has a button that ends this session only. The gateway goes on
 answering:
@@ -2947,7 +2967,7 @@ text), each session waiting to be reported with its last try, and the last repor
 
 ![The Partners, Callers refused and Copies placed ahead panels, opened](screens/gateway-held.png)
 
-*Figure 51. What the gateway holds, its partners and the callers it refuses.*
+*Figure 52. What the gateway holds, its partners and the callers it refuses.*
 
 ## 22. Partners: forwarding by radio
 
@@ -3087,7 +3107,7 @@ on this tab.
 
 ![The Applications tab: one application waiting with its licence check, and the Decided list](screens/desk-applications.png)
 
-*Figure 52. Applications.*
+*Figure 53. Applications.*
 
 Each application shows the person's name, callsign and when they asked, the **Address** they
 want, their **Email now**, and what the post office found of the callsign:
@@ -3131,7 +3151,7 @@ the mailbox was made (*mailbox*, or *no mailbox* in red) and the applicant email
 
 ![The Accounts tab: five accounts with their names, devices and mail waiting](screens/desk-accounts.png)
 
-*Figure 53. Accounts.*
+*Figure 54. Accounts.*
 
 Every account, one a row:
 
@@ -3176,7 +3196,7 @@ gateway off the air for good, use **Unregister** on the **Gateways** tab instead
 
 ![The Gateways tab: two gateways, the account each was registered from, and Unregister](screens/desk-gateways.png)
 
-*Figure 54. Gateways.*
+*Figure 55. Gateways.*
 
 The **Gateways** tab lists each gateway registered with your post office, one a row:
 
@@ -3197,7 +3217,7 @@ gateway's operator can also unregister it from RadioPost Gateway
 
 ![The Lists tab: the county's ARES list and a net control list, each with its owners, senders, members and mailbox at the mail server](screens/desk-lists.png)
 
-*Figure 55. Lists.*
+*Figure 56. Lists.*
 
 The **Lists** tab makes your post office's lists ([section 13](#lists)). A list is an address here
 whose mail goes to its members; only its senders may write to it.
@@ -3225,7 +3245,7 @@ that exists. Use it for someone you know holds the callsign.
 
 ![The New code tab: an address, a callsign and a name filled in, the licence checked, and the code made](screens/desk-code.png)
 
-*Figure 56. Making a code.*
+*Figure 57. Making a code.*
 
 1. Open **New code**.
 2. Fill in:
@@ -3275,7 +3295,7 @@ Know only post offices whose operators you trust to check callsigns. At first no
 
 ![The Post offices tab: one post office known, one seen, none blocked](screens/desk-others.png)
 
-*Figure 57. Other post offices.*
+*Figure 58. Other post offices.*
 
 - **Known**: the post offices you know, who runs each, when its records were last fetched, and
   whether DNSSEC signed them. They are fetched again every six hours. **Forget** stops knowing one;
@@ -3296,7 +3316,7 @@ when a check turns red, and again when all pass.
 
 ![The Health tab: eleven checks passed and one amber line about backups](screens/desk-health.png)
 
-*Figure 58. Health.*
+*Figure 59. Health.*
 
 Each line is one check:
 
@@ -3325,7 +3345,7 @@ The **Server** tab lets you look after the server without logging in to it.
 
 ![The Server tab: the jobs, one with its output open, and When you need more](screens/desk-server.png)
 
-*Figure 59. Jobs and a terminal.*
+*Figure 60. Jobs and a terminal.*
 
 **Jobs** are a fixed list of tasks the server's administrator account runs for you:
 
@@ -3360,7 +3380,7 @@ says the one command to run on the server, once.
 
 ![The Backups and DKIM keys boxes on the Server tab](screens/desk-backups.png)
 
-*Figure 60. Backups and DKIM keys.*
+*Figure 61. Backups and DKIM keys.*
 
 ### Backups
 
@@ -3417,7 +3437,7 @@ when they are older than 180 days.
 
 ![The Settings tab: applications, licence lookups, mailboxes and this post office](screens/desk-settings.png)
 
-*Figure 61. Settings.*
+*Figure 62. Settings.*
 
 ### Applications
 
@@ -3559,6 +3579,7 @@ These notes follow the US rules (Part 97). Check your own country's.
 |---|---|
 | **Call** and **Listen for P2P** are greyed | This callsign has no credential yet: enroll it ([section 5](#5-getting-an-account)). |
 | **Call** is greyed, and **Listening for P2P** is in | The station is listening for P2P calls. Click **Listening for P2P** to stop, then call ([section 10](#10-station-to-station)). |
+| RadioPost no longer asks whether to listen for P2P when it starts | **Ask each time RadioPost starts** was unticked. In **Setup**, **When RadioPost starts**, tick **Ask whether to listen for P2P** ([section 12](#12-setup-box-by-box)). It never asks for a callsign with no credential. |
 | **Listening for P2P** is in, its lamp amber; the state reads *Waiting for the modem* | RadioPost cannot reach Aether. Start Aether, or check the **Modem** box. RadioPost tries again every 5 seconds and listens as soon as Aether answers. Point at the state to see why. |
 | *cannot reach the modem's adapter at ws://127.0.0.1:8515/v1* | Start Aether. Check the **Modem** box. |
 | *the modem at ws://barn-pi:8515/v1 cannot be reached: Aether asks for the token in its settings …* | Aether runs on another computer, with a token in its `station.toml`. Type that token in the **Token** box under **Modem** and press Enter ([35](#35-radiopost-and-aether-hf)). |
@@ -3688,7 +3709,7 @@ Aether's **Send files…** on its Log tab. It sends Aether's recording with both
 | List | An address at your post office whose mail goes to all its members. Only its senders may write to it; its owners change it. |
 | Known post office | Another post office whose word your post office takes that its users are licensed. |
 | Link budget | What reaches a radio: the power, less the losses on the way, plus the antennas' gains. The margin is what is left over what the modem needs. |
-| Listen for P2P | A switch. While it is in, reading **Listening for P2P**, other clients can call you directly, station to station; after each session RadioPost listens again, until you click it again. Meanwhile you write, change and delete messages as usual. A gateway on your station goes on answering its own callsign. |
+| Listen for P2P | A switch. While it is in, reading **Listening for P2P**, other clients can call you directly, station to station; after each session RadioPost listens again, until you click it again. Meanwhile you write, change and delete messages as usual. A gateway on your station goes on answering its own callsign. When RadioPost starts, it asks whether to switch it on. |
 | Operator (of a post office) | Someone who runs a post office: approves accounts and gives codes. |
 | Partner | Another gateway this one forwards mail to by radio when cut off. |
 | Post office | The server that keeps your mailbox and exchanges email with the world. |
@@ -3717,8 +3738,8 @@ Aether's **Send files…** on its Log tab. It sends Aether's recording with both
 **Station to station**
 
 1. Agree on a frequency. The one who answers types it in **Dial, MHz** and clicks
-   **Listen for P2P**, which tunes there and answers 500 and 2300 Hz calls. It stays on until
-   clicked again.
+   **Listen for P2P**, which tunes there and answers 500 and 2300 Hz calls, or answers
+   **Listen for P2P** when RadioPost asks at start. It stays on until clicked again.
 2. The other chooses **P2P (another client's station)**, types the callsign, the **Dial, MHz** and the
    **Bandwidth**, or picks a station heard or called before under **▾**, then **Call**.
 3. With a station that runs a gateway, call its operator's own callsign, not the gateway's.
@@ -3906,3 +3927,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.90.0 | 2026-12-06 | Sections 8.4, 8.5, 17 and 18: RadioPost and RadioPost Gateway 0.1.0-beta.52 run Mercury's, Data2G's, VARA's, ARDOP's and packet's adapters themselves, named in **Modem** or **More modems** by the modem's own port with its name in front (`mercury://127.0.0.1:8400`, `data2g://127.0.0.1:8500`), so they update with the program and there is no adapter to start; *The adapters* becomes *The modems' addresses*, which says when an adapter program from the tools is still the one to use; the set-up steps, ports table, `gateway-helpers.bat`, log lines and Figures 47 and 48 lose the adapter programs. Messages: the new log lines, and an address RadioPost runs no adapter for. |
 | 1.91.0 | 2026-12-06 | Section 19, *When a scan stops*: a radio that answers nothing, because rigctld has closed or the radio is off, no longer ends the scan from Aether 0.2.0-beta.193 on; Aether waits and goes on when the radio answers again. |
 | 1.92.0 | 2026-12-06 | Section 4, *Installing RadioPost*: on macOS, the app is opened the first time from **System Settings**, **Privacy & Security**, **Open Anyway**; the macOS apps now carry an ad-hoc signature. RadioPost 0.1.0-beta.51 and earlier, which carried none, are said to be damaged on a Mac with Apple Silicon, and the section gives the Terminal command that opens them. Control-click, **Open** had been the advice: it does not open an app macOS calls damaged, and macOS 15 dropped it. |
+| 1.93.0 | 2026-12-07 | When RadioPost starts, it asks whether to listen for P2P: **Listen for P2P** or **Not now**, and **Ask each time RadioPost starts** (§6, §10, new Figure 27; later figures renumbered). §12: *When RadioPost starts*, whose **Ask whether to listen for P2P** turns the question off and on. §37, §39, §40 to match. |

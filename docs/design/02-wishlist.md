@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | **Status** | Draft |
-| **Version** | 0.3.69 |
-| **Updated** | 2026-12-05 |
+| **Version** | 0.3.70 |
+| **Updated** | 2026-12-07 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | **Follows** | [The detailed design](00-detailed-design.md), §9 and §10 |
@@ -536,7 +536,7 @@ Leave the client answering station-to-station calls, not just the first.
 | Requested by | The editor, from [the on-air tests guide](../user/on-air-tests.md), §7: *Listen* answers one call, then stops. The author, 2026-11-18, after the 40 m sessions from the mobile to the house: the house's client had stopped listening after one P2P session, and the mobile's next calls went unanswered. Requesters: 1. |
 | Component | Client. |
 | Compatibility | **Fits today**: `listen` (RP-4 §4) stays on. |
-| Existing coverage | **Implemented** (2026-11-18): **Listen for P2P** is a switch that stays on (`aria-pressed`, a lamp, **Listening for P2P**) until it is pressed again. The client keeps its connection to the modem, its callsigns claimed and `listen` on, across sessions (`session::keep_listening`), so Aether never stops answering them (a claim ends with its connection, Aether's ADR-0106 §2.1); a connection that failed is opened again, and a modem that is away is tried every 5 s. The command line's `listen` still answers one call. |
+| Existing coverage | **Implemented** (2026-11-18): **Listen for P2P** is a switch that stays on (`aria-pressed`, a lamp, **Listening for P2P**) until it is pressed again. The client keeps its connection to the modem, its callsigns claimed and `listen` on, across sessions (`session::keep_listening`), so Aether never stops answering them (a claim ends with its connection, Aether's ADR-0106 §2.1); a connection that failed is opened again, and a modem that is away is tried every 5 s. The command line's `listen` still answers one call. When the panel's program starts, the page asks once whether to listen (asked for 2026-11-20, built 2026-12-07): the panel keeps the question open once a run (`ask_listen` in its state, closed by `POST /api/asked`, Listen or a call), and `ask_listen` false in `notify.json` (the question's box, Setup's *When RadioPost starts*) turns it off. |
 | Dependencies | None. |
 | Effort | Small. |
 | Priority | **Medium.** Station-to-station tests are what testers do first. |
@@ -1389,3 +1389,4 @@ not lost. A wish is reconsidered on new evidence, not on being asked again by th
 | 0.3.67 | 2026-11-30 | W60: email to a list built too (D55, RP-6 1.5.0 §2.7). |
 | 0.3.68 | 2026-12-02 | G25: a gateway's record updated with `PUT`, no longer registered again at each change of its scan (RP-5 1.10.0 §6.4); the desk shows one line a device key. |
 | 0.3.69 | 2026-12-05 | W20: Data2G built (RP-4 1.10.0 §9.7, the modem name `data2g` in RP-0 1.7.0 §9.4); W26: Data2G as a gateway's third modem. |
+| 0.3.70 | 2026-12-07 | W15's coverage, at the author's ask: the client asks when it starts whether to listen for P2P. |

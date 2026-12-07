@@ -741,6 +741,7 @@ function clientApi(world) {
                 radio_hz: 7101000, scanned_hz: [], reports: [],
                 repeat: world.repeat ? REPEATING : null};
       case "notify": return NOTIFY;
+      case "asked": return {};
       case "backups": return {on: true, computer: "shack-pc", folder: "D:\\RadioPost backups",
         key: "k1", key_file: "C:\\Users\\you\\.radiopost\\backup.key",
         fetched: {at: T - 9 * DAY, name: "radiopost.org-2026-11-05.rpbackup", bytes: 40100000,
@@ -855,9 +856,15 @@ function gatewayApi(world) {
 
 // ── serving a page with its API answered here ───────────────────────────────────────────────
 
-async function open(browser, {ui, api, width = 1280, height = 800}) {
+async function open(browser, {ui, api, width = 1280, height = 800, storage = null}) {
   const context = await browser.newContext({viewport: {width, height}, deviceScaleFactor: 2,
     colorScheme: "light", locale: "en-US", timezoneId: "America/New_York"});
+  // what the page keeps in the browser (a dial typed before), there before its script runs
+  if (storage) {
+    await context.addInitScript((kept) => {
+      for (const [name, value] of Object.entries(kept)) localStorage.setItem(name, value);
+    }, storage);
+  }
   // the clock and the API are the context's, so a window the page opens has them too
   await context.clock.setFixedTime(NOW);
   await context.route(`${ORIGIN}/**`, async (route) => {
@@ -1207,6 +1214,18 @@ const SHOTS = {
     await spreadLog(page, "log", T - 1300, 19);
     await page.waitForTimeout(300);
     await shot(page, "client-listening", ".station");
+    await context.close();
+  },
+
+  // the question when RadioPost starts: listen for P2P? With 7.103 MHz in P2P's Dial, MHz
+  async "client-ask-listen"(browser) {
+    const world = clientWorld({state: {ask_listen: true}});
+    const {page, context} = await open(browser, {ui: CLIENT_UI, api: clientApi(world),
+                                                 height: 900,
+                                                 storage: {"radiopost.dial": "7.103"}});
+    await spreadLog(page, "log", T - 1300, 19);
+    await page.waitForTimeout(300);
+    await shot(page, "client-ask-listen");
     await context.close();
   },
 

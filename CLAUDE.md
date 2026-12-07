@@ -198,7 +198,13 @@ HF (`KK4ODA/aether-hf`), but RadioPost is modem-independent.
   connection, so closing it after each session had stopped the answering), opens a failed one
   again, tries a modem that is away every 5 s, and opens the home afresh at each call; the panel's
   `Activity.listen` is the switch and `held` why it cannot listen. `answer` (the command line's
-  `listen`) still answers one call. Tested in `tests/listening.rs`.
+  `listen`) still answers one call. Tested in `tests/listening.rs`. When the program starts the
+  page asks once whether to listen (asked for 2026-11-20, built 2026-12-07): the panel's `asked`
+  keeps the question open once a run (`ask_listen` in `/api/state`; closed by `POST /api/asked` or
+  `take_station`, so a reload does not ask again), the page asks only with a credential, and
+  listens after the start-up tune's first try (`startTuned`) and once a renewal, an alert or a
+  beacon has ended (the Listen button's own request, `startListening`, with the P2P dial);
+  `ask_listen` false in `notify.json` (Setup's *When RadioPost starts*) turns it off.
   **P2P made plain** (D47, RP-4 1.6.0, 2026-11-24): the Aether adapter asks `bandwidth.set {hz:
   widest, listening: true}` while its host listens (Aether 0.2.0-beta.174 holds it per connection,
   below an external program's own, and drops it with the connection; `listen_wide` from
