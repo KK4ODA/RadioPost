@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | **Status** | Accepted, built |
-| **Version** | 0.3.0 |
-| **Updated** | 2026-12-05 |
+| **Version** | 0.3.1 |
+| **Updated** | 2026-12-08 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | **Follows** | [The wishlist](02-wishlist.md), W50 |
@@ -287,13 +287,27 @@ cover:
   It covers the gap between another modem's first transmission and the gateway's stop, and the way
   home, which the gateway's `stay` cannot.
 
+Word of a call can come after the scan has moved the radio away from it (2026-12-08, from
+KK4ODA-1's sessions with KG9NI of 2026-12-07). Data2G says `PENDING` a second or more after the
+audio it heard: 6 of its 20 notices that day came 0.14 to 0.42 s after a move and were about the
+dial left, and those 1.7 s or more after a move were about the new one. And a move under way when
+the gateway's stop arrives still ends: Aether's run loop waits about 0.65 s for rigctld to answer
+a move, and answers the stop after it. 8 of the day's 145 holds left the radio on the wrong dial,
+and the session at 21:03 was lost. So the gateway keeps when it learned of each move
+(`Modem::dial_is`); word of a call less than 1 s after one (`NOTICE_LAG`, between the two
+groups) is taken to be about the dial left (`heard_on`), and when the radio is elsewhere once
+the scan has stopped, the gateway tunes it to the dial the call was heard on (RP-4 §4.1) and says
+so. RP-4 and Aether are unchanged.
+
 A Data2G caller keeps trying as long as the record says: its adapter turns `call_s` into Data2G's
 `RETRIES`, from Data2G's tries timed on 1.0.0-beta1 (`caps.call_s`). Mercury has no such command,
 and a client calling on it says the call may end too soon.
 
 Tested: the bridges' tests for each modem's `PENDING`; `several_modems.rs`'s
 `the_scan_holds_while_another_modems_call_arrives_and_while_it_is_carried` (a scanning loopback
-beside a second, the hold, the 15 s, a carried session, every stop with `stay`); Aether's
+beside a second, the hold, the 15 s, a carried session, every stop with `stay`) and
+`the_scan_holds_on_the_dial_the_call_was_heard_on_when_word_of_it_follows_a_move` (word 0.2 s
+after a move tunes the radio back, 1.5 s after does not); Aether's
 `the_radio_stays_while_another_program_keys_it_and_a_while_after`; the scan conversation's stop
 with `stay`. On real Data2G 1.0.0-beta1, `arriving` came 0.8 s before `connected`. Not yet on the
 air.
@@ -310,3 +324,4 @@ air.
 | 0.2.0 | 2026-11-17 | Built (§9), after Aether's scan passed its harness: RP-4 and RP-5 1.1.0 with their vectors, the simulated channel's scan, the Aether adapter, the gateway, the client and A-06. |
 | 0.2.1 | 2026-12-02 | §9: the record is updated with `PUT /gateways/{callsign}` (RP-5 1.10.0), no longer registered again with `POST`, which issued a credential at each change of the scan. |
 | 0.3.0 | 2026-12-05 | §10: other modems on the scanned radio. RP-4 1.11.0's `arriving` and `scan` `stay`, the gateway's hold, Aether's scan kept still while the radio transmits for another program (its ADR-0129 §18), and Data2G's `call_s` by `RETRIES`. |
+| 0.3.1 | 2026-12-08 | §10: the hold puts the radio back on the dial a call was heard on when word of it came less than 1 s after a move, or a move under way ended after the stop. From KK4ODA-1's sessions of 2026-12-07. |

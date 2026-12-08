@@ -31,7 +31,9 @@ HF (`KK4ODA/aether-hf`), but RadioPost is modem-independent.
   listens with nothing of its own up; the gateway's `ScanHold` stops Aether's scan with `stay`
   (`Modem::stop_scan(true)`, `Host::scan_stop_staying`; a partner call's stop still goes home) on
   `arriving` or a call another modem answered, and scans again 15 s after (`SCAN_AGAIN_AFTER`; an
-  arrival left 60 s is over); Setup's scan list is the dials of Aether's channels, each once
+  arrival left 60 s is over); word of a call less than 1 s after a move (`NOTICE_LAG`; Data2G's
+  `PENDING` lags its audio) or a move that ends after the stop leaves the radio tuned back to the
+  dial the call was heard on (`heard_on`, `Modem::dial_is`, §10, 2026-12-08); Setup's scan list is the dials of Aether's channels, each once
   (`scanDials`), and Aether's ADR-0129 §18 keeps the radio still while it transmits for another
   program. The Data2G adapter turns `call_s` into `RETRIES` (`data2g_retries`: 10 s, then 12.6 s
   a try, 5 to 20 retries; 5 put back after).

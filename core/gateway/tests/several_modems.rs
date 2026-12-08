@@ -323,15 +323,27 @@ fn a_gateway_answers_on_two_modems_one_session_at_a_time() {
     let _ = std::fs::remove_dir_all(dir.as_path() as &Path);
 }
 
-#[test]
-#[allow(clippy::too_many_lines, reason = "one scan, held twice, told in order")]
-fn the_scan_holds_while_another_modems_call_arrives_and_while_it_is_carried() {
-    // W26 and W50, RP-4 1.11.0 `arriving`: Mercury or Data2G shares the scanning radio, and the
-    // scan must not move it while a call to them arrives or is carried
-    let dir = scratch("scan-beside");
+/// A gateway scanning [`DIALS`] on its first modem, with a second modem on the same radio that
+/// cannot say when a call is arriving, its user `N1CALL` on the second modem's channel.
+struct Beside {
+    dir: std::path::PathBuf,
+    running: Arc<radiopost_postoffice::serve::Running>,
+    po_key: ed25519_dalek::SigningKey,
+    user_two: SocketAddr,
+    a: Tap,
+    b: Tap,
+    rx: Receiver<String>,
+    _channels: (Server, Server),
+}
+
+/// The dials the gateway's first modem scans in [`Beside`].
+const DIALS: [u64; 2] = [7_101_000, 3_590_000];
+
+fn scanning_beside(name: &str) -> Beside {
+    let dir = scratch(name);
     let (running, base, po_key) = post_office(&dir.join("po"));
-    let (_one, _user_one, gateway_one) = channel_scanning("WD5EMA", true);
-    let (_two, user_two, gateway_two) = channel("N1CALL");
+    let (one, _user_one, gateway_one) = channel_scanning("WD5EMA", true);
+    let (two, user_two, gateway_two) = channel("N1CALL");
     let (a, b) = (Tap::new(gateway_one), Tap::new(gateway_two));
     let _operator = client(
         &dir.join("kk4oda"),
@@ -343,7 +355,6 @@ fn the_scan_holds_while_another_modems_call_arrives_and_while_it_is_carried() {
     let gw = dir.join("gateway");
     std::fs::create_dir_all(&gw).expect("a directory");
     station::write(&gw, "key.hex", &radiopost::cbor::hex(&key().to_bytes())).expect("written");
-    let dials = [7_101_000_u64, 3_590_000];
     station::Settings {
         callsign: "KK4ODA-1".into(),
         modem: a.at.to_string(),
@@ -359,12 +370,12 @@ fn the_scan_holds_while_another_modems_call_arrives_and_while_it_is_carried() {
         copies: None,
         partners: Vec::new(),
         windows: Vec::new(),
-        scan: dials.to_vec(),
+        scan: DIALS.to_vec(),
     }
     .save(&gw)
     .expect("saved");
     // each dial for both modems: Mercury's channels share the scanned radio
-    let channels: Vec<Value> = dials
+    let channels: Vec<Value> = DIALS
         .iter()
         .flat_map(|hz| {
             ["aether", "mercury"]
@@ -391,13 +402,51 @@ fn the_scan_holds_while_another_modems_call_arrives_and_while_it_is_carried() {
         &rx,
         &format!("{} does not say when a call is arriving", b.at),
     );
-    let scans = |tap: &Tap| -> Vec<Value> {
-        tap.asked()
-            .into_iter()
-            .filter(|m| m["op"] == "scan")
-            .map(|m| m["dials"].clone())
-            .collect()
-    };
+    Beside {
+        dir,
+        running,
+        po_key,
+        user_two,
+        a,
+        b,
+        rx,
+        _channels: (one, two),
+    }
+}
+
+/// The dials of the `scan` requests the gateway sent through `tap`, in order.
+fn scans(tap: &Tap) -> Vec<Value> {
+    tap.asked()
+        .into_iter()
+        .filter(|m| m["op"] == "scan")
+        .map(|m| m["dials"].clone())
+        .collect()
+}
+
+/// The dials the gateway asked the radio to be tuned to through `tap`, in order.
+fn tunes(tap: &Tap) -> Vec<u64> {
+    tap.asked()
+        .into_iter()
+        .filter(|m| m["op"] == "tune")
+        .filter_map(|m| m["dial_hz"].as_u64())
+        .collect()
+}
+
+#[test]
+fn the_scan_holds_while_another_modems_call_arrives_and_while_it_is_carried() {
+    // W26 and W50, RP-4 1.11.0 `arriving`: Mercury or Data2G shares the scanning radio, and the
+    // scan must not move it while a call to them arrives or is carried
+    let Beside {
+        dir,
+        running,
+        po_key,
+        user_two,
+        a,
+        b,
+        rx,
+        _channels,
+    } = scanning_beside("scan-beside");
+    let dials = DIALS;
     assert_eq!(scans(&a), [json!(dials)]);
 
     // a call may be arriving on the second modem: the scan stops, the first modem holds
@@ -460,5 +509,64 @@ fn the_scan_holds_while_another_modems_call_arrives_and_while_it_is_carried() {
         .collect();
     assert_eq!(stops.len(), 2, "{stops:?}");
     assert!(stops.iter().all(|m| m["stay"] == true), "{stops:?}");
+    // the radio had not moved since the scan began: it was never tuned back
+    assert_eq!(tunes(&a), [0_u64; 0], "{:?}", a.asked());
+    let _ = std::fs::remove_dir_all(dir.as_path() as &Path);
+}
+
+#[test]
+fn the_scan_holds_on_the_dial_the_call_was_heard_on_when_word_of_it_follows_a_move() {
+    // KK4ODA-1, 2026-12-07: Data2G says a call is arriving a second or more after the audio it
+    // heard, and the scan may have moved the radio meanwhile. The radio goes back to the dial
+    // the call came in on, not left on the one the scan had just moved to.
+    // the channels are bound, not left to `..`, which would end them with this statement
+    let Beside {
+        dir,
+        a,
+        b,
+        rx,
+        _channels,
+        ..
+    } = scanning_beside("scan-beside-moved");
+    // the scan moves the radio to 3.590 MHz (as the modem says, in the gateway's way: the
+    // loopback's scan never moves), and word of a call comes 0.2 s later
+    a.say(&json!({"op": "dial", "dial_hz": DIALS[1]}).to_string());
+    thread::sleep(Duration::from_millis(200));
+    b.say(&json!({"op": "arriving", "on": true}).to_string());
+    let lines = until(&rx, "the radio goes back to");
+    assert!(
+        lines.iter().any(|l| l
+            == &format!(
+                "the scan holds on 7.101 MHz: a call may be arriving on {}",
+                b.at
+            )),
+        "{lines:#?}"
+    );
+    assert_eq!(
+        lines.last().map(String::as_str),
+        Some(
+            "the radio goes back to 7.101 MHz, where the call was heard: the scan had just moved it to 3.590 MHz"
+        )
+    );
+    assert_eq!(scans(&a), [json!(DIALS), json!([])]);
+    assert_eq!(tunes(&a), [DIALS[0]]);
+
+    // it came to nothing; once the scan runs again, word of a call long after a move is about
+    // where the radio is: it stays there
+    b.say(&json!({"op": "arriving", "on": false}).to_string());
+    until(&rx, "scanning again: 7.101, 3.590 MHz");
+    a.say(&json!({"op": "dial", "dial_hz": DIALS[1]}).to_string());
+    thread::sleep(Duration::from_millis(1_500));
+    b.say(&json!({"op": "arriving", "on": true}).to_string());
+    let lines = until(&rx, "the scan holds");
+    assert_eq!(
+        lines.last(),
+        Some(&format!(
+            "the scan holds on 3.590 MHz: a call may be arriving on {}",
+            b.at
+        ))
+    );
+    thread::sleep(Duration::from_millis(500));
+    assert_eq!(tunes(&a), [DIALS[0]], "{:?}", a.asked());
     let _ = std::fs::remove_dir_all(dir.as_path() as &Path);
 }

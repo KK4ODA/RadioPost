@@ -953,6 +953,9 @@ struct Modem {
     scanning: Vec<u64>,
     /// The radio's dial, as the modem last said (RP-4 §4.1): where it stays when a scan ends.
     at_hz: Option<u64>,
+    /// The dial the radio was on before it last moved, and when the gateway learned of the move:
+    /// another modem's word of a call may be about the dial left ([`heard_on`]).
+    moved: Option<(u64, Instant)>,
     /// A scan ended and the dial was asked, with this request `id`: the answer, or the dial's
     /// next change, says where the radio stays (RP-4 §4.2: the end is said before the dial).
     stay_asked: Option<serde_json::Value>,
@@ -1035,17 +1038,27 @@ impl Modem {
                 Some(e @ Event::Hello { .. }) => return Ok(e),
                 Some(e @ Event::Dial { id: Some(_), .. }) if e_dial_id(&e) == id => {
                     if let Event::Dial { dial_hz, .. } = e {
-                        self.at_hz = Some(dial_hz);
+                        self.dial_is(dial_hz);
                     }
                     return Ok(e);
                 }
                 Some(e @ Event::Scan { id: Some(_), .. }) if e_scan_id(&e) == id => return Ok(e),
                 // the radio moved meanwhile: a scan's move, or another program's tune
-                Some(Event::Dial { id: None, dial_hz }) => self.at_hz = Some(dial_hz),
+                Some(Event::Dial { id: None, dial_hz }) => self.dial_is(dial_hz),
                 _ => {}
             }
         }
         Err("the modem's adapter did not answer".into())
+    }
+
+    /// The radio's dial as the modem says it now; a change is kept with when it was learned.
+    fn dial_is(&mut self, dial_hz: u64) {
+        if let Some(was) = self.at_hz
+            && was != dial_hz
+        {
+            self.moved = Some((was, Instant::now()));
+        }
+        self.at_hz = Some(dial_hz);
     }
 
     /// The radio's dial, asked of the modem (RP-4 §4.1).
@@ -1237,6 +1250,7 @@ fn open(station: &Station, address: &str) -> Result<Modem, Unopened> {
         outside: None,
         scanning: Vec::new(),
         at_hz: None,
+        moved: None,
         stay_asked: None,
     };
     let hello = modem
@@ -1417,7 +1431,7 @@ pub fn run(dir: &Path, monitor: &Monitor, say: &mut dyn FnMut(&str)) -> Result<(
                 id: Some(id),
                 dial_hz,
             })) if modem.stay_asked.as_ref() == Some(&id) => {
-                modem.at_hz = Some(dial_hz);
+                modem.dial_is(dial_hz);
                 stays_at(&mut station, &mut modem, Some(dial_hz), &mut tell);
                 continue;
             }
@@ -1429,7 +1443,7 @@ pub fn run(dir: &Path, monitor: &Monitor, say: &mut dyn FnMut(&str)) -> Result<(
                 continue;
             }
             Ok(Some(Event::Dial { id: None, dial_hz })) => {
-                modem.at_hz = Some(dial_hz);
+                modem.dial_is(dial_hz);
                 monitor.scan_at(dial_hz);
                 if modem.stay_asked.is_some() {
                     // the scan ended as the radio moved: it stays where it was put
@@ -1596,6 +1610,21 @@ const SCAN_AGAIN_AFTER: Duration = Duration::from_secs(15);
 /// How long a call another modem said was arriving holds the scan with nothing more said.
 const ARRIVAL_LIMIT: Duration = Duration::from_secs(60);
 
+/// How long after the gateway learns the radio moved another modem's word of a call is still
+/// taken to be about the dial it left. Data2G says `PENDING` a second or more after the audio it
+/// heard: at KK4ODA-1 on 2026-12-07, 6 of its 20 notices came 0.14 to 0.42 s after a scan's move
+/// and were about the dial left, and those 1.7 s or more after a move were about the new one.
+const NOTICE_LAG: Duration = Duration::from_secs(1);
+
+/// The dial another modem's call was heard on (W26, W50): `moved`'s, the dial the radio left,
+/// when the gateway learned of the move less than [`NOTICE_LAG`] before `now`; else `at_hz`.
+fn heard_on(at_hz: Option<u64>, moved: Option<(u64, Instant)>, now: Instant) -> Option<u64> {
+    match moved {
+        Some((left, when)) if now.saturating_duration_since(when) < NOTICE_LAG => Some(left),
+        _ => at_hz,
+    }
+}
+
 /// The first modem's scan, held for the other modems' calls (W26, W50).
 #[derive(Default)]
 struct ScanHold {
@@ -1614,17 +1643,40 @@ impl ScanHold {
         if modem.scanning.is_empty() {
             return;
         }
-        let at = modem.at_hz;
-        // the radio stays on the dial the other modem's call came in on
+        // the radio stays on the dial the other modem's call came in on: the dial it just left
+        // when the word came soon after a move, and where it was when a move under way as the
+        // scan was stopped took it on
+        let heard = heard_on(modem.at_hz, modem.moved, Instant::now());
         match modem.stop_scan(true) {
             Ok(dials) => {
-                let on = at.map_or_else(String::new, |hz| {
+                let on = heard.map_or_else(String::new, |hz| {
                     format!(" on {} MHz", crate::rules::mhz(hz))
                 });
                 tell(&format!("the scan holds{on}: {why}"));
                 self.dials = dials;
             }
-            Err(e) => tell(&format!("could not hold the scan: {e}")),
+            Err(e) => {
+                tell(&format!("could not hold the scan: {e}"));
+                return;
+            }
+        }
+        let (Some(heard), Some(at)) = (heard, modem.at_hz) else {
+            return;
+        };
+        if heard == at {
+            return;
+        }
+        let tune = modem.host.tune(heard);
+        match modem.ask(&tune) {
+            Ok(_) => tell(&format!(
+                "the radio goes back to {} MHz, where the call was heard: the scan had just moved it to {} MHz",
+                crate::rules::mhz(heard),
+                crate::rules::mhz(at)
+            )),
+            Err(e) => tell(&format!(
+                "could not put the radio back on {} MHz, where the call was heard: {e}",
+                crate::rules::mhz(heard)
+            )),
         }
     }
 
@@ -2797,5 +2849,34 @@ mod course {
             ended(&gone("timeout", None), false).end(&[], true),
             Over::with(End::LinkLost, "timeout")
         );
+    }
+}
+
+#[cfg(test)]
+mod scan_hold {
+    use super::*;
+
+    /// Word of a call soon after a move is about the dial left; later, about where the radio is.
+    #[test]
+    fn a_call_is_heard_on_the_dial_left_when_word_of_it_follows_a_move() {
+        let moved_at = Instant::now();
+        let later = |ms: u64| moved_at + Duration::from_millis(ms);
+        let moved = Some((3_590_000, moved_at));
+        assert_eq!(heard_on(Some(7_101_000), None, later(200)), Some(7_101_000));
+        for ms in [0, 140, 420, 999] {
+            assert_eq!(
+                heard_on(Some(7_101_000), moved, later(ms)),
+                Some(3_590_000),
+                "{ms} ms"
+            );
+        }
+        for ms in [1_000, 1_700, 60_000] {
+            assert_eq!(
+                heard_on(Some(7_101_000), moved, later(ms)),
+                Some(7_101_000),
+                "{ms} ms"
+            );
+        }
+        assert_eq!(heard_on(None, None, later(0)), None);
     }
 }
