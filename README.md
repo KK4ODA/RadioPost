@@ -350,6 +350,10 @@ arrives or is carried
 email both ways, and is used in emergencies. RadioPost does not speak Winlink's protocol and does
 not ask anyone to leave it. A station can run both, on one radio.
 
+It is also a second radio email network beside the one in use. Its gateways and post offices
+depend on no central server, so if that network's central servers fail, stations set up for
+RadioPost can still exchange mail.
+
 RadioPost is a place for amateurs to **experiment and build**. Its protocols are published, with
 test vectors and a conformance tester, so that anyone can write a program that works with everyone
 else's:

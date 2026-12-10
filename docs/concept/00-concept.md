@@ -69,6 +69,10 @@ develop their own programs and applications on a common protocol. That needs a d
 * **Ordinary addresses.** Winlink's addresses are callsigns at one domain (`KK4ODA@winlink.org`).
   Here each post office has its own domain, and an address is an ordinary email address.
 
+It is also a second radio email network beside the one in use. Because it depends on no central
+server, stations set up for RadioPost can still exchange mail if that network's central servers
+fail. It is a fallback beside Winlink: nobody is asked to move.
+
 **Goals.**
 
 | | Goal |

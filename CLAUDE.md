@@ -892,6 +892,9 @@ one decision left to the user.
 - (2026-11-10) RadioPost is not meant to replace Winlink. It is an environment for amateurs to
   experiment and develop their own applications on a common protocol; the documents say so
   (README, concept §1, the design's introduction) and never speak of a move from Winlink.
+- (2026-12-10) RadioPost is also a second radio email network beside the one in use, a fallback
+  should that network's central servers fail: the README and concept §1 say so (radiopost.org's
+  About had it from the author on 2026-11-21), still never as a move from Winlink.
 - Priorities for the Internet-down features: copies placed ahead, the gateway's queue, then
   forwarding by radio.
 - (2026-11-14) The next stages (design §9): the pilot's mail protected first (backups off the

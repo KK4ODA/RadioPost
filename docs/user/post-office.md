@@ -5,8 +5,8 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.9.0 |
-| **Updated** | 2026-12-05 |
+| **Version** | 1.9.1 |
+| **Updated** | 2026-12-10 |
 | **Describes** | RadioPost 0.1.0-beta.53 |
 | **Licence** | CC BY 4.0 |
 
@@ -1235,8 +1235,6 @@ All are `radiopost-po --dir /var/lib/radiopost COMMAND`, but `install` and `upda
   or by the postcard.
 - **A user's own mail program counts as third-party mail**, as mail from the Internet does: it is
   held back from stations abroad without an arrangement.
-- **Email to a list.** A list takes mail sent by radio only; its address has no mailbox at
-  Stalwart, which refuses an email to it.
 
 ## 23. Glossary
 
@@ -1298,3 +1296,4 @@ drawn by `tools/figures/server.py`; its screenshots of the desk are the user's m
 | 1.7.0 | 2026-11-30 | Chapter 9 *Email to a list* (RP-6 1.5.0 §2.7): a list's mailbox at Stalwart, made with the list, keeping nothing; what the door asks of a list's email; the list's copy, from the list's address and sent from `postmaster@`; **Make mailbox** and `mailbox --address` for a list. Chapter 9 had said Stalwart refuses email to a list. |
 | 1.8.0 | 2026-12-02 | Chapter 9 *A gateway's credentials*: each registration issues one, the desk shows them as one line a key, a gateway from 0.1.0-beta.48 updates its record without a new one (RP-5 1.10.0 §6.4), and **Revoke** on that line stops the gateway. |
 | 1.9.0 | 2026-12-05 | Mail programs find their settings from a user's address: the installer asks for a CNAME `autoconfig.radiopost.org` beside the A record in step 2, lists it in step 7, and its Caddyfile gains a site that passes Stalwart's settings file on and answers `404` to the rest (section 18.2, chapter 17, figure 4). The check notes when that name does not give mail programs IMAP on 993 and SMTP on 465. Chapter 10 adds it to a post office set up before 0.1.0-beta.51; troubleshooting has the error a mail program shows when it sends through 993. A user's Thunderbird had its outgoing server on 993, and could not send. |
+| 1.9.1 | 2026-12-10 | Chapter 22 no longer lists email to a list as not built: chapter 9's *Email to a list* has described it since 1.7.0 (RP-6 1.5.0 §2.7). |
