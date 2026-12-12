@@ -1145,8 +1145,14 @@ impl Bridge {
                     position: self.positions,
                     arriving: false,
                 };
+                // the air Aether runs: `capabilities.phy` names it (`aether-fm` on its FM air)
+                let air = if result["phy"] == "aether-fm" {
+                    "FM"
+                } else {
+                    "HF"
+                };
                 let modem = format!(
-                    "Aether HF {}",
+                    "Aether {air} {}",
                     status["version"].as_str().unwrap_or("(version unknown)")
                 );
                 out.push(Out::Host(answer_with(

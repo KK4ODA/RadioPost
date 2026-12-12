@@ -49,6 +49,8 @@ struct Aether {
     /// code.
     beacons: bool,
     beacon_refused: Option<&'static str>,
+    /// It runs Aether's FM air (`capabilities.phy` `aether-fm`, one 2400 Hz width).
+    fm: bool,
     asked: Vec<Value>,
 }
 
@@ -74,6 +76,7 @@ impl Aether {
             beacon_every_s: None,
             beacons: false,
             beacon_refused: None,
+            fm: false,
             asked: Vec::new(),
         }
     }
@@ -116,6 +119,8 @@ impl Aether {
                 status["beacon"] = json!({"every_s": self.beacon_every_s, "waiting": false});
                 ok(status)
             }
+            "capabilities" if self.fm => ok(json!({
+                "phy": "aether-fm", "bandwidth_hz": 2400, "bandwidths_hz": [2400]})),
             // from 0.2.0-beta.184 each rung says its width on the air (its ADR-0139 amended)
             "capabilities" if self.beacons => ok(json!({
                 "bandwidth_hz": 2300, "bandwidths_hz": [2300, 500],
@@ -269,6 +274,21 @@ fn opened(claims: bool, listening: bool) -> (Bridge, Aether) {
 fn mine(name: &str, detail: &str) -> Value {
     json!({"name": name, "detail": detail, "state": "Connected", "remote": "N1CALL-10",
            "callsign": "KK4ODA", "owner": 7, "identifier_pending": false})
+}
+
+#[test]
+fn hello_names_aethers_fm_air() {
+    let mut b = Bridge::new();
+    let mut a = Aether::new(true);
+    a.fm = true;
+    let said = line(
+        &mut b,
+        &mut a,
+        r#"{"op":"hello","id":1,"version":[1,1],"app":"RadioPost client 0.1.0"}"#,
+    );
+    let said = lines(&said);
+    assert_eq!(said[0]["modem"], "Aether FM 0.2.0-beta.146");
+    assert_eq!(said[0]["caps"]["bandwidths"], json!([2400]));
 }
 
 #[test]
