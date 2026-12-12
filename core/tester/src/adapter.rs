@@ -327,6 +327,22 @@ fn without_text(m: &Message) -> Json {
     Json::Object(m)
 }
 
+/// The members of a `status` that are the station's and that an adapter leaves out when it
+/// cannot say (RP-4 §4): a vector's `status` names none of them, since what they hold is the
+/// modem's own (its dial, the bandwidths it answers in, its scan and beacon).
+const STATION_MEMBERS: [&str; 4] = ["dial_hz", "answers", "scanning", "beaconing"];
+
+/// `m` without [`STATION_MEMBERS`] when it is a `status`.
+fn without_station(m: &Message) -> Message {
+    let mut m = m.clone();
+    if m.get("op") == Some(&Json::from("status")) {
+        for member in STATION_MEMBERS {
+            m.remove(member);
+        }
+    }
+    m
+}
+
 /// A-01: each line of `rpmi-lines.json`, after `hello` and the callsign KK4ODA, answered as the
 /// vector says.
 fn a01(plan: &Plan, log: &mut Vec<String>) -> Outcome {
@@ -346,7 +362,7 @@ fn a01(plan: &Plan, log: &mut Vec<String>) -> Outcome {
         near.line(line)?;
         for want in case["answers"].as_array().into_iter().flatten() {
             let want = want.as_object().cloned().unwrap_or_default();
-            let got = near.expect(&format!("an answer to {what}"), |_| true)?;
+            let got = without_station(&near.expect(&format!("an answer to {what}"), |_| true)?);
             if without_text(&got) != without_text(&want) {
                 return Err(format!(
                     "{what}: {} where {} was due (RP-4 §2, §4)",
