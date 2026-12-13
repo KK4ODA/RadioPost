@@ -5,8 +5,8 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.94.0 |
-| **Updated** | 2026-12-08 |
+| **Version** | 1.95.0 |
+| **Updated** | 2026-12-13 |
 | **Describes** | RadioPost 0.1.0-beta.53 |
 | **Licence** | CC BY 4.0 |
 
@@ -2098,7 +2098,10 @@ that account's address. A gateway is registered with one post office at a time.
    **Register with radiopost.org**.
 3. Under **Channels**, add each dial frequency where callers will find the gateway, in MHz, upper
    sideband, with the **Modem** callers use there and its **Bandwidth** (for Aether, 500 or
-   2300 Hz). On an FM radio the frequency is the channel's, and the bandwidth the channel's width.
+   2300 Hz). On an FM radio the frequency is the channel's, and the bandwidth the channel's width:
+   **Modem** **Aether FM** for Aether's FM air, with 12.5 or 25 kHz, such as *145.530 MHz, FM,
+   Aether FM, 12.5 kHz*. Aether FM still runs only as a test build, so such a channel is for
+   trials on the air.
    **Add a channel** adds a row. **Station** opens to say how the gateway transmits and receives
    there: **Power, W**, the **Antenna** (vertical, dipole, yagi, j-pole, collinear, loop, nvis,
    whip or other), its **Height, m** above the ground, its **Gain, dBi**, and for a beam where it
@@ -2108,7 +2111,8 @@ that account's address. A gateway is registered with one post office at a time.
 4. Tick **Scan these channels** to listen on all of them with one radio. Aether moves the radio
    over them, a while on each, the first being home. It never leaves a channel while a call is
    arriving or a session is up. This needs Aether 0.2.0-beta.162 or later, a radio Aether can tune
-   (CAT, rigctld or FLRig), and two to four dials among Aether's channels. Mercury and Data2G on
+   (CAT, rigctld or FLRig), and two to four dials among Aether's channels. FM channels are never
+   scanned. Mercury and Data2G on
    the same radio may list the same dials
    ([Scanning with more than one modem](#scanning-with-more-than-one-modem)). The gateway's
    record then says how long a caller's call must keep trying to find it; the gateway adds that,
@@ -3934,3 +3938,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.92.0 | 2026-12-06 | Section 4, *Installing RadioPost*: on macOS, the app is opened the first time from **System Settings**, **Privacy & Security**, **Open Anyway**; the macOS apps now carry an ad-hoc signature. RadioPost 0.1.0-beta.51 and earlier, which carried none, are said to be damaged on a Mac with Apple Silicon, and the section gives the Terminal command that opens them. Control-click, **Open** had been the advice: it does not open an app macOS calls damaged, and macOS 15 dropped it. |
 | 1.93.0 | 2026-12-07 | When RadioPost starts, it asks whether to listen for P2P: **Listen for P2P** or **Not now**, and **Ask each time RadioPost starts** (§6, §10, new Figure 27; later figures renumbered). §12: *When RadioPost starts*, whose **Ask whether to listen for P2P** turns the question off and on. §37, §39, §40 to match. |
 | 1.94.0 | 2026-12-08 | Section 18, *Scanning with more than one modem*: when Data2G's word of a call comes within a second of a scan's move, the gateway holds the scan on the dial the radio just left and puts the radio back there, and the log says so. From KK4ODA-1's sessions of 2026-12-07, where 8 of 145 holds left the radio on the dial the scan had just moved to. |
+| 1.95.0 | 2026-12-13 | Section 18, **Channels**: RadioPost Gateway offers **Aether FM** as a channel's modem, with 12.5 or 25 kHz, for trials of Aether's FM air; FM channels are never scanned. |

@@ -441,6 +441,7 @@ const MODEMS = [
   {name: "vara-hf", label: "VARA HF", mode: "USB", bandwidths: [2300, 500, 2750]},
   {name: "data2g", label: "Data2G", mode: "USB", bandwidths: [2300, 500, 1200]},
   {name: "ardop", label: "ARDOP", mode: "USB", bandwidths: [2000, 1000, 500, 200]},
+  {name: "aether-fm", label: "Aether FM", mode: "FM", bandwidths: [12500, 25000]},
   {name: "vara-fm", label: "VARA FM", mode: "FM", bandwidths: [12500, 25000]},
   {name: "ax25", label: "Packet", mode: "FM", bandwidths: [12500, 25000]},
 ];
@@ -958,10 +959,12 @@ $("register-form").addEventListener("submit", (e) => {
 });
 
 // the dials the first modem scans (W50): its channels' dials, once each; Mercury's and Data2G's
-// channels on the same radio share them, and a channel on another radio is not scanned
+// channels on the same radio share them, and a channel on another radio is not scanned. An FM
+// channel is never scanned: Aether scans only on its HF air (ADR-0129)
 function scanDials(channels) {
-  const first = channels.filter((c) => c.modem === "aether");
-  return [...new Set((first.length ? first : channels).map((c) => c.dial_hz))];
+  const hf = channels.filter((c) => c.mode !== "FM");
+  const first = hf.filter((c) => c.modem === "aether");
+  return [...new Set((first.length ? first : hf).map((c) => c.dial_hz))];
 }
 
 $("register-form").elements.account.addEventListener("change", planLine);
