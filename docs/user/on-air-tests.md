@@ -169,6 +169,11 @@ with:
 * for a session that failed or was slow, Aether's recording of it: switch on Aether's **Record**
   before the test, and send the files from Aether's Log tab (*Send files…*). From Aether
   0.2.0-beta.150 and RadioPost 0.1.0-beta.9, *Send files…* carries the RadioPost log too.
+* for a test that must show what crossed the modem interface (a PDU sent twice, a turn split
+  across transmissions), a trace of RadioPost's lines to the modem: start the program with
+  `RADIOPOST_RPMI_TRACE` set to a folder (0.1.0-beta.54 and later), and send the `rpmi-*.log`
+  files written there. Each line has the time, `>` for what RadioPost wrote and `<` for what the
+  modem wrote; data shows only as its length, a hash and its first byte, never what it says.
 
 ## 7. What these tests do not cover yet
 

@@ -21,6 +21,7 @@ use std::time::{Duration, Instant};
 use crate::channel::{Channel, Out};
 use crate::lobby::LEAVING;
 use crate::polled::PolledStream;
+use crate::trace::Trace;
 use crate::wire::{Message, line_of, parse_line};
 
 /// The most a line may hold: a `send` of `max_queue` bytes is well under it.
@@ -317,6 +318,8 @@ pub struct Connection {
     writer: TcpStream,
     /// A line read in part when a wait ran out: the rest follows it.
     partial: Vec<u8>,
+    /// The trace of its lines, when `RADIOPOST_RPMI_TRACE` names a directory.
+    trace: Option<Trace>,
 }
 
 impl Connection {
@@ -332,6 +335,7 @@ impl Connection {
             writer: stream.try_clone()?,
             reader: BufReader::new(PolledStream::new(&stream, None, "rpmi-host-reader")?),
             partial: Vec::new(),
+            trace: Trace::from_env(),
         })
     }
 
@@ -354,6 +358,9 @@ impl Connection {
     pub fn send(&mut self, m: &Message) -> io::Result<()> {
         let mut line = line_of(m);
         line.push('\n');
+        if let Some(t) = self.trace.as_mut() {
+            t.note(true, m);
+        }
         self.writer.write_all(line.as_bytes())
     }
 
@@ -388,12 +395,19 @@ impl Connection {
             }
         }
         let line = std::mem::take(&mut self.partial);
-        match serde_json::from_slice(&line) {
-            Ok(serde_json::Value::Object(m)) => Ok(Some(m)),
-            _ => Err(io::Error::new(
+        if let Ok(serde_json::Value::Object(m)) = serde_json::from_slice(&line) {
+            if let Some(t) = self.trace.as_mut() {
+                t.note(false, &m);
+            }
+            Ok(Some(m))
+        } else {
+            if let Some(t) = self.trace.as_mut() {
+                t.note_unread(line.len());
+            }
+            Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "the adapter wrote a line that is not a JSON object",
-            )),
+            ))
         }
     }
 
