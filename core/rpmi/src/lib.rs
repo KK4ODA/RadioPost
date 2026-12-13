@@ -23,6 +23,7 @@ pub mod lobby;
 pub mod polled;
 pub mod position;
 pub mod tcp;
+pub mod trace;
 pub mod wire;
 
 pub use wire::{Caps, DEFAULT_PORT, Message, VERSION};
