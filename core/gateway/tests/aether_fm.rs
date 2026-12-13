@@ -120,20 +120,20 @@ fn drain(rx: &Receiver<String>) {
     }
 }
 
-#[test]
-#[ignore = "needs two Aether FM daemons: AETHER_FM_GATEWAY, AETHER_FM_USER"]
-fn phase_f_sessions_on_two_fm_daemons() {
-    let at_gateway = env("AETHER_FM_GATEWAY");
-    let at_user = env("AETHER_FM_USER");
-    let commands = std::env::var("AETHER_FM_COMMANDS").ok();
-    let dir = scratch("aether-fm");
-    let (running, base, po_key) = post_office(&dir.join("po"));
-
+/// The gateway KK4ODA-1 on the Aether FM daemon at `at_gateway`, registered from its operator's
+/// client with one FM channel and answering: what it says.
+fn fm_gateway(
+    dir: &std::path::Path,
+    running: &serve::Running,
+    base: &str,
+    po_key: &ed25519_dalek::SigningKey,
+    at_gateway: String,
+) -> Receiver<String> {
     // the gateway, registered from its operator's client with one FM channel
     let _operator = client(
         &dir.join("kk4oda"),
-        &running,
-        &po_key,
+        running,
+        po_key,
         "facundo@test.example",
         "KK4ODA",
     );
@@ -145,7 +145,7 @@ fn phase_f_sessions_on_two_fm_daemons() {
         modem: at_gateway,
         more_modems: Vec::new(),
         country: "US".into(),
-        post_offices: BTreeMap::from([("test.example".into(), base.clone())]),
+        post_offices: BTreeMap::from([("test.example".into(), base.to_owned())]),
         resolver: String::new(),
         blocked: Vec::new(),
         only: None,
@@ -180,6 +180,20 @@ fn phase_f_sessions_on_two_fm_daemons() {
         .expect("the gateway says something");
     println!("  gateway | {first}");
     thread::sleep(Duration::from_secs(3));
+
+    rx
+}
+
+#[test]
+#[ignore = "needs two Aether FM daemons: AETHER_FM_GATEWAY, AETHER_FM_USER"]
+fn phase_f_sessions_on_two_fm_daemons() {
+    let at_gateway = env("AETHER_FM_GATEWAY");
+    let at_user = env("AETHER_FM_USER");
+    let commands = std::env::var("AETHER_FM_COMMANDS").ok();
+    let dir = scratch("aether-fm");
+    let (running, base, po_key) = post_office(&dir.join("po"));
+
+    let rx = fm_gateway(&dir, &running, &base, &po_key, at_gateway);
 
     let mut user = client(
         &dir.join("wd5ema"),
