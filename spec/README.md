@@ -15,7 +15,7 @@ adapter from them.
 | Spec | Title | Status | Version | Governs |
 |---|---|---|---|---|
 | [RP-0](rp-0000-conventions.md) | Conventions | Stable | 1.7.0 | Requirement words, encodings, cryptography, identifiers, roles, how specs change, registries |
-| [RP-1](rp-0001-identity.md) | Identity | Stable | 1.2.0 | Keys, credentials, session statements, published keys, revocation |
+| [RP-1](rp-0001-identity.md) | Identity | Stable | 1.3.0 | Keys, credentials, session statements, published keys, revocation |
 | [RP-2](rp-0002-messages.md) | Messages | Stable | 1.5.0 | The message, its air form, its content ID |
 | [RP-3](rp-0003-session.md) | Session protocol | Stable | 1.1.0 | Client ↔ gateway over the radio |
 | [RP-4](rp-0004-modem-interface.md) | Modem interface | Stable | 1.11.3 | Client or gateway ↔ modem adapter |

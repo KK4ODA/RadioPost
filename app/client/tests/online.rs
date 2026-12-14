@@ -281,6 +281,49 @@ fn users_enroll_change_settings_and_report_their_sessions() {
     );
 }
 
+/// A computer whose DNS gives no key for the domain (DNS over HTTPS failing on the mountain's PC,
+/// 2026-12-14) enrolls at the post office's URL and trusts its key from the info document there,
+/// anchored on the credential it was just issued (RP-1 §7.3): a station of that post office is no
+/// longer refused `unknown-post-office`.
+#[test]
+fn a_home_enrolled_without_dns_trusts_its_post_office_from_the_info_document() {
+    let dir = scratch("no-dns");
+    let (running, base, public) = post_office(&dir.join("po"));
+    let (_, answer) = running.admin(
+        "POST",
+        "/code",
+        json!({"address": "wd5ema@test.example", "operator": "WD5EMA",
+               "flags": ["send", "receive"]})
+        .to_string()
+        .as_bytes(),
+    );
+    let code = serde_json::from_str::<serde_json::Value>(&answer).expect("JSON")["code"]
+        .as_str()
+        .expect("a code")
+        .to_owned();
+    let home = dir.join("mountain");
+    let said = radiopost(
+        &home,
+        &[
+            "enroll",
+            "--address",
+            "wd5ema@test.example",
+            "--operator",
+            "WD5EMA",
+            "--code",
+            &code,
+            "--post-office",
+            &base,
+        ],
+    )
+    .expect("enrolled");
+    assert!(said.contains("trusted from its info document"), "{said}");
+    let trust = Store::open(&home).expect("home").trust().expect("trust");
+    let keys = &trust.keys["test.example"];
+    assert_eq!(keys.len(), 1, "{keys:?}");
+    assert_eq!(radiopost::cbor::hex(&keys[0].public), public);
+}
+
 /// One request to the panel's API, marked as the panel marks its own: the status and the JSON.
 fn panel(
     at: std::net::SocketAddr,
