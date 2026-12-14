@@ -47,8 +47,8 @@ pub fn post_office(store: &Store, domain: &str) -> Result<String, Error> {
 /// Where the keys of a post office were found, when [`trust_post_office`] added some.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Trusted {
-    /// The home already trusted a key for the domain, and one that signed its own credential when
-    /// the domain is its own: nothing fetched.
+    /// The home already trusted a key for the domain: nothing fetched. A key the user added stays
+    /// the only one, as `radiopost trust` means it.
     Already,
     /// From the domain's DNS records (RP-1 §7.1): how many keys.
     Dns(usize),
@@ -59,25 +59,21 @@ pub enum Trusted {
     Nothing,
 }
 
-/// The post office's keys, trusted when the home trusts none for the domain yet, or, for its own
-/// post office, none that signed its credential (a key rotated): from DNS (RP-1 §7.1), else, for
-/// its own post office, from the info document at the URL the home enrolled at, anchored on the
-/// key that signed its credential (RP-1 §7.3). A computer whose DNS over HTTPS fails (the
+/// The post office's keys, trusted when the home trusts none for the domain yet: from DNS
+/// (RP-1 §7.1), else, for its own post office, from the info document at the URL the home
+/// enrolled at, anchored on the key that signed its credential (RP-1 §7.3). A computer whose DNS over HTTPS fails (the
 /// mountain's, 2026-12-14) still checks the stations of its own post office that way.
 #[must_use]
 pub fn trust_post_office(store: &Store, domain: &str) -> Trusted {
-    let trust = store.trust().unwrap_or_default();
+    if store
+        .trust()
+        .is_ok_and(|t| t.keys.get(domain).is_some_and(|k| !k.is_empty()))
+    {
+        return Trusted::Already;
+    }
     let own = store.credential().ok().filter(|c| {
         radiopost::credential::Credential::decode(c).is_some_and(|c| c.body.domain() == domain)
     });
-    let held = trust.keys.get(domain).is_some_and(|k| !k.is_empty());
-    let signed_own = own.as_ref().is_none_or(|c| {
-        radiopost::credential::Credential::decode(c)
-            .is_some_and(|d| radiopost::credential::verify(c, &trust, d.body.issued, 0).is_ok())
-    });
-    if held && signed_own {
-        return Trusted::Already;
-    }
     let keys = radiopost_api::keys(RESOLVER, domain);
     for public in &keys {
         let _ = store.add_trust(
