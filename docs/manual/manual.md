@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.98.0 |
+| **Version** | 1.99.0 |
 | **Updated** | 2026-12-14 |
 | **Describes** | RadioPost 0.1.0-beta.57 |
 | **Licence** | CC BY 4.0 |
@@ -358,6 +358,9 @@ the Apply button (3).*
 The form is replaced by *Applied for …*. Leave RadioPost open. It asks the post office every
 minute, and takes the credential as soon as the operators approve. To ask at once, click
 **Check now**.
+
+A test post office, such as the public test service, approves every application as it arrives.
+RadioPost then takes the credential at once and says *Approved: …*, with no wait.
 
 ![The Applied for box, with Check now and Forget it](screens/client-applied.png)
 
@@ -3989,3 +3992,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.96.0 | 2026-12-14 | Section 8.2 and the message table: on an FM channel the client says *Set the radio to … MHz FM by hand*, not *USB*, and a call on Aether FM or VARA FM, a station call included, names no bandwidth (Aether FM had refused the P2P call of 2026-12-14 as *unsupported*). The message table explains *unknown-post-office* and how to add the key. |
 | 1.97.0 | 2026-12-14 | The message table: when DNS gives no key for your own post office, RadioPost fetches it from the post office's address you enrolled at, when you enroll and every hour while it runs. |
 | 1.98.0 | 2026-12-14 | Section 5.5: a device adds another of the owner's devices with a grant (Setup's **Add a device**, **Another of my devices**; `radiopost grant`, `enroll --grant`), RP-5 1.11.0 §6.10. Section 27: *added by a device*, and revoking a device ends its unused grants. Section 34: **Devices** (**Users add their own devices**), and the note of a test post office that approves applications by itself. |
+| 1.99.0 | 2026-12-14 | Section 5.2: on a test post office that approves applications as they arrive, RadioPost takes the credential at once. |

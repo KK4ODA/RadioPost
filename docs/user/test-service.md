@@ -39,7 +39,22 @@ radiopost enroll --address kk4oda@test.radiopost.org --operator KK4ODA --code 7Q
 ```
 
 A script can ask for a code too: `POST /codes` with `{"callsign": "KK4ODA"}` answers JSON with the
-code, the account and everything on the page. The service gives out at most 60 codes an hour.
+code, the account and everything on the page.
+
+A program made for a test and thrown away can skip the code. The test post office approves every
+application as it arrives (RP-5 §6.7, `"approval": "automatic"` in its info document), so a
+program applies for an address of its own and has a credential in the answer. Use a new address
+each time, such as `wh6az-sim7@test.radiopost.org`: an address already taken is refused. With the
+RadioPost client:
+
+```
+radiopost apply --address wh6az-sim7@test.radiopost.org --operator WH6AZ --name "Test client" \
+  --contact you@example.com --post-office https://test.radiopost.org/rp/v1
+```
+
+An account made this way starts empty: the three messages wait only in accounts made with a code.
+Codes and approved applications together come to at most 60 an hour; past that, an application is
+answered `429` `busy`.
 
 ### 1.3 Call
 

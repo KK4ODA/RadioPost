@@ -276,6 +276,11 @@ pub fn apply(
         "expires": answer["expires"],
     }));
     store.save()?;
+    if answer["status"] == "approved" {
+        // RP-5 §6.7: a test post office approves as the application arrives
+        let app = check_application(store)?;
+        return Ok(app["said"].as_str().unwrap_or("Approved.").to_owned());
+    }
     Ok(format!(
         "Applied for {address} ({operator}) at {base}. The post office's operators decide; \
          this client asks how it stands and takes the credential once it is approved."

@@ -273,3 +273,57 @@ fn a_program_that_breaks_rp3_is_told_in_its_report() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// RP-5 §6.7: the test post office approves every application as it arrives, so a client made
+/// for a test applies for an address of its own and has a credential at once, with no code.
+#[test]
+fn a_throwaway_client_applies_and_is_approved_at_once() {
+    let dir = scratch("apply");
+    let svc = service(&dir.join("service"));
+    let (_, body) = http(svc.web, "GET", "/key", None);
+    let key: Json = serde_json::from_str(&body).expect("JSON");
+    let public: [u8; 32] = (0..64)
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&key["public_hex"].as_str().expect("a key")[i..i + 2], 16))
+        .collect::<Result<Vec<u8>, _>>()
+        .expect("hex")
+        .try_into()
+        .expect("32 bytes");
+    let (_, jws) = http(svc.web, "GET", "/rp/v1/info", None);
+    let payload = jws.split('.').nth(1).expect("a signed document");
+    let info = String::from_utf8(radiopost::base64url::decode(payload).expect("base64url"))
+        .expect("UTF-8");
+    assert!(
+        info.contains("\"approval\":\"automatic\"") && info.contains("\"applications\":\"open\""),
+        "{info}"
+    );
+    for (n, address) in ["wh6az-sim1@test.example", "wh6az-sim2@test.example"]
+        .into_iter()
+        .enumerate()
+    {
+        let mut store = Store::open(&dir.join(format!("client-{n}"))).expect("a home");
+        store
+            .add_trust(
+                "test.example",
+                &PostOfficeKey {
+                    public,
+                    not_before: 0,
+                    not_after: u64::MAX,
+                },
+            )
+            .expect("trusted");
+        let said = online::apply(
+            &mut store,
+            key["api"].as_str(),
+            address,
+            "WH6AZ",
+            "Test Client",
+            "nobody@test.example",
+        )
+        .expect("applied");
+        assert!(said.starts_with("Approved:"), "{said}");
+        assert!(said.contains(address), "{said}");
+        assert!(store.application.is_none(), "nothing left waiting");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
