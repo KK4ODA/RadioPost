@@ -112,6 +112,11 @@ fn a_gateway_and_a_user_reach_mercury_through_adapters_of_their_own() {
             .any(|l| l.contains("does not say when a call")),
         "{opened:#?}"
     );
+    // the adapter's LISTEN ON may reach the stand-in just after the gateway says it listens
+    let by = std::time::Instant::now() + Duration::from_secs(5);
+    while !air.listening(0) && std::time::Instant::now() < by {
+        thread::sleep(Duration::from_millis(20));
+    }
     assert!(air.listening(0), "the gateway's Mercury listens");
 
     // the user, WD5EMA, on Mercury: one message out, and one waiting at the post office
