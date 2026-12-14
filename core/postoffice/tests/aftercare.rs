@@ -142,6 +142,8 @@ fn an_approved_account_gets_its_mailbox_and_its_welcome() {
             not_after: u64::MAX,
             post_offices: Vec::new(),
             applications: Some("open".into()),
+            approval: None,
+            device_grants: None,
         },
         known: Vec::new(),
         blocked: Vec::new(),

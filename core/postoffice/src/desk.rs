@@ -447,6 +447,12 @@ impl Running {
             } else {
                 "closed"
             },
+            "device_grants": settings.info.grants_on(),
+            "approval": if settings.info.approves_automatically() {
+                "automatic"
+            } else {
+                "by operators"
+            },
             "operators": settings.operators(),
             "domains": settings.domains,
             "contact": settings.info.contact,
@@ -483,7 +489,7 @@ impl Running {
         }
     }
 
-    /// `PUT /office/settings`: any of `applications` (`open`, `closed`), `fcc` (true, false),
+    /// `PUT /office/settings`: any of `applications` (`open`, `closed`), `device_grants` and `fcc` (true, false),
     /// `qrz_username` and `qrz_password` (empty clears). Returns what changed, for the log, or
     /// 400 for a member of the wrong kind, 500 when `config.json` could not be written.
     fn put_settings(&self, body: &Json) -> Result<String, u16> {
@@ -494,6 +500,11 @@ impl Running {
             Some(_) => return Err(400),
         };
         let fcc = match body.get("fcc") {
+            None => None,
+            Some(Json::Bool(b)) => Some(*b),
+            Some(_) => return Err(400),
+        };
+        let grants = match body.get("device_grants") {
             None => None,
             Some(Json::Bool(b)) => Some(*b),
             Some(_) => return Err(400),
@@ -536,6 +547,12 @@ impl Running {
                     "applications {}",
                     if open { "open" } else { "closed" }
                 ));
+            }
+            if let Some(on) = grants {
+                // RP-5 §6.10: on is the default, so on is kept as nothing said
+                s.info.device_grants = (!on).then_some(false);
+                s.info.updated = now();
+                said.push(format!("device grants {}", if on { "on" } else { "off" }));
             }
             if let Some(on) = fcc {
                 fetch = on && !s.lookups.fcc;
@@ -618,6 +635,8 @@ impl Running {
         {
             let mut office = self.office();
             office.config.applications_open = settings.info.applications.as_deref() == Some("open");
+            office.config.device_grants = settings.info.grants_on();
+            office.config.automatic_approval = settings.info.approves_automatically();
             // the post offices its operators accept or block count at once (RP-1 §7.5)
             office.config.trust = crate::serve::trust_of(&settings, &office.config.key);
         }

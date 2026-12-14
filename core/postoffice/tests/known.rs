@@ -39,6 +39,8 @@ fn settings(domain: &str, base: &str, operator: &str) -> Settings {
             not_after: u64::MAX,
             post_offices: Vec::new(),
             applications: None,
+            approval: None,
+            device_grants: None,
         },
         known: Vec::new(),
         blocked: Vec::new(),

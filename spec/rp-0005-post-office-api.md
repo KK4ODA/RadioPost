@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | **Status** | Stable |
-| **Version** | 1.10.0 |
-| **Updated** | 2026-12-02 |
+| **Version** | 1.11.0 |
+| **Updated** | 2026-12-14 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | **Depends on** | RP-0, RP-1, RP-2, RP-3 |
@@ -13,7 +13,7 @@
 The HTTPS interface of a post office. **Gateways** use it to carry their users' sessions, report
 pickups, hand in mail queued while offline, receive copies placed ahead and say whether they are on
 the air. **Clients** use it to
-enroll, renew credentials, change their settings, keep the lists they own and register the
+enroll, add their own new devices, renew credentials, change their settings, keep the lists they own and register the
 gateways they operate.
 **Applicants** ask for an account, and the
 post office's **operators** decide, look after its accounts and issue codes. **Anyone** may read a
@@ -30,7 +30,7 @@ part of this API.
 
 * **Base URL.** The `url` of the domain's `t=api` DNS record (RP-1 §7.1), ending in `/rp/v1`, with
   no `/` after it. Paths below are relative to it. Where a signature covers the base URL (§3.2,
-  §6.1, §6.4, §6.7) it covers these bytes exactly as the record gives them: nothing is normalised.
+  §6.1, §6.4, §6.7, §6.10) it covers these bytes exactly as the record gives them: nothing is normalised.
   A base URL an operator gives (RP-1 §7.3) is written the same way.
 * **HTTPS only**, TLS 1.2 or later.
 * **JSON** request and response bodies (RP-0 §4.2), `Content-Type: application/json`.
@@ -83,6 +83,7 @@ part of this API.
 | §5 Gateway endpoints | Gateways | A token from a credential with the `gateway` flag |
 | §6 Client endpoints | Clients | A token from the account's credential (enrollment: a code) |
 | §6.7 Applications | Anyone asking for an account | None: the new device's signature |
+| §6.1 with a grant (§6.10) | A new device of an account | None: the grant, and the new device's signature |
 | §7 Operator endpoints | The post office's operators | A token from an operator's credential (§7.1) |
 
 A request with no token, or an unknown or expired one, is answered `401` `not-authorized`; a token
@@ -166,6 +167,8 @@ every post office it knows (RP-1 §7.3). Test vectors: `vectors/jws.json`. The p
 | `gateways` | `any`: gateways credentialed by any known post office; `listed`: only its own (§4.4). |
 | `mail` | Where its users' ordinary mail programs connect. |
 | `applications` | `open` when it takes applications for accounts (§6.7). Absent, it does not. |
+| `approval` | `automatic` when it approves every application as it arrives (§6.7): a test post office's. Absent, its operators decide. |
+| `device_grants` | `true` when it takes enrollments with a device grant (§6.10). Absent or `false`, it does not. |
 
 ### 4.2 `GET /revocations`
 
@@ -690,8 +693,11 @@ reports refused).
 
 ### 6.1 `POST /enroll`: a new device
 
-No token. The post office's operator gives the user a one-time **enrollment code** (by its website,
-by email, in person), once the user has shown they hold the callsign (RP-1 §1). The client generates a device key and sends:
+No token. A new device enrolls with an enrollment code or with a device grant (§6.10).
+
+**With a code.** The post office's operator gives the user a one-time **enrollment code** (by its
+website, by email, in person), once the user has shown they hold the callsign (RP-1 §1). The
+client generates a device key and sends:
 
 ```json
 {"address": "facundo@radiopost.org", "operator": "KK4ODA", "code": "7Q4F-AZ9K",
@@ -705,6 +711,35 @@ operator: `403` `not-authorized`) and the signature (`422` `signature-invalid`),
 `{"credential": "gqNk…"}`. The code is then used: only an enrollment that succeeds uses it, so a
 refused attempt (a typing error in the callsign) leaves it good until it expires.
 
+**With a grant.** The client sends the grant as its text in place of the code:
+
+```json
+{"grant": "gqVkAQJZAX2EQ6MBJgRE…", "device": "Hk3sW…", "signature": "…"}
+```
+
+`signature` is as with a code, over the UTF-8 bytes of the grant's text followed by those of the
+base URL. `address` and `operator` may be left out: the grant's credential names them. A body with
+both `code` and `grant` is `400` `malformed`. The post office checks, in this order:
+
+1. `grant`, `device` and `signature` are there, the device key is 32 bytes, and the grant has
+   §6.10's form. Otherwise `400` `malformed`.
+2. It takes grants (§4.1 `device_grants`). Otherwise `403` `refused-by-policy`.
+3. The grant's credential, as RP-1 §5 checks it at the post office's clock. Otherwise its error:
+   `credential-invalid`, `credential-expired`, `credential-revoked` or `unknown-post-office`, each
+   `422`.
+4. The credential is one the post office issued (its address at one of its domains), without the
+   `gateway` flag, and the grant names its base URL. Otherwise `403` `not-authorized`.
+5. The grant's signature, by the credential's device key. Otherwise `422` `signature-invalid`.
+6. The grant has not expired, does not expire more than an hour after the post office's clock,
+   and has not been used. Otherwise `403` `not-authorized`.
+7. `address` and `operator`, when the body has them, are the credential's (the address compared
+   as RP-0 §6.2 says). Otherwise `403` `not-authorized`.
+8. The new device's signature. Otherwise `422` `signature-invalid`.
+
+It answers `{"credential": "gqNk…"}`: a credential for the new device key with the granting
+credential's address, operator and flags. The grant is then used. As with a code, a refused
+attempt leaves it good until it expires.
+
 ### 6.2 `POST /credentials`: renewal
 
 With a token (§3) from the current credential, a client's or a gateway's. Body `{}`. Answers `200`
@@ -716,7 +751,8 @@ key.
   serials of every credential it issued for a device key, so that revoking the device revokes
   them all (RP-1 §8).
 * A credential that is expired or revoked cannot log in (§3.2), so it cannot be renewed: the device
-  enrolls again with a new code (§6.1). A new device enrolls too.
+  enrolls again (§6.1), with a new code or a grant from another of the account's devices. A new
+  device enrolls too.
 * By radio, a client asks with `renew` in `HELLO`'s caps (RP-3 §5.1), the gateway passes `renew` on
   (§5.2), and the post office answers in `credential` as here.
 
@@ -900,6 +936,16 @@ Someone with a licence and no account asks for one, from a new device, and waits
 office's operators to decide (§7.3). Nobody has to send them a code first. A post office takes
 applications only when its info document says `"applications": "open"` (§4.1).
 
+**Automatic approval.** A post office whose info document also says `"approval": "automatic"` is a
+test post office: it approves every application that passes the checks below as it arrives, with
+`send` and `receive`, as §7.3's `approve` does, and nobody looks at the callsign. It answers `202`
+with the application as `GET /applications/{id}` gives it once approved, `status` `approved` and
+`credential`. Such a post office holds no evidence that its users hold their callsigns (RP-1 §1),
+so its credentials prove nothing about a licence: it MUST NOT publish its API in DNS (RP-1 §7.1),
+other post offices SHOULD NOT know it (RP-1 §7.5), and its mail SHOULD NOT leave it by email
+(RP-6). It is for trying clients: one made for a test and thrown away applies for an address of its
+own and has a credential at once.
+
 **`POST /applications`**, no token:
 
 ```json
@@ -933,6 +979,12 @@ It answers `202`:
 {"application": "ap_Qm9vZ2xl…", "status": "pending", "expires": 1796918400}
 ```
 
+or, with automatic approval:
+
+```json
+{"application": "ap_Qm9vZ2xl…", "status": "approved", "credential": "gqNk…"}
+```
+
 `application` is the application's ID: `ap_` and 16 random bytes in base64url, which only the
 applicant is given. `expires` is when a pending application is forgotten, at least 14 days on.
 
@@ -941,7 +993,7 @@ applicant is given. `expires` is when a pending application is forgotten, at lea
 | `status` | Also | Means |
 |---|---|---|
 | `pending` | `expires` | Not decided yet. |
-| `approved` | `credential` | The account is made and the credential issued, for the application's device key, with the flags the operator chose (§7.3). The applicant's client takes it as from an enrollment (§6.1). |
+| `approved` | `credential` | The account is made and the credential issued, for the application's device key, with the flags the operator chose (§7.3). The applicant's client takes it as from an enrollment (§6.1). A post office with automatic approval answers so from the start. |
 | `declined` | `text` | Refused; `text` says why, for the applicant. |
 | `postcard` | | The operator sends an enrollment code by post to the address on the licence. The applicant enrolls with it (§6.1), from this device or another. |
 
@@ -1062,6 +1114,41 @@ on to and knows nothing more of. It answers `404` `unknown-message` for a list i
 A gateway's token is `403` `not-authorized` on these, as on every client endpoint (§2). A post
 office that holds no lists answers `GET /lists` with an empty `lists`.
 
+### 6.10 Device grants
+
+A **device grant** lets a device that holds an account's credential add another device to the
+account, with no operator in the loop and no request of its own: the enrolled device signs the
+grant, the user carries it to the new device (copied, pasted, or as a QR code), and the new device
+enrolls with it (§6.1). Each grant is good for one enrollment, for an hour at most. A post office
+takes grants only when its info document says `"device_grants": true` (§4.1).
+
+A grant is the deterministic CBOR (RP-0 §4.1) of an array of two items, the grant's body and its
+signature, written in base64url (RP-0 §4.2) as its text. The body is a map:
+
+| Key | Name | Type | Meaning |
+|---|---|---|---|
+| 1 | `v` | uint | 1. |
+| 2 | `credential` | bstr | The granting device's credential (RP-1 §4), whole. |
+| 3 | `id` | bstr | 16 random bytes, which tell this grant from any other. |
+| 4 | `expires` | uint | When the grant stops being good, in Unix seconds: at most an hour after it is made. |
+| 5 | `base_url` | tstr | The base URL (§1) of the post office that issued the credential. |
+
+The signature is the granting device key's, with context `RadioPost-device-grant-v1`, over the
+deterministic CBOR of the body. A grant with another member, a key out of place, a type that is not
+the table's, or an encoding that is not deterministic is malformed.
+
+* The new device's credential has the granting credential's address, operator and flags. A device
+  that receives only grants a device that receives only. A gateway's credential grants nothing.
+* A grant is a bearer secret for the hour it lasts: whoever holds it can add a device to the
+  account. A client shows it only when the user asks, makes it last no longer than the user needs
+  (ten minutes is enough to move it between two screens), and forgets it once shown.
+* The post office remembers each grant used, by `id`, until it expires.
+* A grant from an operator's device makes another device with the operator endpoints (§7.1), as a
+  code for the operator's own account does.
+* The operators see which device granted which (§7.4) and revoke devices as before (§7.6).
+  Revoking a device ends the grants it made that have not been used. It does not revoke the
+  devices it added: each is revoked by its own key.
+
 ---
 
 ## 7. Operator endpoints
@@ -1086,7 +1173,7 @@ offer them answers `404` `unknown-message`. The login says which tokens may (§3
 its holder these endpoints, so it issues one only on purpose. It refuses an application that names
 one (§6.7), refuses to approve such an application or send it a postcard (§7.3), and makes a code
 that names one for anyone but the operator asking only when they say so with `operates` (§7.5). An
-operator adds their own devices with a code. Each of these refusals is `403` `refused-by-policy`
+operator adds their own devices with a code or a grant (§6.10). Each of these refusals is `403` `refused-by-policy`
 with one more member, `operates`, the callsign:
 
 ```json
@@ -1148,7 +1235,14 @@ are `403` `refused-by-policy` with `operates` (§7.1).
 ```
 
 Every account, by address: its display name when it has one, how many messages wait in its mailbox
-for a gateway, and the credentials the post office issued for it that have not expired.
+for a gateway, and the credentials the post office issued for it that have not expired. A
+credential issued for a device grant (§6.10) has `granted_by`, the serial of the credential the
+grant carried:
+
+```json
+{"serial": 1051, "operator": "KK4ODA", "device": "Qw8rT…", "flags": 3,
+ "expires": 1802102500, "revoked": false, "granted_by": 1042}
+```
 
 ### 7.5 `POST /office/codes`
 
@@ -1214,6 +1308,16 @@ approval or postcard (§7.3) and a code for it (§7.5) are `409` `already-have`,
 * Everything a gateway hands in carries the user's statement, so a post office can always say which
   account sent a message and through which gateway (RP-1 §6.4).
 * Enrollment codes are one-time and SHOULD expire within days; one sent by post, within weeks.
+* A device grant (§6.10) adds a device to an account on the say of a device the account already
+  has, so whoever holds one of an account's devices can add more: no more than the device could
+  already do with the account's mail. A grant is one-time and lasts an hour at most, and it names
+  the post office it is for. It moves no account and no callsign: the new device's credential says
+  what the granting one said. A post office that wants every device seen by an operator turns
+  grants off (§4.1), and its users then ask for codes as before. A stolen device's grants end when
+  it is revoked; the devices it added before are listed with `granted_by` and revoked one by one.
+* A post office with automatic approval (§6.7) issues a credential for any callsign typed. Its
+  credentials are worth nothing outside a test, which is why it is published nowhere and known to
+  no other post office.
 * An application proves only that the applicant holds a device key. Whether they hold the callsign
   is for the operators to establish before approving (RP-1 §1): a licence database shows that a
   callsign exists and in whose name, which anyone can read, so it is evidence, not proof. A
@@ -1252,7 +1356,8 @@ approval or postcard (§7.3) and a code for it (§7.5) are `409` `already-have`,
 `vectors/api-office.json` (§6.7 and §7: an application approved, its credential collected and
 used, another declined, one sent by postcard and enrolled with its code; the operator's status,
 accounts, codes and revocation; a gateway's registration withdrawn by an operator; and the refusals of
-both), `vectors/direct.json` (§6.6: session-03 reported by both stations, sent again, refused to a
+both; a device added with a grant, seen and revoked by the operator, and each refusal of §6.1's
+grant checks; a test post office's automatic approval), `vectors/direct.json` (§6.6: session-03 reported by both stations, sent again, refused to a
 gateway, and thirteen cases: a caller's statement in challenge form among them), `vectors/api-account.json` (renewal over the Internet and by radio, a gateway's, an expired and a
 revoked credential; the accept list read and changed, shared by a role mailbox's operators, filled
 by mail sent, and its effect at the door; templates handed in and served, and the refusals of
@@ -1265,7 +1370,7 @@ written to by its senders and refused to a member, its copies at its gateways, i
 placed and ended, who has each message, and the refusals of each endpoint),
 `vectors/jws.json` (§4), `vectors/gateway-lists.json` (§4.4: a gateway list
 read from the home's and every post office it knows) and `vectors/api.json` (the signatures of
-§3.2, §6.1, §6.4 and §6.7).
+§3.2, §6.1, §6.4, §6.7 and §6.10, and a grant's bytes).
 
 ---
 
@@ -1308,3 +1413,4 @@ read from the home's and every post office it knows) and `vectors/api.json` (the
 | 1.9.0 | 2026-11-30 | Lists ([lists, for instructions to a group](../docs/design/08-lists.md), D54; wishlist W60): §6.9, addresses whose mail goes to their members, written to by their senders, kept by their owners (`GET /lists`, `PUT /lists/{address}`, `GET /lists/{address}/messages`, who has each message); §7.8, the operators' `/office/lists`; §5.4, a message naming a list its sender may not write to is refused whole, `not-authorized`; §5.8, list mail is placed at the list's gateways too, `list` items tell the gateways in a list's reach who is on it, `placing` counts a list's gateways, and a gateway ignores an item of a kind it does not know; §6.6, the same refusal for station-to-station mail; §6.7, §7.3 and §7.5, a list's address is taken, `already-have`. From DeKalb County ARES's contact plan, which has the emergency coordinator send instructions to every member. Test vectors: `lists.json`. MINOR, announced (RP-0 §8.4): a post office that holds no lists, a gateway that ignores `list` items and a client that knows nothing of them work as before. |
 | 1.9.1 | 2026-11-30 | §6.9: a list's email is RP-6 1.5.0 §2.7's, and its address at the mail server keeps nothing; §6.9 had said a list holds no mailbox, which still holds for this post office's mailboxes. |
 | 1.10.0 | 2026-12-02 | §6.4: `PUT /gateways/{callsign}`, which 1.0.0 named and said no more of: for the record's operator, the checks in their order, the record replaced whole, `204`, and no credential issued; registering again leaves the earlier credentials valid until they expire; a gateway that meets a `404` for an update reads the gateway list before it registers again. §8: who may update a registration. A gateway registered itself again with `POST` whenever its scan changed, and each registration added a credential: sixteen for KK4ODA-1 at radiopost.org in two weeks (2026-12-02). Test vectors (`api-exchanges.json`). MINOR, announced (RP-0 §8.4): a post office of 1.9.1 answers an update `404`, and its gateways register again as before. Post offices SHOULD offer it, and gateways update with it. |
+| 1.11.0 | 2026-12-14 | Device grants (§6.10, §6.1; design D57): an enrolled device signs a one-time grant, good for an hour, and a new device of the account enrolls with it, with no operator; the post office's checks in their order; `device_grants` in the info document (§4.1); `granted_by` in the operators' accounts (§7.4). Automatic approval (§6.7): a test post office approves every application as it arrives (`approval` `automatic`), published nowhere. From RadioPostKit's author: a client made for a test, or a second device, waited for an operator each time. Security considerations, test vectors. MINOR, announced (RP-0 §8.4): a post office that offers neither answers as before. |

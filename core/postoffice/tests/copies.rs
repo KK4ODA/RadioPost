@@ -43,6 +43,8 @@ fn settings(domain: &str, base: &str, listen: &str, known: Vec<Json>) -> Setting
             not_after: u64::MAX,
             post_offices: Vec::new(),
             applications: None,
+            approval: None,
+            device_grants: None,
         },
         known,
         blocked: Vec::new(),

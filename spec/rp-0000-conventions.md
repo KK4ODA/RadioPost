@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | **Status** | Stable |
-| **Version** | 1.7.0 |
-| **Updated** | 2026-12-05 |
+| **Version** | 1.8.0 |
+| **Updated** | 2026-12-14 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 
@@ -324,6 +324,7 @@ As in §2. Numbers are never reused.
 | `RadioPost-api-enroll-v1` | A new device's enrollment | RP-5 §6.1 |
 | `RadioPost-api-gateway-v1` | A gateway's registration | RP-5 §6.4 |
 | `RadioPost-api-apply-v1` | An application for an account, from a new device | RP-5 §6.7 |
+| `RadioPost-device-grant-v1` | A device grant: an enrolled device's leave for a new device of its account to enroll | RP-5 §6.10 |
 | `RadioPost-placement-v1` | A post office's placement of mail for a cut-off gateway, as COSE external data | RP-7 §4.2 |
 | `RadioPost-circle-v1` | Not signed: the salt of a circle's key, made from its keyword | RP-8 §2 |
 | `RadioPost-circle-id-v1` | A circle's ID, a tag under its key | RP-8 §2 |
@@ -459,3 +460,4 @@ after the program was written is not an error.
 | 1.6.0 | 2026-11-24 | §9.5: broadcast type 5, a report (RP-8 0.3.0 §3), for position reports and other forms sent to a circle. MINOR, announced (§8.4): a program that does not know it drops it without a word, as before. |
 | 1.6.1 | 2026-11-30 | §9.5: type 2 is the `heard` to a report for one station too (RP-8 0.5.0 §5). PATCH, announced (§8.4): no number added, nothing for an implementation of RP-0 to do. |
 | 1.7.0 | 2026-12-05 | §9.4: the modem name `data2g`, Data2G 1.0 and later (RP-4 1.10.0 §9.7), so that a gateway can list a channel it answers on with Data2G. MINOR, announced (§8.4): a program that does not know the name ignores the channel, as before. |
+| 1.8.0 | 2026-12-14 | §9.2: the context `RadioPost-device-grant-v1`, for RP-5 1.11.0's device grants. MINOR, announced (§8.4): a program that makes or takes no grants has nothing to do. |

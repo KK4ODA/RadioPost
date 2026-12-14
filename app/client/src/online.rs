@@ -167,6 +167,65 @@ pub fn enroll(
     Ok(said)
 }
 
+/// How long a device grant lasts unless the user says (RP-5 §6.10 allows an hour at most).
+pub const GRANT_MINUTES: u64 = 10;
+
+/// RP-5 §6.10: a grant from this device, good for `minutes` (1 to 60), for a new device of the same
+/// account to enroll with. Returns its text, which the user carries to the new device (copied,
+/// typed or as a QR code); it is never sent by radio.
+///
+/// # Errors
+///
+/// No credential, or no post office known.
+pub fn grant(store: &Store, minutes: u64) -> Result<radiopost::grant::Grant, Error> {
+    if !(1..=60).contains(&minutes) {
+        return Err("a grant lasts 1 to 60 minutes".into());
+    }
+    let credential = store.credential()?;
+    let key = store.device()?;
+    let base = store
+        .post_office
+        .clone()
+        .ok_or("no post office is known yet: renew or enroll this device first")?;
+    let mut id = [0u8; 16];
+    getrandom::fill(&mut id).map_err(|e| e.to_string())?;
+    Ok(radiopost::grant::Grant::make(
+        &credential,
+        id,
+        now() + minutes * 60,
+        &base,
+        &key,
+    ))
+}
+
+/// RP-5 §6.1 with a device grant (§6.10): enrolls this device (its key, made now if there is
+/// none) in the account of the device that made `grant`, at the post office the grant names,
+/// keeps the credential, and remembers the post office. Returns what to tell the user.
+///
+/// # Errors
+///
+/// The text is not a grant, or the post office refused it.
+pub fn enroll_granted(store: &mut Store, grant: &str) -> Result<String, Error> {
+    let read = radiopost::grant::Grant::from_text(grant)
+        .ok_or("that is not a device grant: copy the whole text the other device shows")?;
+    let base = read.base_url.trim_end_matches('/').to_owned();
+    let key = device_key(store)?;
+    let credential = radiopost_api::enroll_granted(&base, grant, &key)?;
+    let body = store.set_credential(&credential)?;
+    store.post_office = Some(base.clone());
+    store.save()?;
+    let domain = domain_of(&body.address);
+    let found = trust_post_office(store, &domain);
+    let mut said = format!(
+        "{} ({}) added at {base} by another of its devices, credential {}",
+        body.address, body.operator, body.serial
+    );
+    if let Some(how) = trusted_said(&domain, &base, found) {
+        let _ = write!(said, "; {how}");
+    }
+    Ok(said)
+}
+
 /// This device's key, made now if there is none: it never leaves the computer.
 fn device_key(store: &Store) -> Result<SigningKey, Error> {
     if let Ok(k) = store.device() {

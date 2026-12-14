@@ -71,6 +71,8 @@ fn make(dir: &std::path::Path) -> (String, String, SigningKey) {
             not_after: u64::MAX,
             post_offices: Vec::new(),
             applications: None,
+            approval: None,
+            device_grants: None,
         },
         known: Vec::new(),
         blocked: Vec::new(),

@@ -919,3 +919,51 @@ fn alert_hearing() {
         );
     }
 }
+
+#[test]
+fn a_device_grant_is_made_and_read_as_rp5_says() {
+    let keys = keys();
+    let file = vectors("api.json");
+    let g = &file["grant"];
+    let creds = vectors("credentials.json");
+    let cred = creds["credentials"]
+        .as_array()
+        .expect("credentials")
+        .iter()
+        .find(|c| c["name"] == g["credential"])
+        .expect("the granting credential");
+    let credential = bytes(cred, "credential_hex");
+    let granting = keys.signing(text(g, "granting_device"));
+    let made = radiopost::grant::Grant::make(
+        &credential,
+        array(&bytes(g, "id_hex")),
+        g["expires"].as_u64().expect("expires"),
+        text(g, "base_url"),
+        &granting,
+    );
+    assert_eq!(made.body(), bytes(g, "body_hex"), "the body");
+    assert_eq!(
+        crypto::signed_input(context::DEVICE_GRANT, &made.body()),
+        bytes(g, "signed_input_hex"),
+        "the signed input"
+    );
+    assert_eq!(made.encode(), bytes(g, "grant_hex"), "the grant");
+    assert_eq!(made.text(), text(g, "grant"), "its text");
+    let read = radiopost::grant::Grant::from_text(text(g, "grant")).expect("reads");
+    assert_eq!(read, made);
+    assert!(read.signed_by(&granting.verifying_key().to_bytes()));
+    let device = keys.signing(text(g, "device"));
+    assert_eq!(
+        device.verifying_key().to_bytes().to_vec(),
+        bytes(g, "device_public_hex")
+    );
+    let enroll_in = [text(g, "grant").as_bytes(), text(g, "base_url").as_bytes()].concat();
+    assert_eq!(
+        crypto::signed_input(context::API_ENROLL, &enroll_in),
+        bytes(g, "enroll_signed_input_hex")
+    );
+    assert_eq!(
+        crypto::sign(context::API_ENROLL, &enroll_in, &device).to_vec(),
+        bytes(g, "enroll_signature_hex")
+    );
+}

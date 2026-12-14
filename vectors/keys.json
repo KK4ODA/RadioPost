@@ -128,6 +128,27 @@
       "seed_hex": "86340637964b1e94fd13470e1d016f6439497b6adbbb65e65499dbd151296eef",
       "public_hex": "b70db1fe7bfb14bf6a887ec6c63f01c2dc2b9b6358e8ac3093e9dbfb5f7768b2",
       "kid_hex": "cb641361"
+    },
+    {
+      "label": "device:facundo-phone",
+      "what": "Facundo's phone, added with a grant from his laptop",
+      "seed_hex": "545bea039dbc19ee616052ec278024e16c314600e44d3089010dae440b4ed639",
+      "public_hex": "3e727852367aa24a893b763901d06ae41e8076c11977225092267d65e7ef0c56",
+      "kid_hex": "8af68ef0"
+    },
+    {
+      "label": "device:simulator",
+      "what": "A simulator client, started for a test and added with a grant",
+      "seed_hex": "a7b1a43d4a8803faf6eeebf14355537d966d6c8325d6be2404356cf42b82180b",
+      "public_hex": "a301d75cf9fe41c6b86d68e5a1bf8a8f09e5f1260c835ee67a1048ed4b95f20e",
+      "kid_hex": "78d1f310"
+    },
+    {
+      "label": "device:simulator-2",
+      "what": "A second simulator client",
+      "seed_hex": "7c83b55b300d31247716e40b04a3be473d26a467ee7985f96802ebfa554b7016",
+      "public_hex": "28788b6c871028c1c0e0b8144a2a1c17b582a613e25aebf3e40cf7e1c3e8cbbe",
+      "kid_hex": "450498a3"
     }
   ]
 }
