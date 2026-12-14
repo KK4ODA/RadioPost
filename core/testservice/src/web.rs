@@ -17,8 +17,8 @@ use tiny_http::{Header, Method, Request, Response, Server};
 use crate::report::{self, escape};
 use crate::{API_PATH, GATEWAY, STATION, Settings, now};
 
-/// At most this many enrollment codes an hour, from everyone together: a test service, not a
-/// post office.
+/// At most this many enrollment codes and approved applications an hour, from everyone together:
+/// a test service, not a post office.
 pub const CODES_PER_HOUR: usize = 60;
 
 /// What the page says and serves.
@@ -68,6 +68,20 @@ impl Page {
         let method = request.method().clone();
         let mut body = Vec::new();
         let _ = request.as_reader().take(1 << 20).read_to_end(&mut body);
+        if method == Method::Post && path == format!("{API_PATH}/applications") && !one_more(codes)
+        {
+            // RP-5 §6.7: the test post office approves every application, so each counts as a code
+            let busy = radiopost_postoffice::office::problem(radiopost::ErrorCode::Busy, None);
+            let mut body = busy.body.unwrap_or_default();
+            body["detail"] = "enough accounts this hour: try again later".into();
+            send(
+                request,
+                busy.status,
+                "application/problem+json",
+                body.to_string(),
+            );
+            return;
+        }
         if path.starts_with(API_PATH) {
             let token = request
                 .headers()
@@ -160,16 +174,8 @@ impl Page {
 
     /// An enrollment code for `callsign`, within the hour's limit.
     fn code(&self, callsign: &str, codes: &Mutex<VecDeque<u64>>) -> Json {
-        {
-            let mut recent = codes.lock().unwrap_or_else(PoisonError::into_inner);
-            let hour_ago = now().saturating_sub(3600);
-            while recent.front().is_some_and(|t| *t < hour_ago) {
-                recent.pop_front();
-            }
-            if recent.len() >= CODES_PER_HOUR {
-                return json!({"error": "enough codes this hour: try again later"});
-            }
-            recent.push_back(now());
+        if !one_more(codes) {
+            return json!({"error": "enough codes this hour: try again later"});
         }
         match crate::setup::code_for(&self.post_office, &self.settings.domain, callsign) {
             Ok((code, address)) => {
@@ -182,6 +188,20 @@ impl Page {
             Err(e) => json!({"error": e}),
         }
     }
+}
+
+/// Counts one more code or application against [`CODES_PER_HOUR`]; false when the hour is full.
+fn one_more(codes: &Mutex<VecDeque<u64>>) -> bool {
+    let mut recent = codes.lock().unwrap_or_else(PoisonError::into_inner);
+    let hour_ago = now().saturating_sub(3600);
+    while recent.front().is_some_and(|t| *t < hour_ago) {
+        recent.pop_front();
+    }
+    if recent.len() >= CODES_PER_HOUR {
+        return false;
+    }
+    recent.push_back(now());
+    true
 }
 
 /// The page that gives a code, or says why there is none.
@@ -360,7 +380,16 @@ fn percent_decode(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{form_value, percent_decode};
+    use super::{CODES_PER_HOUR, form_value, one_more, percent_decode};
+    use std::collections::VecDeque;
+    use std::sync::Mutex;
+
+    #[test]
+    fn codes_and_applications_share_one_hourly_cap() {
+        let codes = Mutex::new(VecDeque::new());
+        assert!((0..CODES_PER_HOUR).all(|_| one_more(&codes)));
+        assert!(!one_more(&codes), "the hour is full");
+    }
 
     #[test]
     fn a_form_is_read() {
