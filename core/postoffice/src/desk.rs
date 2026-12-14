@@ -527,17 +527,7 @@ impl Running {
             ),
             Some(_) => return Err(400),
         };
-        let mailboxes = match body.get("mailboxes") {
-            None => None,
-            Some(m) if m.is_object() => {
-                let kind = m["kind"].as_str().unwrap_or("").to_owned();
-                if !matches!(kind.as_str(), "" | "stalwart" | "command") {
-                    return Err(400);
-                }
-                Some((kind, m.clone()))
-            }
-            Some(_) => return Err(400),
-        };
+        let mailboxes = mailboxes_of(body)?;
         let mut fetch = false;
         self.change_settings(|s| {
             if let Some(open) = applications {
@@ -763,4 +753,20 @@ fn unescape(v: &str) -> String {
 fn which(program: &str) -> bool {
     std::env::var_os("PATH")
         .is_some_and(|paths| std::env::split_paths(&paths).any(|d| d.join(program).is_file()))
+}
+
+/// The `mailboxes` member of a `PUT /office/settings`: its kind and the whole object.
+fn mailboxes_of(body: &Json) -> Result<Option<(String, Json)>, u16> {
+    match body.get("mailboxes") {
+        None => Ok(None),
+        Some(m) if m.is_object() => {
+            let kind = m["kind"].as_str().unwrap_or("").to_owned();
+            if matches!(kind.as_str(), "" | "stalwart" | "command") {
+                Ok(Some((kind, m.clone())))
+            } else {
+                Err(400)
+            }
+        }
+        Some(_) => Err(400),
+    }
 }

@@ -326,6 +326,44 @@ fn a_home_enrolled_without_dns_trusts_its_post_office_from_the_info_document() {
     assert_eq!(radiopost::cbor::hex(&keys[0].public), public);
 }
 
+#[test]
+fn a_device_adds_another_with_a_grant() {
+    let dir = scratch("grant");
+    let (running, base, public) = post_office(&dir.join("po"));
+    let laptop = dir.join("laptop");
+    enroll(&running, &base, &public, &laptop);
+    let grant = radiopost(&laptop, &["grant", "--minutes", "5"]).expect("a grant");
+    let grant = grant.trim();
+    let phone = dir.join("phone");
+    let said = radiopost(&phone, &["enroll", "--grant", grant]).expect("enrolled by the grant");
+    assert!(
+        said.contains("facundo@test.example (KK4ODA) added"),
+        "{said}"
+    );
+    let laptop_key = Store::open(&laptop).expect("home").device().expect("a key");
+    let phone_store = Store::open(&phone).expect("home");
+    assert_ne!(
+        phone_store.device().expect("a key").verifying_key(),
+        laptop_key.verifying_key(),
+        "the phone has a key of its own"
+    );
+    assert!(phone_store.credential().is_ok());
+    // RP-5 §6.10: a grant enrolls one device
+    let again = radiopost(&dir.join("tablet"), &["enroll", "--grant", grant])
+        .expect_err("a grant used once");
+    assert!(again.contains("not-authorized"), "{again}");
+    // the new device logs in: its settings are the account's
+    radiopost(&phone, &["renew"]).expect("the phone renews");
+    // RP-5 §6.10: its operators may turn grants off
+    let late = radiopost(&laptop, &["grant"]).expect("a grant");
+    running
+        .change_settings(|s| s.info.device_grants = Some(false))
+        .expect("changed");
+    let off = radiopost(&dir.join("tablet"), &["enroll", "--grant", late.trim()])
+        .expect_err("grants off");
+    assert!(off.contains("refused-by-policy"), "{off}");
+}
+
 /// One request to the panel's API, marked as the panel marks its own: the status and the JSON.
 fn panel(
     at: std::net::SocketAddr,
@@ -404,6 +442,20 @@ fn a_device_enrolls_from_the_panel() {
         "operator": "N0CALL", "code": "AAAA-BBBB", "url": base}),
     );
     assert_eq!(status, 400, "{refused}");
+    // RP-5 §6.10: Setup's Add a device makes a grant; a second panel enrolls with it
+    let (status, made) = panel(at, "grant", &json!({}));
+    assert_eq!(status, 200, "{made}");
+    let second = radiopost_client::panel::Panel::new(&dir.join("phone"), None)
+        .start("127.0.0.1:0")
+        .expect("the second panel");
+    let (status, said) = panel(second, "enroll", &json!({"grant": made["grant"]}));
+    assert_eq!(status, 200, "{said}");
+    assert!(
+        said["said"]
+            .as_str()
+            .is_some_and(|s| s.starts_with("shelter3@test.example (N3CALL) added")),
+        "{said}"
+    );
 }
 
 /// A GET of the panel's API at `at`, its JSON answer.

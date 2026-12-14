@@ -16,8 +16,8 @@ use radiopost::address;
 use radiopost::base64url;
 use radiopost::cbor;
 use radiopost::credential::{self, Body, Credential, Refused, Trust, flags};
-use radiopost::grant::Grant;
 use radiopost::crypto::{self, ContentId, context};
+use radiopost::grant::Grant;
 use radiopost::message::{Message, key};
 use radiopost::statement::{self, Freshness, REPLAY_S, Statement, TIME_WINDOW_S};
 use serde::{Deserialize, Serialize};
@@ -75,6 +75,10 @@ pub type Held = Box<dyn Fn(&[u8]) -> Option<Vec<u8>> + Send>;
 
 /// What a post office is: its domains, its address on the Internet, its key, and the post offices
 /// whose credentials it accepts.
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "four settings, each its own switch"
+)]
 pub struct Config {
     /// The domains it serves.
     pub domains: Vec<String>,
