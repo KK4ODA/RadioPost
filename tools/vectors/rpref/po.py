@@ -411,6 +411,9 @@ class PostOffice:
     next_serial: int = 1  # the serial of the next credential this post office issues
     operators: list[str] = field(default_factory=list)  # RP-5 §7.1; none, no operator endpoints
     applications_open: bool = False  # RP-5 §4.1 `applications`
+    approval: str | None = None  # RP-5 §4.1, §6.7: `automatic` on a test post office
+    device_grants: bool = False  # RP-5 §4.1 `device_grants`, §6.10
+    grants_used: dict[bytes, int] = field(default_factory=dict)  # RP-5 §6.10: id -> expires
     applications: dict[str, dict[str, Any]] = field(default_factory=dict)  # RP-5 §6.7, by ID
     accounts: set[str] = field(default_factory=set)
     names: dict[str, str] = field(default_factory=dict)  # display names (RP-6 §3.1)
@@ -1492,6 +1495,8 @@ class PostOffice:
 
     def enroll(self, body: dict[str, Any]) -> Response:
         """RP-5 §6.1: a one-time code, and a signature that proves the new device holds its key."""
+        if "grant" in body:
+            return self._enroll_granted(body)
         code = self.codes.get(body.get("code", ""))
         if (
             code is None
@@ -1508,6 +1513,56 @@ class PostOffice:
             return problem("signature-invalid")
         del self.codes[body["code"]]  # used: only by an enrollment that succeeds
         credential = self.issue(code["address"], code["operator"], device, code["flags"])
+        return 200, {"credential": jws.b64u(credential)}
+
+    def _enroll_granted(self, body: dict[str, Any]) -> Response:
+        """RP-5 §6.1 with a grant (§6.10), its eight checks in their order."""
+        text, device_text, sig_text = body.get("grant"), body.get("device"), body.get("signature")
+        raw = jws.unb64u(text) if isinstance(text, str) else None
+        device = jws.unb64u(device_text) if isinstance(device_text, str) else None
+        signature = jws.unb64u(sig_text) if isinstance(sig_text, str) else None
+        grant = rp.read_grant(raw) if raw is not None else None
+        if (
+            "code" in body
+            or grant is None
+            or device is None
+            or len(device) != 32
+            or signature is None
+        ):
+            return problem("malformed")  # 1
+        assert isinstance(text, str)
+        if not self.device_grants:
+            return problem("refused-by-policy")  # 2
+        gbody, gsig = grant
+        result, cbody = rp.verify_credential(gbody[2], self.known, self.revoked, self.now, [])
+        if result != "ok" or cbody is None:
+            return problem(result)  # 3
+        if (
+            cbody[3].rpartition("@")[2].lower() not in self.domains
+            or cbody[9] & rp.FLAGS["gateway"]
+            or gbody[5] != self.base_url
+        ):
+            return problem("not-authorized")  # 4
+        if not rp.verify(rp.CTX_GRANT, cbor.encode(gbody), gsig, cbody[5]):
+            return problem("signature-invalid")  # 5
+        if (
+            gbody[4] <= self.now
+            or gbody[4] > self.now + rp.GRANT_MOST_S
+            or gbody[3] in self.grants_used
+        ):
+            return problem("not-authorized")  # 6
+        address, operator = body.get("address"), body.get("operator")
+        if (
+            address is not None
+            and not (isinstance(address, str) and rp.same_address(address, cbody[3]))
+        ) or (operator is not None and operator != cbody[4]):
+            return problem("not-authorized")  # 7
+        signed = text.encode("utf-8") + self.base_url.encode("utf-8")
+        if not rp.verify(rp.CTX_ENROLL, signed, signature, device):
+            return problem("signature-invalid")  # 8
+        self.grants_used[gbody[3]] = gbody[4]  # used: only by an enrollment that succeeds
+        credential = self.issue(cbody[3], cbody[4], device, cbody[9])
+        self.credentials[self.next_serial - 1]["granted_by"] = cbody[2]
         return 200, {"credential": jws.b64u(credential)}
 
     def register(self, user: dict[int, Any], body: dict[str, Any]) -> Response:
@@ -1650,6 +1705,9 @@ class PostOffice:
             "device": jws.b64u(device),
             "received": self.now,
         }
+        if self.approval == "automatic":  # RP-5 §6.7: a test post office decides at once
+            self._decide(aid, {"decision": "approve"})
+            return 202, self._application(aid)[1]
         return 202, {
             "application": aid,
             "status": "pending",
@@ -1774,6 +1832,7 @@ class PostOffice:
                 "expires": c["expires"],
                 "revoked": serial in revoked,
             }
+            | ({"granted_by": c["granted_by"]} if "granted_by" in c else {})
             for serial, c in sorted(self.credentials.items())
             if c["address"] == address and c["expires"] > self.now
         ]

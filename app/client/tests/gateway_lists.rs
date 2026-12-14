@@ -62,6 +62,8 @@ fn post_office(
             not_after: u64::MAX,
             post_offices: Vec::new(),
             applications: None,
+            approval: None,
+            device_grants: None,
         },
         known,
         blocked: Vec::new(),

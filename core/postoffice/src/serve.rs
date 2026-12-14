@@ -337,6 +337,8 @@ impl Running {
             key,
             operators: settings.operators(),
             applications_open: settings.info.applications.as_deref() == Some("open"),
+            device_grants: settings.info.grants_on(),
+            automatic_approval: settings.info.approves_automatically(),
             compress: settings.compress,
         };
         let mut office = PostOffice::new(config, files.state()?, draw);
@@ -560,7 +562,10 @@ impl Running {
                 }
             }
             ("POST", 200) if path == "/enroll" => {
-                if let Some(address) = request.body.as_ref().and_then(|b| b["address"].as_str()) {
+                if request.body.as_ref().is_some_and(|b| b.get("grant").is_some()) {
+                    // RP-5 §6.10: the account was there; only its device is new
+                    eprintln!("radiopost-po: a device grant added a device to an account");
+                } else if let Some(address) = request.body.as_ref().and_then(|b| b["address"].as_str()) {
                     self.after_enrollment(address);
                 }
             }

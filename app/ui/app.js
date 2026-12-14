@@ -5324,7 +5324,9 @@ function drawAccounts() {
       const mine = d.device === myDevice;
       const gateway = d.shown.some((c) => c.flags & GATEWAY_FLAG);
       const day = (c) => new Date(c.expires * 1000).toLocaleDateString();
-      const each = d.all.map((c) => `${c.serial}: ${c.operator}, until ${day(c)}${c.revoked ? ", revoked" : ""}`);
+      const each = d.all.map((c) => `${c.serial}: ${c.operator}, until ${day(c)}${c.revoked ? ", revoked" : ""}`
+        + (c.granted_by ? `, added by the device of credential ${c.granted_by}` : ""));
+      const added = d.shown.find((c) => c.granted_by);
       return el("div", {class: `dev${d.live.length ? "" : " revoked"}`},
         el("span", {class: "mono", text: [...new Set(d.shown.map((c) => c.operator))].join(", ")}),
         el("span", {text: `until ${day(d.last)}`, title: `Device key ${d.device}\nCredential ${each.join("\nCredential ")}`}),
@@ -5332,6 +5334,8 @@ function drawAccounts() {
           title: gateway
             ? "The gateway was registered more than once: each registration issued a credential for the same key, and the older ones run until they expire. Revoke takes them all"
             : "A renewal issues a new credential for the same key, and the old one runs until it expires. Revoke takes them all"}) : null,
+        added ? el("span", {class: "note", text: "added by a device",
+          title: `Another of the account's devices added it with a device grant (credential ${added.granted_by}). Revoking that device leaves this one`}) : null,
         mine ? el("span", {class: "pill", text: "this computer", title: "The device you are using now"}) : null,
         !d.live.length ? el("span", {text: "revoked"}) : el("button", {class: "quiet danger", type: "button", text: "Revoke",
           title: mine
@@ -5884,6 +5888,13 @@ async function renderOfficeSettings() {
   $("o-take-note").textContent = s.applications === "open"
     ? "Licensees can apply from the RadioPost client. Each application waits here for you."
     : "Closed: only the codes you make let anyone in.";
+  $("o-grants").checked = s.device_grants !== false;
+  $("o-grants-note").textContent = s.device_grants !== false
+    ? "A device of an account adds another with Setup's Add a device. Each shows under Accounts, with the device that added it."
+    : "Off: a new device needs a code from you.";
+  if (s.approval === "automatic") {
+    $("o-take-note").textContent = "A test post office: each application is approved as it comes (approval automatic in config.json).";
+  }
   const facts = [["Domains", (s.domains || []).join(", ")], ["Operators", (s.operators || []).join(", ")],
                  ["Contact", s.contact], ["API", s.base_url]];
   $("o-facts").replaceChildren(...facts.flatMap(([k, v]) => [el("dt", {text: k}), el("dd", {class: "mono", text: v || ""})]));
@@ -7276,6 +7287,14 @@ function wire() {
       $("o-code-evidence").replaceChildren(evidenceBlock({evidence: e}));
     } catch (err) {
       toast(err.message, true);
+    }
+  });
+  $("o-grants").addEventListener("change", async () => {
+    try {
+      await desk("PUT", "/office/settings", {device_grants: $("o-grants").checked});
+      await renderOfficeSettings();
+    } catch (e) {
+      toast(e.message, true);
     }
   });
   $("o-take").addEventListener("change", async () => {

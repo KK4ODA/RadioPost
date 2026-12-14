@@ -102,6 +102,14 @@ KEY_LABELS = [
     ("device:lena", "Lena's laptop, applying for lena@radiopost.org as N6CALL", None, None),
     ("device:ruth", "Ruth's laptop, applying for ruth@radiopost.org as N7CALL", None, None),
     ("device:gateway-n3call-1", "Gateway N3CALL-1, registered by Shelter 3 by mistake", None, None),
+    ("device:facundo-phone", "Facundo's phone, added with a grant from his laptop", None, None),
+    (
+        "device:simulator",
+        "A simulator client, started for a test and added with a grant",
+        None,
+        None,
+    ),
+    ("device:simulator-2", "A second simulator client", None, None),
 ]
 
 SECRET = {label: seed(label) for label, *_ in KEY_LABELS}
@@ -7170,6 +7178,227 @@ def office_story() -> list[dict[str, Any]]:
     return ex.log
 
 
+# -- api-office.json: device grants and automatic approval ----------------------------------------
+
+
+def grant_of(
+    cred: str,
+    expires: int,
+    *,
+    signer: str | None = None,
+    base: str = PO_RADIOPOST,
+    label: str = "grant",
+    raw: bytes | None = None,
+) -> str:
+    """RP-5 §6.10: a grant's text from the credential labelled `cred`, signed by its device (or
+    `signer`), with the published id `label`. `raw` is a credential's bytes in place of `cred`'s."""
+    credential_bytes = credential(cred) if raw is None else raw
+    device = signer or CREDENTIALS[cred]["device"]
+    grant_id = stream(f"device grant id: {label}", 16)
+    return jws.b64u(rp.make_grant(credential_bytes, grant_id, expires, base, SECRET[device]))
+
+
+def granted(grant: str, device: str, **also: str) -> dict[str, Any]:
+    """RP-5 §6.1's body with a grant, signed by the new device; `also` adds members."""
+    signed = grant.encode() + PO_RADIOPOST.encode()
+    return {
+        "grant": grant,
+        "device": jws.b64u(PUBLIC[device]),
+        "signature": jws.b64u(rp.sign(rp.CTX_ENROLL, signed, SECRET[device])),
+    } | also
+
+
+def grants_post_office(grants: bool = True) -> po.PostOffice:
+    """radiopost.org, run by KK4ODA, taking device grants (RP-5 §4.1)."""
+    office = office_post_office()
+    office.device_grants = grants
+    return office
+
+
+def grants_story() -> list[dict[str, Any]]:
+    """A device added by a grant, a grant used twice, one made by a device revoked since."""
+    ex = Exchanges(grants_post_office())
+    at = T_OFFICE
+    phone, sim = "device:facundo-phone", "device:simulator"
+    ex.note("Facundo's laptop makes a grant for his new phone, good for ten minutes (RP-5 §6.10).")
+    first = grant_of("facundo", at + 600, label="the phone's")
+    taken = ex.call(at + 120, "Facundo's phone", "POST", "/enroll", granted(first, phone))
+    phone_cred = jws.unb64u(taken["credential"])
+    assert phone_cred is not None
+    ex.login_with(at + 130, "Facundo's phone", phone_cred, phone)
+    ex.note("A simulator is given the same grant: it has been used.")
+    ex.call(at + 200, "A simulator", "POST", "/enroll", granted(first, sim))
+    ex.note("The phone makes a grant of its own for the simulator, which names the account.")
+    second = grant_of("facundo", at + 900, label="the simulator's", raw=phone_cred, signer=phone)
+    sim_taken = ex.call(
+        at + 300,
+        "A simulator",
+        "POST",
+        "/enroll",
+        granted(second, sim, address="facundo@radiopost.org", operator="KK4ODA"),
+    )
+    sim_cred = jws.unb64u(sim_taken["credential"])
+    assert sim_cred is not None
+    ex.note("Facundo, the operator, sees which device granted which, and revokes the simulator.")
+    op = ex.login(at + 400, "Facundo's laptop", "facundo")
+    ex.call(at + 401, "Facundo's laptop", "GET", "/office/accounts", None, op)
+    ex.call(
+        at + 402,
+        "Facundo's laptop",
+        "POST",
+        "/office/revoke",
+        {"device": jws.b64u(PUBLIC[sim])},
+        op,
+    )
+    ex.note("A grant the simulator made before it was revoked is refused.")
+    third = grant_of("facundo", at + 1200, label="the simulator's own", raw=sim_cred, signer=sim)
+    ex.call(at + 600, "Another simulator", "POST", "/enroll", granted(third, "device:simulator-2"))
+    return ex.log
+
+
+def grant_cases() -> list[dict[str, Any]]:
+    """Each refusal of RP-5 §6.1's grant checks, on a post office of its own."""
+    cases: list[dict[str, Any]] = []
+    at = T_OFFICE
+    sim = "device:simulator"
+
+    def case(what: str, steps: Any, office: po.PostOffice | None = None) -> None:
+        ex = Exchanges(office or grants_post_office())
+        steps(ex)
+        cases.append({"what": what, "exchanges": ex.log})
+
+    def enroll(body: dict[str, Any], when: int = at) -> Any:
+        return lambda ex: ex.call(when, "A simulator", "POST", "/enroll", body)
+
+    good = grant_of("facundo", at + 600)
+    case(
+        "a post office that takes no grants", enroll(granted(good, sim)), grants_post_office(False)
+    )
+    case("a grant past its expiry", enroll(granted(grant_of("facundo", at), sim)))
+    case(
+        "a grant that lasts more than an hour",
+        enroll(granted(grant_of("facundo", at + 3601), sim)),
+    )
+    case(
+        "a grant for another post office's base URL",
+        enroll(granted(grant_of("facundo", at + 600, base="https://elsewhere.example/rp/v1"), sim)),
+    )
+    case(
+        "a grant signed by a device that is not its credential's",
+        enroll(granted(grant_of("facundo", at + 600, signer="device:ana"), sim)),
+    )
+    case(
+        "a grant from a gateway's credential",
+        enroll(granted(grant_of("gateway-n2call-5", at + 600), sim)),
+    )
+    case(
+        "a grant from another post office's credential",
+        enroll(granted(grant_of("ana", at + 600), sim)),
+    )
+    late = T_EXPIRES + 60
+    case(
+        "a grant whose credential has expired",
+        enroll(granted(grant_of("facundo", late + 600), sim), late),
+    )
+    case(
+        "an address or an operator that is not the credential's",
+        lambda ex: [
+            ex.call(
+                at,
+                "A simulator",
+                "POST",
+                "/enroll",
+                granted(good, sim, address="ana@radiopost.org"),
+            ),
+            ex.call(
+                at + 1, "A simulator", "POST", "/enroll", granted(good, sim, operator="N0CALL")
+            ),
+            ex.call(
+                at + 2,
+                "A simulator",
+                "POST",
+                "/enroll",
+                granted(good, sim, address="Facundo@RadioPost.org"),
+            ),
+        ],
+    )
+
+    def wrong_device_signature(ex: Exchanges) -> None:
+        body = granted(good, sim)
+        body["signature"] = granted(good, "device:ana")["signature"]
+        ex.call(at, "A simulator", "POST", "/enroll", body)
+        ex.call(at + 10, "A simulator", "POST", "/enroll", granted(good, sim))
+
+    case(
+        "the new device's signature by another key: refused, then the grant taken",
+        wrong_device_signature,
+    )
+
+    def malformed(ex: Exchanges) -> None:
+        gbody = {1: 1, 2: credential("facundo"), 3: stream("device grant id: grant", 16)}
+        gbody |= {4: at + 600, 5: PO_RADIOPOST}
+        sig = rp.sign(rp.CTX_GRANT, cbor.encode(gbody), SECRET["device:facundo"])
+        extra = gbody | {6: 0}
+        short = gbody | {3: b"short"}
+        loose = cbor.encode([gbody, sig])
+        loose = b"\x82\xb8\x05" + loose[2:]  # the map's length in a longer form than needed
+        for i, raw in enumerate(
+            [
+                b"not a grant",
+                cbor.encode(
+                    [extra, rp.sign(rp.CTX_GRANT, cbor.encode(extra), SECRET["device:facundo"])]
+                ),
+                cbor.encode(
+                    [short, rp.sign(rp.CTX_GRANT, cbor.encode(short), SECRET["device:facundo"])]
+                ),
+                loose,
+            ]
+        ):
+            ex.call(at + i, "A simulator", "POST", "/enroll", granted(jws.b64u(raw), sim))
+        ex.call(at + 9, "A simulator", "POST", "/enroll", granted("%%%", sim))
+
+    case(
+        "grants that are not one: not CBOR, a sixth member, a short id, not deterministic, "
+        "not base64url",
+        malformed,
+    )
+    case(
+        "a body with both a code and a grant",
+        enroll(granted(good, sim, code="7Q4F-AZ9K")),
+    )
+    case(
+        "a device that receives only grants a device that receives only",
+        enroll(granted(grant_of("facundo-tablet", at + 600), sim)),
+    )
+    return cases
+
+
+def automatic_story() -> list[dict[str, Any]]:
+    """A test post office that approves applications as they arrive (RP-5 §6.7)."""
+    office = office_post_office()
+    office.approval = "automatic"
+    ex = Exchanges(office)
+    at = T_OFFICE
+    ex.note("A test post office: José's client applies and has its credential in the answer.")
+    jose = ex.call(at, "José's laptop", "POST", "/applications", application("jose"))
+    ex.call(at + 1, "José's laptop", "GET", f"/applications/{jose['application']}")
+    cred = jws.unb64u(jose["credential"])
+    assert cred is not None
+    ex.login_with(at + 2, "José's laptop", cred, "device:jose")
+    ex.note("It still refuses an operator's callsign, and an address that is an account.")
+    ex.call(
+        at + 3, "Lena's laptop", "POST", "/applications", application("lena", operator="KK4ODA")
+    )
+    ex.call(
+        at + 4,
+        "Lena's laptop",
+        "POST",
+        "/applications",
+        application("lena", address="jose@radiopost.org"),
+    )
+    return ex.log
+
+
 OPERATOR_SINCE = "N5CALL becomes one of the post office's operators (RP-5 §7.1)."
 
 
@@ -7660,7 +7889,90 @@ def make_api_office() -> dict[str, Any]:
     check_operates(story, cases)
     out["story"] = story
     out["cases"] = cases
+    grants, g_cases, automatic = grants_story(), grant_cases(), automatic_story()
+    assert [answer_of(e) for e in grants if "request" in e] == [  # RP-5 §6.1, §6.10, §7
+        "200",  # the phone enrolls with the laptop's grant
+        "200",
+        "200",  # and logs in
+        "403 not-authorized",  # the grant again: used (check 6)
+        "200",  # the simulator, with the phone's grant, naming the account
+        "200",
+        "200",  # the operator logs in
+        "200",  # the accounts, with `granted_by`
+        "200",  # the simulator revoked
+        "422 credential-revoked",  # its grant's credential (check 3)
+    ]
+    confirm(  # RP-5 §6.1's grant checks, in their order
+        g_cases,
+        {
+            "a post office that takes no grants": ["403 refused-by-policy"],
+            "a grant past its expiry": ["403 not-authorized"],
+            "a grant that lasts more than an hour": ["403 not-authorized"],
+            "a grant for another post office's base URL": ["403 not-authorized"],
+            "a grant signed by a device that is not its credential's": ["422 signature-invalid"],
+            "a grant from a gateway's credential": ["403 not-authorized"],
+            "a grant from another post office's credential": ["403 not-authorized"],
+            "a grant whose credential has expired": ["422 credential-expired"],
+            "an address or an operator that is not the credential's": [
+                "403 not-authorized",
+                "403 not-authorized",
+                "200",  # the address in capitals is the same address (RP-0 §6.2)
+            ],
+            "the new device's signature by another key: refused, then the grant taken": [
+                "422 signature-invalid",
+                "200",
+            ],
+            "grants that are not one: not CBOR, a sixth member, a short id, not deterministic, "
+            "not base64url": ["400 malformed"] * 5,
+            "a body with both a code and a grant": ["400 malformed"],
+            "a device that receives only grants a device that receives only": ["200"],
+        },
+        lambda c: [answer_of(e) for e in c["exchanges"] if "request" in e],
+    )
+    assert [answer_of(e) for e in automatic if "request" in e] == [  # RP-5 §6.7, §7.1
+        "202",  # approved as it arrives, with its credential
+        "200",  # approved
+        "200",
+        "200",  # José logs in
+        "403 refused-by-policy",  # an operator's callsign, with `operates`
+        "409 already-have",  # an account already
+    ]
+    check_grants(grants, g_cases, automatic)
+    out["grants"] = grants
+    out["grant_cases"] = g_cases
+    out["automatic"] = automatic
     return out
+
+
+def check_grants(
+    story: list[dict[str, Any]], cases: list[dict[str, Any]], automatic: list[dict[str, Any]]
+) -> None:
+    """RP-5 §6.10, §7.4, §6.7: what the credentials say, read from the specification."""
+    issued = [
+        rp.credential_body(jws.unb64u(e["response"]["body"]["credential"]) or b"")
+        for e in story
+        if e.get("request", {}).get("path") == "/enroll" and e["response"]["status"] == 200
+    ]
+    # the granting credential's address, operator and flags, for the new device's key
+    assert [(b[3], b[4], b[9]) for b in issued] == [("facundo@radiopost.org", "KK4ODA", 3)] * 2
+    assert [b[5] for b in issued] == [PUBLIC["device:facundo-phone"], PUBLIC["device:simulator"]]
+    accounts = next(
+        e["response"]["body"]["accounts"]
+        for e in story
+        if e.get("request", {}).get("path") == "/office/accounts"
+    )
+    facundo = next(a for a in accounts if a["address"] == "facundo@radiopost.org")
+    chain = [(c["serial"], c.get("granted_by")) for c in facundo["credentials"]]
+    # the phone granted by the laptop's credential, the simulator by the phone's
+    assert chain == [(1050, CREDENTIALS["facundo"]["serial"]), (1051, 1050)], chain
+    tablet = next(c for c in cases if c["what"].startswith("a device that receives only"))
+    body = rp.credential_body(
+        jws.unb64u(tablet["exchanges"][-1]["response"]["body"]["credential"]) or b""
+    )
+    assert body[9] == rp.FLAGS["receive"]
+    first = automatic[1]["response"]["body"]
+    assert first["status"] == "approved" and "credential" in first
+    assert automatic[-2]["response"]["body"]["operates"] == "KK4ODA"
 
 
 # -- email-door.json, email-in.json, email-out.json --------------------------------------------
@@ -9534,7 +9846,9 @@ def make_api() -> dict[str, Any]:
     enroll_in = code.encode() + PO_RADIOPOST.encode()
     reg_in = b"KK4ODA-1" + PO_RADIOPOST.encode()
     apply_in = f"jose@radiopost.org\nN5CALL\n{PO_RADIOPOST}".encode()
-    out = header("Post office API signatures", {"RP-5": "§3.2, §6.1, §6.4, §6.7", "RP-0": "§9.2"})
+    out = header(
+        "Post office API signatures", {"RP-5": "§3.2, §6.1, §6.4, §6.7, §6.10", "RP-0": "§9.2"}
+    )
     out["rule"] = (
         "Each `signature_hex` is the device key's Ed25519 signature over `signed_input_hex`."
     )
@@ -9573,6 +9887,32 @@ def make_api() -> dict[str, Any]:
         "device_public_hex": PUBLIC["device:jose"].hex(),
         "signed_input_hex": rp.signed_input(rp.CTX_APPLY, apply_in).hex(),
         "signature_hex": rp.sign(rp.CTX_APPLY, apply_in, SECRET["device:jose"]).hex(),
+    }
+    grant_id = stream("device grant id: api.json", 16)
+    expires = T_OFFICE + 600
+    body = {1: 1, 2: credential("facundo"), 3: grant_id, 4: expires, 5: PO_RADIOPOST}
+    grant = rp.make_grant(
+        credential("facundo"), grant_id, expires, PO_RADIOPOST, SECRET["device:facundo"]
+    )
+    assert rp.read_grant(grant) is not None
+    grant_text = jws.b64u(grant)
+    granted_in = grant_text.encode() + PO_RADIOPOST.encode()
+    out["grant"] = {
+        "base_url": PO_RADIOPOST,
+        "credential": "facundo",
+        "granting_device": "device:facundo",
+        "id_hex": grant_id.hex(),
+        "expires": expires,
+        "body_hex": cbor.encode(body).hex(),
+        "signed_input_hex": rp.signed_input(rp.CTX_GRANT, cbor.encode(body)).hex(),
+        "grant_hex": grant.hex(),
+        "grant": grant_text,
+        "device": "device:facundo-phone",
+        "device_public_hex": PUBLIC["device:facundo-phone"].hex(),
+        "enroll_signed_input_hex": rp.signed_input(rp.CTX_ENROLL, granted_in).hex(),
+        "enroll_signature_hex": rp.sign(
+            rp.CTX_ENROLL, granted_in, SECRET["device:facundo-phone"]
+        ).hex(),
     }
     return out
 
@@ -11632,7 +11972,8 @@ def check_direct(data: dict[str, Any]) -> None:
 def check_office(data: dict[str, Any]) -> None:
     """Each credential handed out verifies, for the application's or enrollment's device key."""
     devices: dict[str, str] = {}  # application ID -> its device key
-    for log in [data["story"]] + [c["exchanges"] for c in data["cases"]]:
+    logs = [data["story"], data["grants"], data["automatic"]]
+    for log in logs + [c["exchanges"] for c in data["cases"] + data["grant_cases"]]:
         for e in log:
             req, res = e.get("request", {}), e.get("response", {})
             body = res.get("body") or {}
@@ -11644,7 +11985,7 @@ def check_office(data: dict[str, Any]) -> None:
             assert raw is not None
             result, cbody = rp.verify_credential(raw, po_keys(), {}, e["at"], [])
             assert result == "ok" and cbody is not None
-            if req["path"] in {"/enroll", "/gateways"}:
+            if req["path"] in {"/enroll", "/gateways", "/applications"}:
                 wanted = req["body"]["device"]  # the new device's, or the gateway's (RP-5 §6.4)
             else:
                 wanted = devices[req["path"].rsplit("/", 1)[1]]

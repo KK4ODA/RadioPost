@@ -281,7 +281,29 @@ pub fn enroll(
     let body = json!({"address": address, "operator": operator, "code": code,
                       "device": base64url::encode(key.verifying_key().as_bytes()),
                       "signature": base64url::encode(&signature)});
-    match http.send("POST", "/enroll", None, Some(&body)) {
+    enrolled(&http, &body)
+}
+
+/// RP-5 §6.1 with a device grant (§6.10): enrolls the device key `key` with a grant another of the
+/// account's devices made, at the post office the grant names, and returns the credential.
+///
+/// # Errors
+///
+/// No answer, or the post office refused the grant or the signature: the reason, in words.
+pub fn enroll_granted(base: &str, grant: &str, key: &SigningKey) -> Result<Vec<u8>, String> {
+    let http = Http::anonymous(base);
+    let grant = grant.trim();
+    let mut signed = grant.as_bytes().to_vec();
+    signed.extend_from_slice(http.base().as_bytes());
+    let signature = crypto::sign(context::API_ENROLL, &signed, key);
+    let body = json!({"grant": grant,
+                      "device": base64url::encode(key.verifying_key().as_bytes()),
+                      "signature": base64url::encode(&signature)});
+    enrolled(&http, &body)
+}
+
+fn enrolled(http: &Http, body: &Json) -> Result<Vec<u8>, String> {
+    match http.send("POST", "/enroll", None, Some(body)) {
         Ok((200, Some(answer))) => answer
             .get("credential")
             .and_then(Json::as_str)

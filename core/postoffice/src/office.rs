@@ -16,6 +16,7 @@ use radiopost::address;
 use radiopost::base64url;
 use radiopost::cbor;
 use radiopost::credential::{self, Body, Credential, Refused, Trust, flags};
+use radiopost::grant::Grant;
 use radiopost::crypto::{self, ContentId, context};
 use radiopost::message::{Message, key};
 use radiopost::statement::{self, Freshness, REPLAY_S, Statement, TIME_WINDOW_S};
@@ -87,6 +88,10 @@ pub struct Config {
     pub operators: Vec<String>,
     /// Whether it takes applications for accounts (RP-5 §6.7).
     pub applications_open: bool,
+    /// Whether it takes enrollments with a device grant (RP-5 §6.10).
+    pub device_grants: bool,
+    /// Whether it approves each application as it comes: a test post office (RP-5 §6.7).
+    pub automatic_approval: bool,
     /// Whether the air forms it makes are DEFLATE when that is fewer bytes (RP-5 §5.3,
     /// [`crate::air_form`]); off, every one is uncompressed, as the test vectors' are.
     pub compress: bool,
@@ -424,6 +429,9 @@ pub struct State {
     pub gateways_status: BTreeMap<String, crate::status::GatewayStatus>,
     /// Enrollment codes not yet used.
     pub codes: BTreeMap<String, Code>,
+    /// Device grants used (RP-5 §6.10): each grant's ID in hex, and when it ends. Kept until then,
+    /// so a grant enrolls one device.
+    pub grants_used: BTreeMap<String, u64>,
     /// Login nonces issued, base64url, and when each ends.
     pub challenges: BTreeMap<String, u64>,
     /// Tokens issued.
@@ -1173,6 +1181,7 @@ impl PostOffice {
                 device: hex(&device),
                 flags,
                 expires: self.now + CREDENTIAL_S,
+                granted_by: None,
             },
         );
         let body = Body {
@@ -2303,6 +2312,9 @@ impl PostOffice {
 
     /// RP-5 §6.1: a one-time code, and a signature that proves the new device holds its key.
     fn enroll(&mut self, body: &Json) -> Response {
+        if body.get("grant").is_some() {
+            return self.enroll_granted(body);
+        }
         let code_text = text(body, "code").to_owned();
         let code = self.state.codes.get(&code_text).cloned();
         let Some(code) = code.filter(|c| {
@@ -2324,6 +2336,73 @@ impl PostOffice {
         // used: only by an enrollment that succeeds (RP-5 §6.1)
         self.state.codes.remove(text(body, "code"));
         let credential = self.issue(&code.address, &code.operator, device, code.flags);
+        Response::ok(200, json!({"credential": base64url::encode(&credential)}))
+    }
+
+    /// RP-5 §6.1 with a device grant (§6.10): its eight checks, in their order.
+    fn enroll_granted(&mut self, body: &Json) -> Response {
+        let grant_text = body.get("grant").and_then(Json::as_str);
+        let grant = grant_text.and_then(Grant::from_text);
+        let device = unb64(body, "device").and_then(|d| <[u8; 32]>::try_from(d).ok());
+        let signature = unb64(body, "signature");
+        // 1: the request's form; a code and a grant together are malformed
+        let (Some(grant_text), Some(grant), Some(device), Some(signature), None) =
+            (grant_text, grant, device, signature, body.get("code"))
+        else {
+            return problem(ErrorCode::Malformed, None);
+        };
+        // 2: its operators may turn grants off
+        if !self.config.device_grants {
+            return problem(ErrorCode::RefusedByPolicy, None);
+        }
+        // 3: the granting device's credential, checked as RP-1 §5 says
+        let cbody = match self.verify_credential(&grant.credential, &self.trust(), self.now, 0) {
+            Ok(b) => b,
+            Err(r) => return problem(r.code, None),
+        };
+        // 4: one of this post office's own user accounts, and a grant for this post office
+        if !self.ours(&cbody.address)
+            || cbody.flags & flags::GATEWAY != 0
+            || grant.base_url != self.config.base_url
+        {
+            return problem(ErrorCode::NotAuthorized, None);
+        }
+        // 5: signed by the granting device
+        if !grant.signed_by(&cbody.device) {
+            return problem(ErrorCode::SignatureInvalid, None);
+        }
+        // 6: in its time, and not used before
+        self.state.grants_used.retain(|_, ends| *ends > self.now);
+        let id = hex(&grant.id);
+        if grant.expires <= self.now
+            || grant.expires > self.now + radiopost::grant::MOST_S
+            || self.state.grants_used.contains_key(&id)
+        {
+            return problem(ErrorCode::NotAuthorized, None);
+        }
+        // 7: an address or operator the request names is the grant's
+        let address_differs = body
+            .get("address")
+            .is_some_and(|a| !a.as_str().is_some_and(|a| address::same(a, &cbody.address)));
+        let operator_differs = body
+            .get("operator")
+            .is_some_and(|o| o.as_str() != Some(cbody.operator.as_str()));
+        if address_differs || operator_differs {
+            return problem(ErrorCode::NotAuthorized, None);
+        }
+        // 8: the new device holds its key
+        let mut signed = grant_text.as_bytes().to_vec();
+        signed.extend_from_slice(self.config.base_url.as_bytes());
+        if !crypto::verify(context::API_ENROLL, &signed, &signature, &device) {
+            return problem(ErrorCode::SignatureInvalid, None);
+        }
+        // used: only by an enrollment that succeeds (RP-5 §6.10)
+        self.state.grants_used.insert(id, grant.expires);
+        let credential = self.issue(&cbody.address, &cbody.operator, device, cbody.flags);
+        let serial = self.state.next_serial - 1;
+        if let Some(issued) = self.state.credentials.get_mut(&serial) {
+            issued.granted_by = Some(cbody.serial);
+        }
         Response::ok(200, json!({"credential": base64url::encode(&credential)}))
     }
 

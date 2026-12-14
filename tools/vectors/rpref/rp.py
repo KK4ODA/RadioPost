@@ -25,6 +25,7 @@ CTX_ENROLL = "RadioPost-api-enroll-v1"
 CTX_GATEWAY = "RadioPost-api-gateway-v1"
 CTX_APPLY = "RadioPost-api-apply-v1"  # RP-5 §6.7
 CTX_PLACEMENT = "RadioPost-placement-v1"  # RP-7 §4.2
+CTX_GRANT = "RadioPost-device-grant-v1"  # RP-5 §6.10
 
 # RP-1 §4.1: credential flags.
 FLAGS = {"send": 1, "receive": 2, "role": 4, "gateway": 8}
@@ -586,3 +587,43 @@ def parse_txt(txt: str) -> dict[str, str] | None:
             return None
         return tags
     return None
+
+
+GRANT_MOST_S = 3600  # RP-5 §6.10: a grant lasts an hour at most
+
+
+def make_grant(
+    credential: bytes, grant_id: bytes, expires: int, base_url: str, device_secret: bytes
+) -> bytes:
+    """RP-5 §6.10: a device grant's CBOR (its text is this in base64url), signed by the granting
+    device's key."""
+    body = {1: 1, 2: credential, 3: grant_id, 4: expires, 5: base_url}
+    signature = sign(CTX_GRANT, cbor.encode(body), device_secret)
+    return cbor.encode([body, signature])
+
+
+def read_grant(raw: bytes) -> tuple[dict[int, Any], bytes] | None:
+    """RP-5 §6.10: a grant's body and signature, or None when it does not have the form
+    (deterministic CBOR, the five keys and their types, a 64-byte signature)."""
+    try:
+        value = cbor.decode(raw)
+    except ValueError:
+        return None
+    if not (isinstance(value, list) and len(value) == 2):
+        return None
+    body, signature = value
+    if not (isinstance(body, dict) and isinstance(signature, bytes) and len(signature) == 64):
+        return None
+    if set(body) != {1, 2, 3, 4, 5} or body[1] != 1:
+        return None
+    if not (
+        isinstance(body[2], bytes)
+        and isinstance(body[3], bytes)
+        and len(body[3]) == 16
+        and isinstance(body[4], int)
+        and not isinstance(body[4], bool)
+        and body[4] >= 0
+        and isinstance(body[5], str)
+    ):
+        return None
+    return body, signature

@@ -130,6 +130,8 @@ fn info() -> Info {
         not_after: u64::MAX,
         post_offices: Vec::new(),
         applications: None,
+        approval: None,
+        device_grants: None,
     }
 }
 
@@ -184,6 +186,8 @@ impl TestOffice {
             trust: offices.trust(),
             operators: Vec::new(),
             applications_open: false,
+            device_grants: true,
+            automatic_approval: false,
             // as a post office runs: compressed when smaller (RP-5 §5.3)
             compress: true,
         };

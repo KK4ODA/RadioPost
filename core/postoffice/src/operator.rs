@@ -115,6 +115,10 @@ pub struct Issued {
     pub flags: u64,
     /// Its end.
     pub expires: u64,
+    /// The serial of the credential whose device granted this one (RP-5 §6.10, §7.4), when a
+    /// device grant enrolled it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub granted_by: Option<u64>,
 }
 
 /// RP-0 §6.2's local part for an account a post office makes, at a lowercase domain.
@@ -290,6 +294,16 @@ impl PostOffice {
             received: now,
             ..Application::default()
         });
+        if self.config.automatic_approval {
+            // RP-5 §6.7: a test post office decides at once, with RP-5 §7.3's defaults
+            let decided = self.decide(&id, &json!({"decision": "approve"}));
+            if decided.status != 200 {
+                return decided;
+            }
+            let mut answer = self.application(&id);
+            answer.status = 202;
+            return answer;
+        }
         Response::ok(
             202,
             json!({"application": id, "status": "pending", "expires": now + APPLICATION_S}),
@@ -467,9 +481,13 @@ impl PostOffice {
                     .step_by(2)
                     .filter_map(|i| u8::from_str_radix(c.device.get(i..i + 2)?, 16).ok())
                     .collect();
-                json!({"serial": serial, "operator": c.operator,
+                let mut entry = json!({"serial": serial, "operator": c.operator,
                        "device": base64url::encode(&device), "flags": c.flags,
-                       "expires": c.expires, "revoked": self.state.revoked.contains(serial)})
+                       "expires": c.expires, "revoked": self.state.revoked.contains(serial)});
+                if let Some(by) = c.granted_by {
+                    entry["granted_by"] = json!(by); // RP-5 §7.4: added by a device grant
+                }
+                entry
             })
             .collect();
         let waiting = self

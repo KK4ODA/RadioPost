@@ -30,6 +30,10 @@ usage: radiopost [--home DIR] [--as CALLSIGN] COMMAND ...
                            an address or the number listed
   enroll --address ADDR --operator CALL --code CODE [--post-office URL]
                            enroll this device with the code the post office's operator gave
+  enroll --grant GRANT     enroll this device in the account of another of your devices, with
+                           the grant it made (RP-5 §6.10)
+  grant [--minutes N]      make a grant for a new device of this account, good for N minutes
+                           (10 unless said, 60 at most); carry its text to the new device
   apply --address ADDR --operator CALL --name NAME --contact EMAIL [--post-office URL]
                            ask the post office for an account from this device (RP-5 §6.7)
   application              how the application stands; once approved, keep the credential
@@ -1024,6 +1028,22 @@ fn run(words: &[String]) -> Result<(), Error> {
                     .ok_or("conformance --adapter HOST:PORT, or conformance off")?;
                 store.set_conformance(Some(&at))?;
             }
+        }
+        "enroll" if args.one("--grant").is_some() => {
+            let grant = args.one("--grant").unwrap_or_default();
+            println!("{}", online::enroll_granted(&mut store, &grant)?);
+        }
+        "grant" => {
+            let minutes = match args.one("--minutes") {
+                Some(m) => m.parse().map_err(|_| "--minutes is a number")?,
+                None => online::GRANT_MINUTES,
+            };
+            let grant = online::grant(&store, minutes)?;
+            println!("{}", grant.text());
+            eprintln!(
+                "Good for {minutes} minutes, for one device. On the new device: radiopost enroll \
+                 --grant <the text above>. Never send it by radio."
+            );
         }
         "enroll" => {
             let said = online::enroll(

@@ -42,9 +42,31 @@ pub struct Info {
     /// `open` when it takes applications for accounts (RP-5 §4.1, §6.7).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub applications: Option<String>,
+    /// `automatic` on a test post office that approves each application as it comes (RP-5 §4.1,
+    /// §6.7); never on a post office whose API DNS publishes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approval: Option<String>,
+    /// `false` when its operators turned device grants off (RP-5 §6.10); left out, they are on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device_grants: Option<bool>,
 }
 
-/// The info document's `applications` member, when the post office takes them (RP-5 §4.1).
+impl Info {
+    /// Whether it takes enrollments with a device grant (RP-5 §6.10): on unless turned off.
+    #[must_use]
+    pub fn grants_on(&self) -> bool {
+        self.device_grants != Some(false)
+    }
+
+    /// Whether it approves applications as they come (RP-5 §6.7): a test post office, with
+    /// applications open.
+    #[must_use]
+    pub fn approves_automatically(&self) -> bool {
+        self.applications.as_deref() == Some("open") && self.approval.as_deref() == Some("automatic")
+    }
+}
+
+/// The info document's `applications`, `approval` and `device_grants` members (RP-5 §4.1).
 trait WithApplications {
     fn with_applications(self, info: &Info) -> Self;
 }
@@ -53,6 +75,12 @@ impl WithApplications for Json {
     fn with_applications(mut self, info: &Info) -> Json {
         if let Some(a) = &info.applications {
             self["applications"] = json!(a);
+        }
+        if info.approves_automatically() {
+            self["approval"] = json!("automatic");
+        }
+        if info.grants_on() {
+            self["device_grants"] = json!(true);
         }
         self
     }

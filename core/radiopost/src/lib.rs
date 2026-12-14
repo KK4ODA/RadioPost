@@ -19,6 +19,7 @@ pub mod error;
 pub mod forms;
 pub mod forwarding;
 pub mod gateway_list;
+pub mod grant;
 pub mod jws;
 pub mod logfile;
 pub mod message;

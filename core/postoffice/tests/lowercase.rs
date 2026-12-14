@@ -21,6 +21,8 @@ fn office(state: State) -> PostOffice {
         trust: Trust::default(),
         operators: Vec::new(),
         applications_open: false,
+        device_grants: true,
+        automatic_approval: false,
         compress: false,
     };
     let mut n = 0u8;

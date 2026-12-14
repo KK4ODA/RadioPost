@@ -21,6 +21,8 @@ pub mod context {
     pub const API_GATEWAY: &str = "RadioPost-api-gateway-v1";
     /// An application for an account, from a new device (RP-5 §6.7).
     pub const API_APPLY: &str = "RadioPost-api-apply-v1";
+    /// A device's grant to add another device to its account (RP-5 §6.10).
+    pub const DEVICE_GRANT: &str = "RadioPost-device-grant-v1";
     /// A post office's placement, as COSE external data (RP-7 §4.2).
     pub const PLACEMENT: &str = "RadioPost-placement-v1";
     /// Not signed: the salt of a circle's key, made from its keyword (RP-8 §2).

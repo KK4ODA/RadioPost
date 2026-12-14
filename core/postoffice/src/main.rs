@@ -186,6 +186,8 @@ fn init(files: &Files, a: &Args) -> Result<(), String> {
             not_after: at + 5 * 365 * 86_400,
             post_offices: Vec::new(),
             applications: None,
+            approval: None,
+            device_grants: None,
         },
         known: Vec::new(),
         blocked: Vec::new(),

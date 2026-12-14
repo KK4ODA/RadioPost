@@ -122,6 +122,8 @@ fn post_office(w: &World, next_serial: u64) -> PostOffice {
         trust: w.trust.clone(),
         operators: Vec::new(),
         applications_open: false,
+        device_grants: true,
+        automatic_approval: false,
         // the vectors' air forms are uncompressed, so they replay byte for byte (RP-5 §5.3 asks
         // only SHOULD)
         compress: false,
@@ -341,6 +343,8 @@ fn info() -> Info {
         not_after: u64::MAX,
         post_offices: Vec::new(),
         applications: None,
+        approval: None,
+        device_grants: None,
     }
 }
 
@@ -695,6 +699,8 @@ fn station_to_station_sessions_are_reported_as_rp5_6_6_says() {
         trust: w.trust.clone(),
         operators: Vec::new(),
         applications_open: false,
+        device_grants: true,
+        automatic_approval: false,
         // the vectors' air forms are uncompressed, so they replay byte for byte (RP-5 §5.3 asks
         // only SHOULD)
         compress: false,
@@ -784,6 +790,40 @@ fn applications_and_the_operator_endpoints_as_rp5_says() {
             },
         );
     }
+}
+
+#[test]
+fn device_grants_and_automatic_approval_as_rp5_says() {
+    let w = world();
+    let file = vectors("api-office.json");
+    let mut office = office_post_office(&w, &["KK4ODA"], true);
+    replay(
+        &mut office,
+        file["grants"].as_array().expect("grants"),
+        "grants story",
+        |_, _| {},
+    );
+    let cases = file["grant_cases"].as_array().expect("grant cases");
+    assert_eq!(cases.len(), 13);
+    for case in cases {
+        let what = case["what"].as_str().expect("what");
+        let mut office = office_post_office(&w, &["KK4ODA"], true);
+        office.config.device_grants = what != "a post office that takes no grants";
+        replay(
+            &mut office,
+            case["exchanges"].as_array().expect("exchanges"),
+            what,
+            |_, _| {},
+        );
+    }
+    let mut office = office_post_office(&w, &["KK4ODA"], true);
+    office.config.automatic_approval = true;
+    replay(
+        &mut office,
+        file["automatic"].as_array().expect("automatic"),
+        "automatic approval",
+        |_, _| {},
+    );
 }
 
 const T_WINDOW: u64 = 1_794_492_900; // session-04: N1CALL-10's window opens
