@@ -62,7 +62,8 @@ impl Info {
     /// applications open.
     #[must_use]
     pub fn approves_automatically(&self) -> bool {
-        self.applications.as_deref() == Some("open") && self.approval.as_deref() == Some("automatic")
+        self.applications.as_deref() == Some("open")
+            && self.approval.as_deref() == Some("automatic")
     }
 }
 

@@ -1436,6 +1436,12 @@ impl Panel {
             ),
             (_, "/api/forget") => self.forget(method, body),
             (Method::Post, p) if ONLINE.contains(&p) => self.online(path, body),
+            (Method::Post, "/api/grant") => {
+                // RP-5 §6.10: made here, never sent anywhere; the user carries it to the new device
+                let minutes = body["minutes"].as_u64().unwrap_or(online::GRANT_MINUTES);
+                let grant = online::grant(&Store::open(&self.home())?, minutes)?;
+                Ok(json!({"grant": grant.text(), "expires": grant.expires}))
+            }
             (Method::Post, "/api/office") => self.office(body),
             (Method::Post, "/api/office-backup") => self.office_backup(body),
             (_, "/api/backups" | "/api/backups/fetch") => self.backups(method, path, body),
@@ -1599,6 +1605,12 @@ impl Panel {
     fn online(&self, path: &str, body: &Value) -> Result<Value, Error> {
         let text = |name: &str| body[name].as_str().unwrap_or("").trim().to_owned();
         match path {
+            "/api/enroll" if !text("grant").trim().is_empty() => {
+                self.busy()?;
+                let mut store = Store::open(&self.home())?;
+                let said = online::enroll_granted(&mut store, text("grant").trim())?;
+                Ok(json!({"said": said}))
+            }
             "/api/enroll" => {
                 self.busy()?;
                 let mut store = Store::open(&self.home())?;

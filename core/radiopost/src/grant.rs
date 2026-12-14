@@ -123,12 +123,7 @@ impl Grant {
     /// Whether the signature is the device's with public key `public` (its credential's device).
     #[must_use]
     pub fn signed_by(&self, public: &[u8; 32]) -> bool {
-        crypto::verify(
-            context::DEVICE_GRANT,
-            &self.body(),
-            &self.signature,
-            public,
-        )
+        crypto::verify(context::DEVICE_GRANT, &self.body(), &self.signature, public)
     }
 }
 
@@ -139,7 +134,13 @@ mod tests {
     #[test]
     fn a_grant_reads_back_and_refuses_a_change() {
         let key = SigningKey::from_bytes(&[7; 32]);
-        let grant = Grant::make(b"credential", [1; 16], 1_800_000_000, "https://po.example/", &key);
+        let grant = Grant::make(
+            b"credential",
+            [1; 16],
+            1_800_000_000,
+            "https://po.example/",
+            &key,
+        );
         let back = Grant::from_text(&grant.text()).expect("reads back");
         assert_eq!(back, grant);
         assert!(back.signed_by(&key.verifying_key().to_bytes()));

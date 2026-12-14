@@ -851,7 +851,18 @@
           <div class="enrolled" id="enrolled" role="status" title="This computer's enrollment: the account and callsign its credential names, and how long the credential lasts" hidden>
             <p class="enrolled-who" id="enrolled-who"></p>
             <p class="note" id="enrolled-until"></p>
-            <button class="quiet" type="button" id="enroll-again" title="Enroll this callsign again with a new code from your post office's operator: when its credential has run out or was revoked">Enroll again with a new code</button>
+            <div class="row">
+              <button class="quiet" type="button" id="enroll-again" title="Enroll this callsign again with a new code from your post office's operator: when its credential has run out or was revoked">Enroll again with a new code</button>
+              <button class="quiet" type="button" id="grant-make" title="Let another of your computers or phones join this account: this makes a grant, good for 10 minutes and for one device, that you copy to it. Never send it by radio">Add a device</button>
+            </div>
+            <div class="grant-made" id="grant-made" hidden>
+              <p class="note" id="grant-note"></p>
+              <textarea id="grant-text" class="mono" rows="4" readonly spellcheck="false" title="The grant: copy it to the new device, in its Setup under “Another of my devices”"></textarea>
+              <div class="row">
+                <button type="button" id="grant-copy" title="Copy the grant">Copy</button>
+                <button type="button" class="quiet" id="grant-hide" title="Hide the grant; it still works until it runs out">Done</button>
+              </div>
+            </div>
           </div>
           <div class="applied" id="applied" role="status" hidden>
             <p class="applied-what" id="applied-what"></p>
@@ -865,14 +876,16 @@
           <div class="join" role="radiogroup" aria-label="How to join">
             <label class="check" title="Your post office's operator gave you a one-time code"><input type="radio" name="join" value="code" checked> I have a code</label>
             <label class="check" title="Ask the post office for an account; its operators check your licence and decide"><input type="radio" name="join" value="apply"> Apply for an account</label>
+            <label class="check" title="Another of your devices is enrolled already: make a grant there (Setup, Add a device) and paste it here"><input type="radio" name="join" value="grant"> Another of my devices</label>
           </div>
           <p class="note" id="join-note">Your post office's operator gives you a one-time code once they have seen your licence. Over the Internet.</p>
-          <label title="Your RadioPost address: the one you have, or the one you ask for. Written in lowercase">Address <input name="address" placeholder="facundo@radiopost.org" required spellcheck="false" autocapitalize="none" autocomplete="email"></label>
-          <label title="Your callsign, as on your licence">Callsign <input name="operator" placeholder="KK4ODA" required spellcheck="false" autocomplete="off"></label>
+          <label class="by-grant" title="The grant your other device made: its whole text" hidden>Grant <textarea name="grant" rows="3" class="mono" spellcheck="false" autocomplete="off"></textarea></label>
+          <label class="not-grant" title="Your RadioPost address: the one you have, or the one you ask for. Written in lowercase">Address <input name="address" placeholder="facundo@radiopost.org" required spellcheck="false" autocapitalize="none" autocomplete="email"></label>
+          <label class="not-grant" title="Your callsign, as on your licence">Callsign <input name="operator" placeholder="KK4ODA" required spellcheck="false" autocomplete="off"></label>
           <label class="by-code" title="The one-time code the operator gave you">Code <input name="code" placeholder="7Q4F-AZ9K" spellcheck="false" autocomplete="off"></label>
           <label class="by-apply" title="Your name as it is on your licence: the operators check it" hidden>Name on your licence <input name="name" autocomplete="name"></label>
           <label class="by-apply" title="An email address the post office can write to about your application" hidden>Your email now <input name="contact" type="email" spellcheck="false" autocomplete="email"></label>
-          <label title="The post office's API, when its domain's DNS does not name it">Post office (if not in DNS) <input name="url" placeholder="https://po.radiopost.org/rp/v1" spellcheck="false"></label>
+          <label class="not-grant" title="The post office's API, when its domain's DNS does not name it">Post office (if not in DNS) <input name="url" placeholder="https://po.radiopost.org/rp/v1" spellcheck="false"></label>
           <button class="primary" type="submit" id="enroll-go" title="Make this device's key if needed, enroll it, and keep the credential">Enroll</button>
           </div>
           <div class="row" id="callsign-tools">
