@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.96.0 |
+| **Version** | 1.97.0 |
 | **Updated** | 2026-12-14 |
 | **Describes** | RadioPost 0.1.0-beta.55 |
 | **Licence** | CC BY 4.0 |
@@ -3616,7 +3616,7 @@ These notes follow the US rules (Part 97). Check your own country's.
 | *the other station sent ERROR …* | The other station refused something. The text says what. |
 | *Set the radio to … MHz USB by hand: your modem cannot change the frequency* | Aether keys this radio without CAT and cannot set its dial. Turn the radio to that dial. To let Aether set it, key the radio by CAT in Aether's Setup, step 2. |
 | *Set the radio to … MHz FM by hand: your modem cannot change the frequency* | The same, on an FM channel (Aether FM, VARA FM). |
-| *refused the other station: unknown-post-office (this computer trusts no key for its post office; …)* | The station you called, or that called you, has a credential from a post office this computer has no key for, usually because its DNS lookups fail. Run `radiopost trust DOMAIN KEY` with the key the post office's DNS record gives, then call again. |
+| *refused the other station: unknown-post-office (this computer trusts no key for its post office; …)* | The station you called, or that called you, has a credential from a post office this computer has no key for, usually because its DNS lookups fail. For your own post office RadioPost fetches the key from the post office's address you enrolled at, when you enroll and every hour while it runs; the log says *…'s key trusted from its info document*. For another post office, or if that fails, run `radiopost trust DOMAIN KEY` with the key the post office's DNS record gives, then call again. |
 | *Could not tune the radio to … MHz: … busy …* | A session is up on the station, yours or another program's. Pick the channel again when it has ended. |
 | **Tuner tone** refused | Aether keys no tone while the channel is in use, or while its rules forbid it there. Wait, or check the dial. |
 | *… is a gateway: it takes gateway calls, not P2P calls. For P2P, call the station's own callsign, …* | You chose **P2P (another client's station)** and typed a listed gateway's callsign. Click the message's **Call** button, or type the operator's own callsign ([section 10](#10-station-to-station)). |
@@ -3944,3 +3944,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.94.0 | 2026-12-08 | Section 18, *Scanning with more than one modem*: when Data2G's word of a call comes within a second of a scan's move, the gateway holds the scan on the dial the radio just left and puts the radio back there, and the log says so. From KK4ODA-1's sessions of 2026-12-07, where 8 of 145 holds left the radio on the dial the scan had just moved to. |
 | 1.95.0 | 2026-12-13 | Section 18, **Channels**: RadioPost Gateway offers **Aether FM** as a channel's modem, with 12.5 or 25 kHz, for trials of Aether's FM air; FM channels are never scanned. |
 | 1.96.0 | 2026-12-14 | Section 8.2 and the message table: on an FM channel the client says *Set the radio to … MHz FM by hand*, not *USB*, and a call on Aether FM or VARA FM, a station call included, names no bandwidth (Aether FM had refused the P2P call of 2026-12-14 as *unsupported*). The message table explains *unknown-post-office* and how to add the key. |
+| 1.97.0 | 2026-12-14 | The message table: when DNS gives no key for your own post office, RadioPost fetches it from the post office's address you enrolled at, when you enroll and every hour while it runs. |

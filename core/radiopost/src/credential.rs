@@ -225,3 +225,130 @@ pub fn verify(credential: &[u8], trust: &Trust, now: u64, need: u64) -> Result<B
     }
     Ok(body)
 }
+
+/// RP-1 §7.3: the keys of a post office reached at a URL without DNS, anchored on a credential it
+/// issued over HTTPS to that URL. The anchor is the key, among those the post office's info
+/// document (`info`, RP-1 §7.2) lists, that signed `credential`; the document must be signed by
+/// it, and then every key it lists is returned with its validity, the anchor among them. Empty
+/// when no listed key signed the credential or the anchor did not sign the document.
+///
+/// What this trusts is what HTTPS to the URL the user typed already gave: the credential came over
+/// it. A document from elsewhere cannot add a key, since its signer would have to have signed the
+/// credential.
+#[must_use]
+pub fn anchored_keys(credential: &[u8], info: &str) -> Vec<PostOfficeKey> {
+    let Some(Credential { sign1, .. }) = Credential::decode(credential) else {
+        return Vec::new();
+    };
+    let listed = |document: &serde_json::Value| -> Vec<PostOfficeKey> {
+        document["keys"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|k| {
+                let public: [u8; 32] = crate::base64url::decode(k["public"].as_str()?)?
+                    .try_into()
+                    .ok()?;
+                let kid = k["kid"].as_str().map(str::to_lowercase);
+                if kid.is_some_and(|kid| kid != cbor::hex(&crypto::kid(&public))) {
+                    return None;
+                }
+                Some(PostOfficeKey {
+                    public,
+                    not_before: k["not_before"].as_u64().unwrap_or(0),
+                    not_after: k["not_after"].as_u64().unwrap_or(u64::MAX),
+                })
+            })
+            .collect()
+    };
+    // the document's keys, read unchecked only to find the anchor
+    let unchecked = info
+        .split('.')
+        .nth(1)
+        .and_then(crate::base64url::decode)
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok());
+    let Some(unchecked) = unchecked else {
+        return Vec::new();
+    };
+    let Some(anchor) = listed(&unchecked).into_iter().find(|k| {
+        crypto::kid(&k.public) == sign1.kid && sign1.verify(context::CREDENTIAL, &k.public)
+    }) else {
+        return Vec::new();
+    };
+    let by_kid = HashMap::from([(cbor::hex(&crypto::kid(&anchor.public)), anchor.public)]);
+    match crate::jws::verify(info, &by_kid) {
+        Ok(document) => listed(&document),
+        Err(_) => Vec::new(),
+    }
+}
+
+#[cfg(test)]
+mod anchored {
+    use ed25519_dalek::SigningKey;
+    use serde_json::json;
+
+    use super::{Body, Credential, anchored_keys};
+    use crate::{base64url, cbor, crypto, jws};
+
+    fn key(n: u8) -> SigningKey {
+        SigningKey::from_bytes(&[n; 32])
+    }
+
+    fn entry(k: &SigningKey) -> serde_json::Value {
+        let public = k.verifying_key().to_bytes();
+        json!({"kid": cbor::hex(&crypto::kid(&public)), "public": base64url::encode(&public),
+               "not_before": 100, "not_after": 900})
+    }
+
+    fn credential(by: &SigningKey) -> Vec<u8> {
+        let body = Body {
+            v: 1,
+            serial: 7,
+            address: "wd5ema@radiopost.org".into(),
+            operator: "WD5EMA".into(),
+            device: key(9).verifying_key().to_bytes(),
+            issued: 200,
+            expires: 800,
+            flags: 3,
+        };
+        Credential::issue(&body, by).encode()
+    }
+
+    #[test]
+    fn the_key_that_signed_the_credential_brings_the_others() {
+        let (old, new) = (key(1), key(2));
+        let info = jws::sign(
+            json!({"keys": [entry(&new), entry(&old)]})
+                .to_string()
+                .as_bytes(),
+            &old,
+        );
+        let keys = anchored_keys(&credential(&old), &info);
+        assert_eq!(keys.len(), 2, "{keys:?}");
+        assert_eq!(keys[0].public, new.verifying_key().to_bytes());
+        assert_eq!((keys[1].not_before, keys[1].not_after), (100, 900));
+    }
+
+    #[test]
+    fn a_document_its_anchor_did_not_sign_adds_nothing() {
+        let (old, other) = (key(1), key(3));
+        // lists the credential's key but is signed by another
+        let info = jws::sign(
+            json!({"keys": [entry(&old), entry(&other)]})
+                .to_string()
+                .as_bytes(),
+            &other,
+        );
+        assert_eq!(anchored_keys(&credential(&old), &info), Vec::new());
+    }
+
+    #[test]
+    fn a_document_without_the_credentials_key_adds_nothing() {
+        let (old, other) = (key(1), key(3));
+        let info = jws::sign(
+            json!({"keys": [entry(&other)]}).to_string().as_bytes(),
+            &other,
+        );
+        assert_eq!(anchored_keys(&credential(&old), &info), Vec::new());
+    }
+}

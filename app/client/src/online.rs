@@ -5,7 +5,8 @@
 //! those of every post office it knows (§4.4), when the user has the Internet.
 //!
 //! The post office's API is the one the home names (`post_office`), or the one its domain's DNS
-//! records name (RP-1 §7.1). Its key is trusted as `trust` added it, or from the same records.
+//! records name (RP-1 §7.1). Its key is trusted as `trust` added it, or from the same records, or,
+//! when DNS gives none, from its info document anchored on the home's credential (RP-1 §7.3).
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
@@ -43,14 +44,39 @@ pub fn post_office(store: &Store, domain: &str) -> Result<String, Error> {
     })
 }
 
-/// The post office's keys from DNS, trusted when the home trusts none for the domain yet
-/// (RP-1 §7.1, §7.3). Returns how many were added.
-fn trust_from_dns(store: &Store, domain: &str) -> usize {
-    if store
-        .trust()
-        .is_ok_and(|t| t.keys.get(domain).is_some_and(|k| !k.is_empty()))
-    {
-        return 0;
+/// Where the keys of a post office were found, when [`trust_post_office`] added some.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Trusted {
+    /// The home already trusted a key for the domain, and one that signed its own credential when
+    /// the domain is its own: nothing fetched.
+    Already,
+    /// From the domain's DNS records (RP-1 §7.1): how many keys.
+    Dns(usize),
+    /// From the info document at the post office's URL, anchored on this home's credential
+    /// (RP-1 §7.3), when DNS gave none: how many keys.
+    Info(usize),
+    /// None found.
+    Nothing,
+}
+
+/// The post office's keys, trusted when the home trusts none for the domain yet, or, for its own
+/// post office, none that signed its credential (a key rotated): from DNS (RP-1 §7.1), else, for
+/// its own post office, from the info document at the URL the home enrolled at, anchored on the
+/// key that signed its credential (RP-1 §7.3). A computer whose DNS over HTTPS fails (the
+/// mountain's, 2026-12-14) still checks the stations of its own post office that way.
+#[must_use]
+pub fn trust_post_office(store: &Store, domain: &str) -> Trusted {
+    let trust = store.trust().unwrap_or_default();
+    let own = store.credential().ok().filter(|c| {
+        radiopost::credential::Credential::decode(c).is_some_and(|c| c.body.domain() == domain)
+    });
+    let held = trust.keys.get(domain).is_some_and(|k| !k.is_empty());
+    let signed_own = own.as_ref().is_none_or(|c| {
+        radiopost::credential::Credential::decode(c)
+            .is_some_and(|d| radiopost::credential::verify(c, &trust, d.body.issued, 0).is_ok())
+    });
+    if held && signed_own {
+        return Trusted::Already;
     }
     let keys = radiopost_api::keys(RESOLVER, domain);
     for public in &keys {
@@ -63,7 +89,37 @@ fn trust_from_dns(store: &Store, domain: &str) -> usize {
             },
         );
     }
-    keys.len()
+    if !keys.is_empty() {
+        return Trusted::Dns(keys.len());
+    }
+    let (Some(credential), Some(base)) = (own, store.post_office.as_deref()) else {
+        return Trusted::Nothing;
+    };
+    let Ok(info) = fetch(base, "/info") else {
+        return Trusted::Nothing;
+    };
+    let keys = radiopost::credential::anchored_keys(&credential, &info);
+    for key in &keys {
+        let _ = store.add_trust(domain, key);
+    }
+    if keys.is_empty() {
+        Trusted::Nothing
+    } else {
+        Trusted::Info(keys.len())
+    }
+}
+
+/// What to tell the user of [`trust_post_office`]'s finding, when it found something.
+#[must_use]
+pub fn trusted_said(domain: &str, base: &str, trusted: Trusted) -> Option<String> {
+    match trusted {
+        Trusted::Dns(_) => Some(format!("{domain}'s key trusted from DNS")),
+        Trusted::Info(_) => Some(format!(
+            "{domain}'s key trusted from its info document at {base}, signed by the key that \
+             signed this credential (DNS gave none)"
+        )),
+        Trusted::Already | Trusted::Nothing => None,
+    }
 }
 
 /// RP-5 §6.1: enrolls this device (its key, made now if there is none) for `address` and
@@ -99,17 +155,14 @@ pub fn enroll(
         store.application = None;
     }
     store.save()?;
-    let added = trust_from_dns(store, &domain);
-    let trusted = store
-        .trust()
-        .is_ok_and(|t| t.keys.get(&domain).is_some_and(|k| !k.is_empty()));
+    let found = trust_post_office(store, &domain);
     let mut said = format!(
         "{} ({}) enrolled at {base}, credential {}",
         body.address, body.operator, body.serial
     );
-    if added > 0 {
-        let _ = write!(said, "; {domain}'s key trusted from DNS");
-    } else if !trusted {
+    if let Some(how) = trusted_said(&domain, &base, found) {
+        let _ = write!(said, "; {how}");
+    } else if found == Trusted::Nothing {
         let _ = write!(
             said,
             "; trust {domain}'s key with the line its operator gives (`radiopost trust …`)"
@@ -203,7 +256,7 @@ pub fn check_application(store: &mut Store) -> Result<Value, Error> {
             store.post_office = Some(base.clone());
             store.application = None;
             store.save()?;
-            trust_from_dns(store, &domain_of(&body.address));
+            let _ = trust_post_office(store, &domain_of(&body.address));
             format!(
                 "Approved: {} ({}), credential {}. Welcome to RadioPost.",
                 body.address, body.operator, body.serial
@@ -429,7 +482,7 @@ fn other_lists(
 pub fn gateways(store: &mut Store) -> Result<usize, Error> {
     let domain = domain_of(&store.me()?.address);
     let base = post_office(store, &domain)?;
-    trust_from_dns(store, &domain);
+    let _ = trust_post_office(store, &domain);
     let at = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
