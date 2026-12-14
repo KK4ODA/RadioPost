@@ -264,9 +264,9 @@ fn why_busy(state: &str) -> Error {
     .into()
 }
 
-/// The keys of the post office of the credential at `home`, fetched when it holds none that signed
-/// the credential: what to say when some were added. Quiet when nothing changed, so the hourly
-/// try says nothing with no Internet.
+/// The keys of the post office of the credential at `home`, fetched when it holds none for it:
+/// what to say when some were added. Quiet when nothing changed, so the hourly try says nothing
+/// with no Internet.
 fn trust_own_post_office(home: &Path) -> Option<String> {
     let store = Store::open(home).ok()?;
     let me = store.me().ok()?;
@@ -887,7 +887,7 @@ impl Panel {
     /// Renews each callsign's credential over the Internet whenever it is due, for as long as the
     /// panel runs: a callsign not chosen for months still keeps its credential. A failure is said
     /// once until it changes: with no Internet, the hourly try is quiet. Each hour it also trusts
-    /// the callsign's own post office's keys when the home holds none that signed its credential
+    /// the callsign's own post office's keys when the home holds none for it
     /// ([`trust_own_post_office`]).
     fn keep_renewed(&self) {
         let mut said: HashMap<u32, String> = HashMap::new();
