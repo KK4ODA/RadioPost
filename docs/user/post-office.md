@@ -5,8 +5,8 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.10.0 |
-| **Updated** | 2026-12-14 |
+| **Version** | 1.10.1 |
+| **Updated** | 2026-12-15 |
 | **Describes** | RadioPost 0.1.0-beta.58 |
 | **Licence** | CC BY 4.0 |
 
@@ -707,7 +707,9 @@ the server is lost with it.
 
 **On your computer, by itself.** On the desk: **Server**, **Backups**, **On this computer, by
 itself**, a name and a folder, **Turn on**. While RadioPost is open, it fetches each new backup,
-sealed to a key only that computer holds.
+sealed to a key only that computer holds. A folder that Dropbox, OneDrive or another program copies
+elsewhere puts a second copy off that computer too, for example `C:\Users\you\Dropbox\RadioPost
+backups`. To change the folder, **Turn off**, type the new one, **Turn on**.
 
 ![The Backups and DKIM keys boxes on the desk's Server tab](../manual/screens/desk-backups.png)
 
@@ -1300,3 +1302,4 @@ drawn by `tools/figures/server.py`; its screenshots of the desk are the user's m
 | 1.9.0 | 2026-12-05 | Mail programs find their settings from a user's address: the installer asks for a CNAME `autoconfig.radiopost.org` beside the A record in step 2, lists it in step 7, and its Caddyfile gains a site that passes Stalwart's settings file on and answers `404` to the rest (section 18.2, chapter 17, figure 4). The check notes when that name does not give mail programs IMAP on 993 and SMTP on 465. Chapter 10 adds it to a post office set up before 0.1.0-beta.51; troubleshooting has the error a mail program shows when it sends through 993. A user's Thunderbird had its outgoing server on 993, and could not send. |
 | 1.9.1 | 2026-12-10 | Chapter 22 no longer lists email to a list as not built: chapter 9's *Email to a list* has described it since 1.7.0 (RP-6 1.5.0 §2.7). |
 | 1.10.0 | 2026-12-14 | Chapter 19 lists `info.device_grants` (users add their own devices, RP-5 1.11.0 §6.10) and `info.approval` (automatic approval on a test post office, §6.7). |
+| 1.10.1 | 2026-12-15 | Chapter 11: a backups folder that Dropbox or OneDrive copies elsewhere, and how to change it. The health check's backup line names **On this computer, by itself** as well as a download. |

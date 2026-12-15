@@ -510,8 +510,10 @@ pub fn offsite_line(offsite: &Json, at: u64) -> Line {
     let last = &offsite["last"];
     let Some(when) = last["at"].as_u64() else {
         let waited = at.saturating_sub(offsite["since"].as_u64().unwrap_or(at)) / 86_400;
-        let text = "backups off the server: none downloaded yet; download one from the desk \
-                    (Server, Backups): one that stays on the server is lost with it";
+        let text = "backups off the server: none yet; on the desk (Server, Backups), turn on \
+                    On this computer, by itself, and the RadioPost app fetches each new backup \
+                    into a folder you choose, or download one: one that stays on the server is \
+                    lost with it";
         return if waited > 30 {
             line(
                 Verdict::Fail,
@@ -542,7 +544,8 @@ pub fn offsite_line(offsite: &Json, at: u64) -> Line {
                 "backups off the server: last downloaded {}, by {by}, {with}",
                 ago(at.saturating_sub(when))
             ),
-            "download a newer one".to_owned(),
+            "download a newer one, or turn on On this computer, by itself (Server, Backups)"
+                .to_owned(),
         ),
     };
     if days > 30 {
