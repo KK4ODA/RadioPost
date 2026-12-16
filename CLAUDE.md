@@ -320,7 +320,10 @@ HF (`KK4ODA/aether-hf`), but RadioPost is modem-independent.
   `/N` the TNC's radio port) or `ws://` (Aether) starts it once on a loopback port
   (`adapter_for`, keyed by `Builtin`), and the gateway's and client's `adapter_for` go through it;
   Setup's **Modem** and **More modems**, `/api/modem`, `init` and `modem --add` refuse a name it does
-  not run (`Builtin::of`). A bare `host:port` is still an adapter program's. Two programs on one
+  not run (`Builtin::of`). An Aether on this computer that names an RPMI port in `status.rpmi` (its
+  ADR-0153, 0.3.0-beta.5: control port + 85, loopback) is reached there with no adapter
+  (`builtin::native`: a one-shot `POST /v1/status` at each `adapter_for`, never cached; the log
+  offered by `share.include`); older or remote Aethers go through the adapter as before. A bare `host:port` is still an adapter program's. Two programs on one
   computer that share a Mercury or a Data2G need one adapter program: an adapter in each takes the
   modem from the other. `gateway/tests/builtin.rs` carries mail between a gateway and a client over
   two stand-in Mercurys (`#[path]` to `adapters/mercury/tests/common`), both by `mercury://`.

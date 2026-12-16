@@ -2676,6 +2676,7 @@ dependencies = [
  "radiopost-ardop",
  "radiopost-mercury",
  "radiopost-packet",
+ "serde_json",
 ]
 
 [[package]]

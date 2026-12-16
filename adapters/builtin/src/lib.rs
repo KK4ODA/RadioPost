@@ -6,8 +6,9 @@
 //! the program's own release, so it updates when the program does, with nothing more to install
 //! or start.
 //!
-//! `ws://…` is Aether HF's control API (RP-4 §9.1), whose adapter the gateway and the client ran
-//! this way first. An address with no name in front, `host:port`, is an adapter run as a program
+//! `ws://…` is Aether's control API (RP-4 §9.1), whose adapter the gateway and the client ran
+//! this way first. An Aether on this computer that listens for RPMI hosts itself (its ADR-0153)
+//! is reached on that port instead, with no adapter between ([`native`]). An address with no name in front, `host:port`, is an adapter run as a program
 //! of its own, and is reached as it is.
 
 use std::collections::HashMap;
@@ -16,6 +17,8 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use radiopost_mercury::bridge::Dialect;
+
+pub mod native;
 
 /// Where an adapter run inside the program says what it saw of its modem, one line at a time.
 pub type Note = Arc<dyn Fn(&str) + Send + Sync>;
@@ -149,6 +152,26 @@ pub fn adapter_for(
     let Some(builtin) = Builtin::of(modem)? else {
         return Ok(None);
     };
+    if let Builtin::Aether(url) = &builtin
+        && let Some(at) = native::rpmi_port(url)
+    {
+        // asked each time: an Aether updated, restarted or stopped since is found as it is now
+        static SAID: OnceLock<Mutex<HashMap<String, SocketAddr>>> = OnceLock::new();
+        let mut said = SAID
+            .get_or_init(Mutex::default)
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if said.get(url) != Some(&at) {
+            said.insert(url.clone(), at);
+            say(&format!(
+                "Aether at {url} speaks RPMI itself, on {at}: reached there"
+            ));
+            if let Some(log) = log.as_deref().and_then(|p| p.to_str()) {
+                native::offer_log(url, log);
+            }
+        }
+        return Ok(Some(at));
+    }
     let mut running = RUNNING
         .get_or_init(Mutex::default)
         .lock()

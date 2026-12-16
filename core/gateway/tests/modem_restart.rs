@@ -7,6 +7,7 @@
 
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -16,11 +17,16 @@ use radiopost_gateway::station::{self, Settings};
 use serde_json::{Value, json};
 use tungstenite::Message;
 
-/// What Aether asks of each WebSocket: the claims made on it, and whether it stays up.
-fn serve(stream: TcpStream, claims: &mpsc::Sender<(usize, Value)>, n: usize, restart: bool) {
+/// What Aether asks of each WebSocket: the claims made on it, and whether it stays up. The
+/// connections that open a WebSocket are counted by `opened`: a one-shot request (the program
+/// asking whether this Aether has an RPMI port of its own, which this one does not answer) is
+/// none.
+fn serve(stream: TcpStream, claims: &mpsc::Sender<(usize, Value)>, opened: &AtomicUsize) {
     let Ok(mut ws) = tungstenite::accept(stream) else {
         return;
     };
+    let n = opened.fetch_add(1, Ordering::SeqCst);
+    let restart = n == 0;
     while let Ok(message) = ws.read() {
         let Message::Text(text) = message else {
             continue;
@@ -55,9 +61,11 @@ fn a_gateway_claims_again_after_aether_restarts() {
     let aether = format!("ws://{}/v1", listener.local_addr().expect("bound"));
     let (tx, claims) = mpsc::channel();
     thread::spawn(move || {
-        for (n, stream) in listener.incoming().flatten().enumerate() {
+        let opened = Arc::new(AtomicUsize::new(0));
+        for stream in listener.incoming().flatten() {
             let tx = tx.clone();
-            thread::spawn(move || serve(stream, &tx, n, n == 0));
+            let opened = Arc::clone(&opened);
+            thread::spawn(move || serve(stream, &tx, &opened));
         }
     });
 

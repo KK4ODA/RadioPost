@@ -1462,6 +1462,7 @@ dependencies = [
  "radiopost-mercury",
  "radiopost-packet",
  "rpmi",
+ "serde_json",
 ]
 
 [[package]]

@@ -16,6 +16,7 @@ radiopost-aether = { path = "../aether" }
 radiopost-ardop = { path = "../ardop" }
 radiopost-mercury = { path = "../mercury" }
 radiopost-packet = { path = "../packet" }
+serde_json = { version = "1", features = ["preserve_order"] }
 
 [dev-dependencies]
 rpmi = { path = "../../core/rpmi" }
