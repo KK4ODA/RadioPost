@@ -11,8 +11,9 @@ gateway that can reach the Internet (§4).
 
 ## 1. What the gateway's computer needs
 
-* **An HF radio and Aether HF 0.2.0-beta.146 or later**, set up and working with the radio as
-  Aether's own manual says. Aether keys the radio, checks the band rules and sends the Morse
+* **An HF radio and Aether 0.2.0-beta.146 or later** (called Aether HF before 0.3.0), set up and
+  working with the radio as Aether's own manual says. An FM radio beside it needs Aether
+  0.3.0-beta.1 or later (FM in beta; **More modems** below). Aether keys the radio, checks the band rules and sends the Morse
   identifier at the end of each session.
   A gateway can answer on another modem instead, with no Aether: the modem's own port with its
   name in front goes in **Modem**, and **The modem does not check the band rules: I do** is
@@ -103,6 +104,13 @@ rigctld, since only one program can hold a CAT port, and the gateway does not sc
 127.0.0.1:4532`. Its *Data2G as well* adds Data2G 1.0 as a third modem, on ports 8500, 8501 and
 8510, keyed through the same rigctld (RP-4 §9.7).
 
+An FM radio beside the HF one is a second Aether radio: added in Aether with **+ Add a radio**, its
+modem listens on `ws://127.0.0.1:8525/v1` (8535 for the next), which goes in **More modems**,
+while the HF radio stays in **Modem** on 8515. Both are Aether, so the box about band rules stays
+clear. Its channel's **Modem** is **Aether FM** and its bandwidth the channel's width, 12.5 or
+25 kHz, which an FM channel must give. Only the HF radio scans: FM channels are never in the scan.
+The manual's *An Aether FM radio beside the HF one* (§18) has the steps.
+
 **2. Registration.** **RadioPost app's home** is the folder where the RadioPost app on this
 computer keeps its keys and credentials (`.radiopost` in your user folder): leave it. **Account**
 lists that app's accounts, each callsign and address with its post office in brackets; it starts
@@ -125,7 +133,8 @@ starts it again after. When the scan ends, or Aether drops a channel the radio w
 gateway updates its registration to what it still listens on: once the scan has ended, the channel
 the radio stays on alone, with no `scan_s`. When the scan runs again, it lists all its channels
 again. A gateway its post office no longer lists is not registered again by itself. **Grid** and **Place** help callers choose
-a gateway near them; **Hours** says when it answers (`always`, or in words). **Listening times,
+a gateway near them; **Hours** says when it answers (`always`, or in words), for the whole
+gateway: every channel and modem alike. **Listening times,
 UTC** says the same for callers' programs, so their lists can show whether the gateway listens now:
 each day's times such as `18:00-02:00`, several with commas, or empty if it listens always (RP-5
 §4.4 `listens`; `--listens` on the command line). Your post office adds when the gateway last
