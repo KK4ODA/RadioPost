@@ -214,7 +214,7 @@ Aether listens on these ports. RadioPost uses the first two:
 | Port | What it is | Who uses it |
 |---|---|---|
 | 8515 | Aether's control port | RadioPost, RadioPost Gateway, Aether's own window |
-| 8600 | Aether's RPMI port, from Aether 0.3.0-beta.5, on its own computer only | RadioPost and RadioPost Gateway, which find it by themselves |
+| 8600 | Aether's RPMI port, from Aether 0.3.0-beta.6, on its own computer only | RadioPost and RadioPost Gateway, which find it by themselves |
 | 8300 (and 8301) | Aether's external programs port | Winlink Express, VarAC, RMS Trimode |
 
 Leave them as they are. Never set the external programs port to 8515: Aether then stops at start.
@@ -4071,4 +4071,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.99.0 | 2026-12-14 | Section 5.2: on a test post office that approves applications as they arrive, RadioPost takes the credential at once. |
 | 1.100.0 | 2026-12-16 | Section 5: **Getting started**, which RadioPost shows the first time it opens: the address (the post office read first, only the name before the `@` typed), the modem (Aether found on this computer and its settings checked line by line, **Download Aether**), where you are, and the first call; **Set up later**, and the **Getting started** button in Setup (section 12). Section 3: Aether is named Aether, 0.2.0-beta.146 or later, 0.3.0-beta.1 or later for FM. Section 4: the first start opens on **Getting started**. New Figures 4 and 5; the later figures renumbered; Figure 39 (Setup) retaken. |
 | 1.101.0 | 2026-12-16 | Section 18: *An Aether FM radio beside the HF one*, a gateway with Aether's HF radio in **Modem** and an FM radio added in Aether in **More modems** (`ws://127.0.0.1:8525/v1`), its channel's width required, never scanned, one session at a time; **Hours** are the whole gateway's. Step 2 says Aether FM is in beta from 0.3.0-beta.1 (it said a test build). Section 17: Aether is named Aether. |
-| 1.102.0 | 2026-12-16 | [Section 3](#3-what-you-need): Aether's RPMI port (8600, from Aether 0.3.0-beta.5), where RadioPost talks to the modem with nothing between when Aether is on the same computer, and the log line that says so. |
+| 1.102.0 | 2026-12-16 | [Section 3](#3-what-you-need): Aether's RPMI port (8600, from Aether 0.3.0-beta.6), where RadioPost talks to the modem with nothing between when Aether is on the same computer, and the log line that says so. |

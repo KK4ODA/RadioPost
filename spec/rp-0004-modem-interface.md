@@ -537,7 +537,7 @@ is down answers nobody, though probes are still answered. A one-shot `POST /v1/<
 holds no claim. Aether says it has claims by `status.claims`; for an Aether without them, see the
 end of this section.
 
-**Aether as its own adapter.** From 0.3.0-beta.5 (its
+**Aether as its own adapter.** From 0.3.0-beta.6 (its
 [ADR-0153](https://github.com/KK4ODA/aether-hf/blob/master/docs/adr/0153-radiopost-speaks-to-the-modem-in-rpmi.md))
 Aether carries this adapter inside itself, as §1 allows: it listens for RPMI hosts on 127.0.0.1
 at its control port plus 85 (8600 beside 8515; 8610, 8620, … beside an added radio's 8525,
@@ -945,4 +945,4 @@ Data2G's broadcast groups and its KISS port are not carried by the adapter.
 | 1.11.1 | 2026-12-05 | §9.1: Aether on another computer. The adapter sends the token in Aether's settings (`[control] token`) as `Authorization: Bearer` on the WebSocket's opening request, keeps it apart from Aether's address, and answers a host whose Aether refused it for want of the token `no-modem` with a text that names the token. Asked for by an operator whose radio, and Aether, are in a barn and whose RadioPost runs in the house. PATCH, announced (RP-0 §8.4): nothing for an implementation to do. |
 | 1.11.2 | 2026-12-05 | §9.6: which Mercury releases connect to which, read from Mercury's source (`ARQ_CONNECT_MINOR_MIN`): 1.9.20 to 1.9.24, 1.9.25 and 1.9.26, and 1.9.27 alone. The sentence it replaces said 1.9.20 and later all connect. Found when a caller on Mercury 1.9.27 could not reach a gateway on an older Mercury. PATCH, announced (RP-0 §8.4): nothing for an implementation to do. |
 | 1.11.3 | 2026-12-12 | §9.1: an Aether on its FM air (`capabilities.phy` `aether-fm`, 0.2.0-beta.200 with `--air fm`) is named `Aether FM` in `hello`'s `modem`, and its one bandwidth, 2400 Hz, is `caps.bandwidths`. Found by running the conformance tester's A-01 to A-04 over two Aether FM daemons, which pass. PATCH: `modem` is free text for a host to show. |
-| 1.11.4 | 2026-12-16 | §9.1: Aether as its own adapter (its ADR-0153, 0.3.0-beta.5): an RPMI port on loopback at its control port plus 85, named in `status.rpmi`, which a program on the same computer reaches with no adapter between. The adapter stays for older Aethers and for Aether on another computer. PATCH: a modem may be its own adapter (§1); nothing for an implementation to do. |
+| 1.11.4 | 2026-12-16 | §9.1: Aether as its own adapter (its ADR-0153, 0.3.0-beta.6): an RPMI port on loopback at its control port plus 85, named in `status.rpmi`, which a program on the same computer reaches with no adapter between. The adapter stays for older Aethers and for Aether on another computer. PATCH: a modem may be its own adapter (§1); nothing for an implementation to do. |
