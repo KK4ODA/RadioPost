@@ -5,8 +5,8 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.10.1 |
-| **Updated** | 2026-12-15 |
+| **Version** | 1.11.0 |
+| **Updated** | 2026-12-16 |
 | **Describes** | RadioPost 0.1.0-beta.60 |
 | **Licence** | CC BY 4.0 |
 
@@ -144,6 +144,28 @@ core, 4 GB) with Debian 13. Before you rent one, check these with the provider:
 - [ ] **A fixed IPv4 address with a clean name.** Look it up on Spamhaus and MXToolbox as soon as
   you have it. A provider cannot get an address off someone else's block list.
 - [ ] **Debian 13** (or another Linux with systemd), on an x86-64 machine.
+
+**A computer of your own instead.** The post office can run at home, on a machine of your own
+such as a Proxmox host. It needs the same things a rented server gives, and a home connection
+seldom has them:
+
+- [ ] **A fixed public IPv4 address**, not one that changes. Most home plans give a changing one;
+  a business plan may give a fixed one.
+- [ ] **Port 25 open both ways.** Most home providers block it. Without it the post office can
+  neither send nor receive email.
+- [ ] **Reverse DNS for that address**, naming the mail host. Only the provider can set it. A home
+  address without it, or listed as a home address on Spamhaus, has its mail refused by Gmail and
+  others.
+- [ ] **The router passing 25, 80, 443, 465 and 993** to the post office's machine. Caddy needs
+  80 and 443 from the Internet to get its certificate, and RadioPost's users reach the post office
+  on 443.
+- [ ] **A virtual machine with Debian 13** on the host, set up as chapter 4 sets up a rented server.
+  The installer turns on a firewall (`ufw`) and runs services under systemd: a full virtual
+  machine gives it both. A Proxmox container (LXC) has not been tried; its firewall may not start
+  there.
+
+If the provider gives no fixed address, keeps port 25 shut or cannot set reverse DNS, rent a
+server instead, checked against the list above.
 
 **Your own computer**, with RadioPost installed ([the user's manual](../manual/manual.md#4-installing-radiopost))
 and an SSH client: Windows, macOS and Linux all have one.
@@ -1303,3 +1325,4 @@ drawn by `tools/figures/server.py`; its screenshots of the desk are the user's m
 | 1.9.1 | 2026-12-10 | Chapter 22 no longer lists email to a list as not built: chapter 9's *Email to a list* has described it since 1.7.0 (RP-6 1.5.0 §2.7). |
 | 1.10.0 | 2026-12-14 | Chapter 19 lists `info.device_grants` (users add their own devices, RP-5 1.11.0 §6.10) and `info.approval` (automatic approval on a test post office, §6.7). |
 | 1.10.1 | 2026-12-15 | Chapter 11: a backups folder that Dropbox or OneDrive copies elsewhere, and how to change it. The health check's backup line names **On this computer, by itself** as well as a download. |
+| 1.11.0 | 2026-12-16 | Chapter 3: *A computer of your own instead*, a post office at home on a Proxmox host: a fixed public address, port 25, reverse DNS, the router's ports, and a Debian virtual machine (a container not tried). |

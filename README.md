@@ -232,7 +232,7 @@ session sent a message in 85 s, in its most robust mode throughout. In the Aethe
 before, on the same path, the gateway heard the mobile at -2.7 to +3.9 dB SNR and the mobile heard
 the gateway at +7.0 to +8.5 dB. Mercury's logs give no SNR.
 
-RadioPost has crossed FM too, over Aether FM, which is under development and not released. From
+RadioPost has crossed FM too, over Aether FM, in beta from Aether 0.3.0-beta.1 (2026-12-16). From
 2026-12-14 a RadioPost gateway at Stone Mountain (WD5EMA-12, a Yaesu FTM-6000 at 50 W) carried mail
 to and from the home client (KK4ODA, an Icom IC-9700 at 5 W) on 145.530 MHz simplex, about 7 miles.
 On 2026-12-15 the author ran Aether FM and VARA FM in turn on that path, through the same radios
@@ -267,7 +267,8 @@ program in RadioPost's tools:
 
 | Modem | Address | Adapter program | Tried so far |
 |---|---|---|---|
-| [Aether HF](https://github.com/KK4ODA/aether-hf) | `ws://127.0.0.1:8515/v1` | `radiopost-aether` | On the air since 2026-11-12 |
+| [Aether](https://github.com/KK4ODA/aether-hf), HF | `ws://127.0.0.1:8515/v1` | `radiopost-aether` | On the air since 2026-11-12 |
+| [Aether](https://github.com/KK4ODA/aether-hf), FM (beta), a radio added beside the HF one | `ws://127.0.0.1:8525/v1` (8535, … for the next) | `radiopost-aether` | On the air on 145.530 MHz since 2026-12-14 |
 | Mercury HF | `mercury://127.0.0.1:8300` | `radiopost-mercury` | On the air since 2026-11-27; on the bench, against two real Mercury modems |
 | VARA HF and VARA FM | `vara-hf://`, `vara-fm://` | `radiopost-vara` | Against a stand-in written from VARA's published commands |
 | Data2G 1.0 and later | `data2g://127.0.0.1:8300` | `radiopost-vara --data2g` | On the bench, against two real Data2G 1.0.0-beta1 modems |
@@ -289,9 +290,10 @@ joins two stations over the Internet, to try RadioPost before going on the air.
 1. **What you need:** an amateur licence; an HF radio that sends and receives upper sideband
    data; an audio interface such as a SignaLink, a DigiRig or the radio's own USB audio; and a
    computer with Windows, macOS (Apple Silicon) or Linux.
-2. **Set up Aether HF** with your radio, from
+2. **Set up Aether** with your radio, from
    [its manual](https://github.com/KK4ODA/aether-hf/blob/master/docs/manual/manual.md#part-1-getting-started),
-   or another modem with its adapter ([Other modems](#other-modems)).
+   or another modem with its adapter ([Other modems](#other-modems)). RadioPost's **Getting
+   started**, the first time it opens, finds Aether and checks its settings.
 3. **Install RadioPost** from the [releases page](https://github.com/KK4ODA/RadioPost/releases):
    the `-setup.exe` for Windows, the `.dmg` for macOS, the `.deb` or `.AppImage` for Linux.
 4. **Get an address.** Ask your club whether it runs a post office. If not, use the project's
@@ -306,7 +308,9 @@ release carries it as a PDF. To run a post office, start with
 
 ### Run a gateway
 
-1. **A station** with Aether HF keying the radio itself, or another modem with its adapter.
+1. **A station** with Aether keying the radio itself, or another modem with its adapter. An FM
+   radio added in Aether goes in **More modems**
+   ([An Aether FM radio beside the HF one](docs/manual/manual.md#an-aether-fm-radio-beside-the-hf-one)).
 2. **RadioPost on the same computer**, enrolled as you, as above. It registers the gateway in
    your name, and need not stay open afterwards.
 3. **RadioPost Gateway**, from the same releases page. In its **Setup**, give the gateway's

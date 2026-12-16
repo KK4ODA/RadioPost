@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.100.0 |
+| **Version** | 1.101.0 |
 | **Updated** | 2026-12-16 |
 | **Describes** | RadioPost 0.1.0-beta.60 |
 | **Licence** | CC BY 4.0 |
@@ -2101,7 +2101,9 @@ what they send, and pass it to a partner gateway by radio
 
 The gateway's computer needs:
 
-- **An HF radio and Aether HF 0.2.0-beta.146 or later**, working with the radio. A gateway can
+- **An HF radio and Aether 0.2.0-beta.146 or later** (called Aether HF before 0.3.0), working
+  with the radio. An FM radio beside it needs Aether 0.3.0-beta.1 or later
+  ([An Aether FM radio beside the HF one](#an-aether-fm-radio-beside-the-hf-one)). A gateway can
   answer on another modem instead, such as Data2G, or on several
   ([A gateway on another modem](#a-gateway-on-another-modem),
   [More than one modem](#more-than-one-modem)).
@@ -2178,8 +2180,9 @@ that account's address. A gateway is registered with one post office at a time.
    sideband, with the **Modem** callers use there and its **Bandwidth** (for Aether, 500 or
    2300 Hz). On an FM radio the frequency is the channel's, and the bandwidth the channel's width:
    **Modem** **Aether FM** for Aether's FM air, with 12.5 or 25 kHz, such as *145.530 MHz, FM,
-   Aether FM, 12.5 kHz*. Aether FM still runs only as a test build, so such a channel is for
-   trials on the air.
+   Aether FM, 12.5 kHz*. Aether FM is in beta from Aether 0.3.0-beta.1, and an FM channel needs
+   its width: callers' programs refuse one without it
+   ([An Aether FM radio beside the HF one](#an-aether-fm-radio-beside-the-hf-one)).
    **Add a channel** adds a row. **Station** opens to say how the gateway transmits and receives
    there: **Power, W**, the **Antenna** (vertical, dipole, yagi, j-pole, collinear, loop, nvis,
    whip or other), its **Height, m** above the ground, its **Gain, dBi**, and for a beam where it
@@ -2196,7 +2199,8 @@ that account's address. A gateway is registered with one post office at a time.
    record then says how long a caller's call must keep trying to find it; the gateway adds that,
    registering again from this computer, the first time it scans.
 5. **Grid** and **Place** help callers choose a gateway near them. **Hours** says when it answers:
-   `always`, or in words such as `1800-0200 UTC`. **Listening times, UTC** says the same for
+   `always`, or in words such as `1800-0200 UTC`. It is the whole gateway's, every channel and
+   modem alike: a gateway cannot keep its FM channel open at other hours than its HF ones. **Listening times, UTC** says the same for
    callers' programs, so they can tell whether the gateway listens now: each day's times such as
    `18:00-02:00`, several with commas. Leave it empty if the gateway listens always. Left as
    `always`, **Hours** then says the same times in words.
@@ -2827,6 +2831,26 @@ AGWPE port, in **More modems** and tick **The modem does not check the band rule
 do**, as for Mercury. In step 2, add its channel with **Modem** set to **Packet**: on FM the frequency is
 the channel's, and the bandwidth its width, 12500 or 25000 Hz. While one radio carries a session,
 the other does not answer.
+
+#### An Aether FM radio beside the HF one
+
+Aether 0.3.0-beta.1 and later run an FM radio beside the HF one, each with its own modem and
+window. Aether's own manual says how to add it
+([Radios](https://github.com/KK4ODA/aether-hf/blob/master/docs/manual/manual.md#radios)). Then:
+
+1. **Aether.** Add the FM radio with **+ Add a radio** in Aether's Setup, step 2, and set it up in
+   its own window. Its modem listens on port 8525, the first radio added; the next on 8535, and
+   so on. Leave its **External programs** and **KISS programs** off.
+2. **Step 1.** Leave the HF radio in **Modem** (`ws://127.0.0.1:8515/v1`). Put
+   `ws://127.0.0.1:8525/v1` in **More modems**. Leave **The modem does not check the band rules:
+   I do** clear: both are Aether, and Aether checks the rules on each. Click **Save**.
+3. **Step 2.** Add the FM channel: its frequency, **Modem** **Aether FM**, and **Bandwidth** 12.5 kHz
+   (25 kHz for a wide channel), such as *145.530 MHz, Aether FM, 12.5 kHz*. The width is required.
+   **Scan these channels** never includes it: the FM radio stays on its channel, and only the HF
+   radio scans. Click **Register with …** again.
+
+**Hours** cover both radios. The gateway carries one session at a time: while the FM radio carries
+one, the HF radio does not answer, and the other way round.
 
 ### Updates
 
@@ -4039,3 +4063,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.98.0 | 2026-12-14 | Section 5.5: a device adds another of the owner's devices with a grant (Setup's **Add a device**, **Another of my devices**; `radiopost grant`, `enroll --grant`), RP-5 1.11.0 §6.10. Section 27: *added by a device*, and revoking a device ends its unused grants. Section 34: **Devices** (**Users add their own devices**), and the note of a test post office that approves applications by itself. |
 | 1.99.0 | 2026-12-14 | Section 5.2: on a test post office that approves applications as they arrive, RadioPost takes the credential at once. |
 | 1.100.0 | 2026-12-16 | Section 5: **Getting started**, which RadioPost shows the first time it opens: the address (the post office read first, only the name before the `@` typed), the modem (Aether found on this computer and its settings checked line by line, **Download Aether**), where you are, and the first call; **Set up later**, and the **Getting started** button in Setup (section 12). Section 3: Aether is named Aether, 0.2.0-beta.146 or later, 0.3.0-beta.1 or later for FM. Section 4: the first start opens on **Getting started**. New Figures 4 and 5; the later figures renumbered; Figure 39 (Setup) retaken. |
+| 1.101.0 | 2026-12-16 | Section 18: *An Aether FM radio beside the HF one*, a gateway with Aether's HF radio in **Modem** and an FM radio added in Aether in **More modems** (`ws://127.0.0.1:8525/v1`), its channel's width required, never scanned, one session at a time; **Hours** are the whole gateway's. Step 2 says Aether FM is in beta from 0.3.0-beta.1 (it said a test build). Section 17: Aether is named Aether. |
