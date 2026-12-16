@@ -238,16 +238,17 @@ to and from the home client (KK4ODA, an Icom IC-9700 at 5 W) on 145.530 MHz simp
 On 2026-12-15 the author ran Aether FM and VARA FM in turn on that path, through the same radios
 and antennas, both sending from the mountain to home:
 
-| | Aether FM | VARA FM 4.4 (registered, WIDE at both ends) |
+| | Aether FM | VARA FM 4.4.0 and 4.4.3 (registered, WIDE at both ends) |
 | --- | --- | --- |
-| Whole 50 kB random file, 5 runs | 2.95 to 3.77 kbit/s, measured from the recordings | not recorded |
+| The same 50 kB binary file, over the transfer | 2.95 to 3.77 kbit/s in 5 runs, from the stations' recordings | 0.95 to 1.05 kbit/s in 5, from Winlink Express's log |
 | Mid-transfer reading | 4.15 to 4.62 kbit/s (Aether's panel, last 30 s) | 1188 bps in VARA's window, one bar near 2400 |
 | Highest the operator saw | over 4 kbit/s | about 2.5 kbit/s |
+| Sessions ended inside a message | none | three, resumed by Winlink |
 
 ![Left, the mountain's Aether FM panel during a 50 kB transfer: 16-QAM 5/6, 4.62 kbit/s over the last 30 seconds. Right, the mountain's VARA FM window 12 minutes later: WIDE, 1188 bps](https://raw.githubusercontent.com/KK4ODA/aether-hf/master/docs/images/fm-vara-side-by-side.png)
 
 <p align="center"><sub>One path, one day and one direction: an observation, not a benchmark.
-VARA FM is read only from its own window, and its whole-transfer time was not logged. The
+VARA FM is read from its own window and from Winlink Express's log at home; its signal was not recorded. The
 conditions and limits are in
 <a href="https://github.com/KK4ODA/aether-hf/blob/master/docs/research/aether-fm/11-vara-fm-side-by-side.md">Aether's notes</a>.</sub></p>
 
