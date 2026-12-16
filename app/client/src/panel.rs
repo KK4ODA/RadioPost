@@ -219,6 +219,11 @@ struct ModemNamed {
     asked: Option<std::time::Instant>,
     /// A `hello` is on its way.
     asking: bool,
+    /// The Aether radios on this computer (each `{adapter, kind}`), when the Modem box names an
+    /// Aether: a channel of the other air is called through the radio that runs it. Two radios
+    /// on one computer (Aether's ADR-0112 §2.5) had sent an HF channel's tune, tone and call to
+    /// the FM radio named in the box (KK4ODA-1, 2026-12-16).
+    radios: Vec<Value>,
 }
 
 /// How long a modem that has not answered is left before it is asked again.
@@ -366,6 +371,24 @@ fn plain(named: &[(Option<String>, String)]) -> Vec<String> {
 }
 
 /// The modem the page names, or RP-4 §2's adapter port when it names none.
+/// The RP-0 §9.4 name of an Aether running `air` (its `status.air`, `hf` when unsaid).
+fn aether_kind(air: Option<&str>) -> &'static str {
+    if air == Some("fm") {
+        "aether-fm"
+    } else {
+        "aether"
+    }
+}
+
+/// The words an Aether's hello would carry, from its `status`: "Aether FM 0.3.0-beta.6".
+fn aether_words(status: &Value) -> String {
+    let air = if status["air"] == "fm" { "FM" } else { "HF" };
+    match status["version"].as_str() {
+        Some(v) => format!("Aether {air} {v}"),
+        None => format!("Aether {air}"),
+    }
+}
+
 fn modem_or_default(adapter: &str) -> String {
     if adapter.is_empty() {
         format!("127.0.0.1:{}", rpmi::DEFAULT_PORT)
@@ -3001,12 +3024,10 @@ impl Panel {
                 ..ModemNamed::default()
             };
         }
-        // Aether's control API is Aether, reached through its adapter in this process (RP-4
-        // §9.1): nothing to ask, and no second connection beside the app's between calls
-        if adapter.starts_with("ws://") {
-            m.said = Some("Aether HF".to_owned());
-            return;
-        }
+        // Aether's control API is Aether: its `status` says which air it runs (HF or FM), with
+        // no second RPMI connection beside the app's between calls; the other Aether radios on
+        // this computer are found at the same time
+        let aether = adapter.starts_with("ws://") || adapter.starts_with("wss://");
         let lately = m.asked.is_some_and(|t| t.elapsed() < MODEM_ASK_AGAIN);
         if m.asking || (!now && (m.said.is_some() || lately)) {
             return;
@@ -3016,13 +3037,32 @@ impl Panel {
         drop(m);
         let named = Arc::clone(&self.modem_named);
         let home = self.home();
+        let base = self.base.clone();
         let adapter = adapter.to_owned();
         thread::spawn(move || {
-            let said = Store::open(&home)
-                .and_then(|store| session::modem_said(&store, &Options::new(&adapter)));
+            let (said, radios) = if aether {
+                let tokens = radiopost_aether::tokens::Tokens::in_dir(&base);
+                let said =
+                    crate::start::aether_status(&adapter, tokens.token_for(&adapter).as_deref())
+                        .map_or_else(
+                            // an Aether that cannot be asked now is taken for HF, as before
+                            |_| "Aether HF".to_owned(),
+                            |status| aether_words(&status),
+                        );
+                let radios = crate::start::aether_radios(|a| tokens.token_for(a))
+                    .iter()
+                    .map(|r| json!({"adapter": r["adapter"], "kind": aether_kind(r["air"].as_str())}))
+                    .collect();
+                (Ok(said), radios)
+            } else {
+                let said = Store::open(&home)
+                    .and_then(|store| session::modem_said(&store, &Options::new(&adapter)));
+                (said, Vec::new())
+            };
             let mut m = named.lock().unwrap_or_else(PoisonError::into_inner);
             if m.adapter == adapter {
                 m.asking = false;
+                m.radios = radios;
                 if let Ok(said) = said {
                     m.said = Some(said);
                 }
@@ -3041,7 +3081,8 @@ impl Panel {
             return Value::Null;
         }
         json!({"adapter": m.adapter, "said": m.said,
-               "kind": m.said.as_deref().and_then(session::modem_kind)})
+               "kind": m.said.as_deref().and_then(session::modem_kind),
+               "radios": m.radios})
     }
 
     /// Says `line` in the panel's log, as a session's lines are.

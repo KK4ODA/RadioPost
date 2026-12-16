@@ -467,6 +467,24 @@ let chosenGateway = null;
 // hello (GET /api/state, `modem`); null while it is not known
 let modemKind = null;
 
+// the Aether radios on this computer, each {adapter, kind}, when the Modem box names an Aether
+// (GET /api/state, `modem.radios`): a channel of the other air goes through the radio that runs
+// it. With an HF and an FM radio on one computer, an HF channel's tune, tone and call had gone to
+// the FM radio named in the box (KK4ODA-1, 2026-12-16)
+let aetherRadios = [];
+
+// the radio a channel is worked through: the Modem box's, unless the channel names another
+// Aether air and an Aether radio on this computer runs it
+function radioFor(channel) {
+  const own = {adapter: adapter(), kind: modemKind};
+  if (!channel || !channel.modem || channel.modem === modemKind) return own;
+  return aetherRadios.find((r) => r.kind === channel.modem) || own;
+}
+const adapterFor = (channel) => radioFor(channel).adapter;
+
+// the adapter for the channel in the call box: a gateway's channel's radio, else the Modem box's
+const callAdapter = () => (kind() === "gateway" ? adapterFor(chosenChannel()) : adapter());
+
 // RP-0 §9.4's modem names as people read them, as RadioPost Gateway's Setup writes them
 const MODEM_LABELS = {aether: "Aether HF", "aether-fm": "Aether FM", mercury: "Mercury",
                       "vara-hf": "VARA HF", "vara-fm": "VARA FM", ardop: "ARDOP", ax25: "Packet",
@@ -478,7 +496,8 @@ const modemLabel = (name) => MODEM_LABELS[name] || name;
 // an old call names no modem, and is offered whatever the modem
 function forModem(channels) {
   if (!modemKind) return channels;
-  const mine = channels.filter((c) => !c.modem || c.modem === modemKind);
+  const mine = channels.filter((c) => !c.modem || c.modem === modemKind
+    || aetherRadios.some((r) => r.kind === c.modem));
   return mine.length ? mine : channels;
 }
 
@@ -497,11 +516,15 @@ function showChannels() {
   $("channel-label").hidden = !fits;
   // a gateway with no channel for this modem stays choosable, and says so
   const named = fits && modemKind ? gw.shown.filter((c) => c.modem) : [];
-  const none = named.length > 0 && !named.some((c) => c.modem === modemKind);
+  const reach = (m) => m === modemKind || aetherRadios.some((r) => r.kind === m);
+  const none = named.length > 0 && !named.some((c) => reach(c.modem));
   const theirs = listOf([...new Set(named.map((c) => modemLabel(c.modem)))]);
+  const channel = fits ? chosenChannel() : null;
+  const other = channel && radioFor(channel).adapter !== adapter() ? radioFor(channel) : null;
   $("channel-note").textContent = none
     ? `${gw.callsign} lists only ${theirs} channels. `
       + `It will not answer a call from ${modemLabel(modemKind)}.`
+    : other ? `Worked through ${modemLabel(other.kind)} at ${other.adapter}.`
     : "";
   showTuning();
 }
@@ -649,8 +672,12 @@ function putGateway(callsign, channels, dialHz, modem) {
 // and the callsign typed left as it is
 function showModem(m) {
   const kindNow = (m && m.kind) || null;
-  if (kindNow === modemKind) return;
+  const radios = (m && Array.isArray(m.radios) ? m.radios : [])
+    .filter((r) => r && r.adapter && r.kind);
+  const radiosSame = JSON.stringify(radios) === JSON.stringify(aetherRadios);
+  if (kindNow === modemKind && radiosSame) return;
   modemKind = kindNow;
+  aetherRadios = radios;
   const gw = chosenGateway;
   if (!gw) return;
   const was = chosenChannel();
@@ -1235,14 +1262,14 @@ function showTuning() {
 
 async function pickChannel() {
   const dial = currentDial();
-  showTuning();
+  showChannels();
   if (!dial) return;
   const mine = ++pickSerial;
   const here = {kind: kind(), dial_hz: dial};
   picked = {...here, tuned: "asking", said: `Tuning the radio to ${mhzOf(dial)} MHz…`};
   showTuning();
   try {
-    const r = await api("tune", {adapter: adapter(), dial_hz: dial});
+    const r = await api("tune", {adapter: callAdapter(), dial_hz: dial});
     if (mine !== pickSerial) return;
     modemTone = r.tone !== false;
     picked = {...here, tuned: r.tuned, said: sentence(r.said), tone: r.tone};
@@ -1274,7 +1301,7 @@ async function tuneAtStart(first = null) {
   const mine = ++pickSerial;
   const here = {kind: k, dial_hz: dial};
   try {
-    const r = await api("tune", {adapter: adapter(), dial_hz: dial, at_start: true});
+    const r = await api("tune", {adapter: callAdapter(), dial_hz: dial, at_start: true});
     if (mine !== pickSerial || r.tuned === "busy") return;
     if (r.tuned === "away") {
       setTimeout(() => { if (mine === pickSerial) tuneAtStart(here); }, START_TUNE_AGAIN_MS);
@@ -1303,7 +1330,7 @@ function toneOff() {
 async function toggleTone() {
   const on = !$("tone").dataset.on;
   try {
-    await api("tone", {adapter: adapter(), on});
+    await api("tone", {adapter: callAdapter(), on});
     if (!on) { toneOff(); return; }
     $("tone").dataset.on = "1";
     $("tone").textContent = "Stop tone";
@@ -7437,7 +7464,7 @@ function wire() {
     // a gateway that scans is found by a call that keeps trying as long as its record says
     const channel = !station ? chosenChannel() : null;
     placeCall({
-      callsign, station, adapter: adapter(),
+      callsign, station, adapter: station ? adapter() : adapterFor(channel),
       fetch: /^[0-9]+$/.test(fetchRule) ? Number(fetchRule) : fetchRule,
       dial_hz: dial || null,
       call_s: channel && channel.scan_s != null ? channel.scan_s : null,

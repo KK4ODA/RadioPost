@@ -1987,13 +1987,35 @@ fn the_panel_asks_the_modem_its_name() {
         Value::Null,
         "no modem told yet"
     );
-    // Aether's control API is Aether: named at once, nothing reached
+    // Aether's control API is Aether: its `status` names the air it runs. One that does not
+    // answer is taken for HF
     let aether = "ws://127.0.0.1:9/v1";
     c.post("/api/modem", &json!({"adapter": aether}))
         .expect("told");
+    let named = |c: &Client, _adapter: &str| {
+        let deadline = Instant::now() + Duration::from_secs(15);
+        loop {
+            let m = c.get("/api/state")["modem"].clone();
+            if m["said"].is_string() || Instant::now() > deadline {
+                return m;
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+    };
+    let m = named(&c, aether);
     assert_eq!(
-        c.get("/api/state")["modem"],
-        json!({"adapter": aether, "said": "Aether HF", "kind": "aether"})
+        (&m["adapter"], &m["said"], &m["kind"]),
+        (&json!(aether), &json!("Aether HF"), &json!("aether"))
+    );
+    assert!(m["radios"].is_array(), "{m}");
+    // an Aether on its FM air (KK4ODA-1, 2026-12-16: an IC-9700 added beside the FTDX10) is
+    // Aether FM, whose channels are FM's
+    let fm = aether_status_answering(json!({"air": "fm", "version": "0.3.0-beta.6"}));
+    c.post("/api/modem", &json!({"adapter": fm})).expect("told");
+    let m = named(&c, &fm);
+    assert_eq!(
+        (&m["said"], &m["kind"]),
+        (&json!("Aether FM 0.3.0-beta.6"), &json!("aether-fm"))
     );
     let (_mercury, at_m, _) = loopback_named("Mercury");
     let (_plain, at_p, _) = loopback();
@@ -2013,10 +2035,53 @@ fn the_panel_asks_the_modem_its_name() {
         };
         assert_eq!(
             modem,
-            json!({"adapter": at.to_string(), "said": said, "kind": kind})
+            json!({"adapter": at.to_string(), "said": said, "kind": kind, "radios": []})
         );
     }
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A stand-in for Aether's control API that answers every `POST /v1/status` with `result`, for
+/// as long as the test runs; its `ws://` address.
+fn aether_status_answering(result: Value) -> String {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
+    let at = listener.local_addr().expect("its address");
+    thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let mut seen = Vec::new();
+            let mut buf = [0u8; 4096];
+            // the head, then the body its length names
+            while let Ok(n) = stream.read(&mut buf) {
+                if n == 0 {
+                    break;
+                }
+                seen.extend_from_slice(&buf[..n]);
+                let text = String::from_utf8_lossy(&seen);
+                if let Some((head, body)) = text.split_once("\r\n\r\n") {
+                    let length = head
+                        .lines()
+                        .find_map(|l| {
+                            l.to_ascii_lowercase()
+                                .strip_prefix("content-length:")
+                                .map(|n| n.trim().parse::<usize>().unwrap_or(0))
+                        })
+                        .unwrap_or(0);
+                    if body.len() >= length {
+                        break;
+                    }
+                }
+            }
+            let body = json!({"ok": true, "result": result}).to_string();
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\
+                 Connection: close\r\n\r\n{body}",
+                body.len()
+            );
+        }
+    });
+    format!("ws://{at}/v1")
 }
 
 /// What the other station's host hears of a beacon: its next `heard` (RP-4 §4.4).

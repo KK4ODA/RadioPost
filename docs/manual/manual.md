@@ -5,9 +5,9 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.102.0 |
+| **Version** | 1.103.0 |
 | **Updated** | 2026-12-16 |
-| **Describes** | RadioPost 0.1.0-beta.61 |
+| **Describes** | RadioPost 0.1.0-beta.62 |
 | **Licence** | CC BY 4.0 |
 
 This manual shows you how to send and receive email by radio with RadioPost, how to run a
@@ -701,6 +701,12 @@ A call to a gateway sends your outbox and fetches what waits for you, in one ses
    know the modem yet, and when the gateway lists none for it. Then the line under **Channel**
    says so, such as *N2CALL-5 lists only Aether HF channels. It will not answer a call from
    Mercury.*
+
+   With two Aether radios on this computer, an HF radio and an FM radio added in Aether, the
+   channels of both are offered whichever one **Modem** names. A channel of the other air is
+   tuned, keyed and called through the radio that runs it, and the line under **Channel** says
+   which, such as *Worked through Aether HF at ws://127.0.0.1:8515/v1.* **Modem** itself does not
+   change.
 
 ![The Gateways page: gateways with their place, distance, channels and last call, each HF channel with its chance at 20Z, a favourite starred and a gateway of your own](screens/client-gateways.png)
 
@@ -4072,3 +4078,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.100.0 | 2026-12-16 | Section 5: **Getting started**, which RadioPost shows the first time it opens: the address (the post office read first, only the name before the `@` typed), the modem (Aether found on this computer and its settings checked line by line, **Download Aether**), where you are, and the first call; **Set up later**, and the **Getting started** button in Setup (section 12). Section 3: Aether is named Aether, 0.2.0-beta.146 or later, 0.3.0-beta.1 or later for FM. Section 4: the first start opens on **Getting started**. New Figures 4 and 5; the later figures renumbered; Figure 39 (Setup) retaken. |
 | 1.101.0 | 2026-12-16 | Section 18: *An Aether FM radio beside the HF one*, a gateway with Aether's HF radio in **Modem** and an FM radio added in Aether in **More modems** (`ws://127.0.0.1:8525/v1`), its channel's width required, never scanned, one session at a time; **Hours** are the whole gateway's. Step 2 says Aether FM is in beta from 0.3.0-beta.1 (it said a test build). Section 17: Aether is named Aether. |
 | 1.102.0 | 2026-12-16 | [Section 3](#3-what-you-need): Aether's RPMI port (8600, from Aether 0.3.0-beta.6), where RadioPost talks to the modem with nothing between when Aether is on the same computer, and the log line that says so. |
+| 1.103.0 | 2026-12-16 | [Section 8](#8-calling-a-gateway): with an HF and an FM Aether radio on one computer, the channels of both are offered whatever **Modem** names, and a channel of the other air is tuned, keyed and called through the radio that runs it: *Worked through Aether HF at ws://127.0.0.1:8515/v1.* An Aether's air is read from its status, so an FM radio in **Modem** is Aether FM (it had been taken for Aether HF, and an HF channel's tune and tuner tone went to it). |
