@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Aether's own RPMI port (RP-4 §9.1, Aether's ADR-0153, from Aether 0.3.0-beta.5): an Aether on
+//! Aether's own RPMI port (RP-4 §9.1, Aether's ADR-0153, from Aether 0.3.0-beta.6): an Aether on
 //! this computer that listens for RPMI hosts itself is reached there, with no adapter in between.
 //! Its control API says where in `status.rpmi`; an older Aether says nothing of it, and one on
 //! another computer is never asked, since its RPMI port is on its own loopback only.

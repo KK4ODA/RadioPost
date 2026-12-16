@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! An Aether that speaks RPMI itself (its ADR-0153, 0.3.0-beta.5 or later) is reached on its own
+//! An Aether that speaks RPMI itself (its ADR-0153, 0.3.0-beta.6 or later) is reached on its own
 //! port, with no adapter between. It needs that Aether running, named by `AETHER_AT`:
 //!
 //! `AETHER_AT=ws://127.0.0.1:8515/v1 cargo test -p radiopost-builtin --test native -- --ignored`
@@ -11,7 +11,7 @@ use rpmi::host::{Event, Host};
 use rpmi::tcp::Connection;
 
 #[test]
-#[ignore = "needs AETHER_AT, an Aether of 0.3.0-beta.5 or later running on this computer"]
+#[ignore = "needs AETHER_AT, an Aether of 0.3.0-beta.6 or later running on this computer"]
 fn an_aether_that_speaks_rpmi_is_reached_on_its_own_port() {
     let url = std::env::var("AETHER_AT").expect("AETHER_AT names Aether's control API");
     let said = Arc::new(Mutex::new(Vec::<String>::new()));
