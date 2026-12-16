@@ -844,8 +844,76 @@
         </div>
       </section>
 
+      <section id="start" hidden>
+        <div class="start-head">
+          <h1>Getting started</h1>
+          <button class="quiet" type="button" id="start-later" title="Close Getting started. Setup has every one of these settings, and its Getting started button brings this back">Set up later</button>
+        </div>
+        <p class="note">Four steps to your first call. Skip any of them: Setup has each one.</p>
+        <div class="card start-step" id="start-account" data-done="false">
+          <h2 class="step-title"><span class="step-num" aria-hidden="true">1</span>Your RadioPost address</h2>
+          <p class="start-state" id="sa-state" role="status"></p>
+          <form id="sa-form">
+            <div class="join" role="radiogroup" aria-label="How to get your address">
+              <label class="check" title="Ask the post office for an account: its operators check your licence and decide"><input type="radio" name="sa-join" value="apply" checked> I need an address</label>
+              <label class="check" title="The post office's operator gave you a one-time code"><input type="radio" name="sa-join" value="code"> I have a code</label>
+              <label class="check" title="Another of your devices is enrolled already: in its Setup, press Add a device, copy the grant and paste it here"><input type="radio" name="sa-join" value="grant"> On another of my devices</label>
+            </div>
+            <label class="sa-office" title="The domain of the post office that keeps your mail: your club's, or the project's, radiopost.org">Post office
+              <input id="sa-domain" value="radiopost.org" spellcheck="false" autocapitalize="none" autocomplete="off">
+            </label>
+            <p class="note sa-office" id="sa-office" role="status"></p>
+            <label class="sa-address" title="The name before the @: letters, digits, . - and _. Written in lowercase">Address
+              <span class="address-in"><input id="sa-name" placeholder="ana" spellcheck="false" autocapitalize="none" autocomplete="off"><span class="mono" id="sa-at">@radiopost.org</span></span>
+            </label>
+            <label class="sa-address" title="Your callsign as licensed, with no SSID (no -1)">Callsign <input id="sa-call" placeholder="KK4ODA" spellcheck="false" autocomplete="off"></label>
+            <label class="sa-apply" title="Your name exactly as it is printed on your licence: the operators check it">Name on your licence <input id="sa-licence-name" autocomplete="name"></label>
+            <label class="sa-apply" title="An ordinary email address where the post office can write to you about the application">Your email now <input id="sa-contact" type="email" spellcheck="false" autocomplete="email"></label>
+            <label class="sa-code" title="The one-time code the operator gave you" hidden>Code <input id="sa-code" placeholder="7Q4F-AZ9K" spellcheck="false" autocomplete="off"></label>
+            <label class="sa-grant" title="The grant your other device made: its whole text" hidden>Grant <textarea id="sa-grant" rows="3" class="mono" spellcheck="false" autocomplete="off"></textarea></label>
+            <button class="primary" type="submit" id="sa-go">Apply</button>
+          </form>
+          <div class="row" id="sa-wait" hidden>
+            <button type="button" id="sa-check" title="Ask the post office how the application stands now">Check now</button>
+          </div>
+        </div>
+        <div class="card start-step" id="start-modem" data-done="false">
+          <h2 class="step-title"><span class="step-num" aria-hidden="true">2</span>Your modem</h2>
+          <div class="join" role="radiogroup" aria-label="Your radio">
+            <label class="check" title="An HF radio on single sideband, with Aether running its HF air"><input type="radio" name="sm-air" value="hf" checked> HF radio</label>
+            <label class="check" title="An FM radio's data port, with Aether running its FM air (in beta)"><input type="radio" name="sm-air" value="fm"> FM radio</label>
+            <label class="check" title="Mercury, Data2G, VARA, ARDOP or a packet TNC: name it in the Modem box on the left, as the manual says"><input type="radio" name="sm-air" value="other"> Another modem</label>
+          </div>
+          <p class="start-state" id="sm-said" role="status"></p>
+          <ul class="checks" id="sm-lines" aria-label="What Aether reports"></ul>
+          <div id="sm-radios"></div>
+          <div class="row">
+            <button type="button" id="sm-check" title="Ask Aether again, at the address in the Modem box">Check again</button>
+            <button type="button" class="quiet" id="sm-download" title="Open the download page of Aether in your web browser. Install it, set up your radio in its Setup, and come back here">Download Aether</button>
+          </div>
+        </div>
+        <div class="card start-step" id="start-place" data-done="false">
+          <h2 class="step-title"><span class="step-num" aria-hidden="true">3</span>Where you are</h2>
+          <p class="start-state" id="sp-state" role="status"></p>
+          <div class="row">
+            <input id="sp-where" class="grow" placeholder="EM73tr, or 33.75, -84.39" spellcheck="false" title="Your grid square (its centre is used), or a latitude and longitude in degrees. RadioPost lists the gateways nearest first from it, and predicts which band reaches each">
+            <button type="button" id="sp-add" title="Keep it as the place Home">Save</button>
+          </div>
+        </div>
+        <div class="card start-step" id="start-call">
+          <h2 class="step-title"><span class="step-num" aria-hidden="true">4</span>Your first call</h2>
+          <p class="note">Write a message to yourself at your ordinary email, then choose a gateway and call it. Your message leaves as an email, and the answer waits at your post office for your next call.</p>
+          <div class="row">
+            <button type="button" id="sc-write" title="Write a message">Write a message</button>
+            <button type="button" class="primary" id="sc-gateways" title="The gateways your post office lists, best first from where you are">Choose a gateway</button>
+          </div>
+        </div>
+      </section>
       <section id="setup" hidden>
-        <h1>Setup</h1>
+        <div class="start-head">
+          <h1>Setup</h1>
+          <button class="quiet" type="button" id="start-open" title="The four steps to a first call: your address, your modem, where you are, and your first call">Getting started</button>
+        </div>
         <form class="card" id="enroll">
           <h2 id="enroll-title">Enroll with your post office</h2>
           <div class="enrolled" id="enrolled" role="status" title="This computer's enrollment: the account and callsign its credential names, and how long the credential lasts" hidden>

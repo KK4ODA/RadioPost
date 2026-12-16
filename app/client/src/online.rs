@@ -44,6 +44,39 @@ pub fn post_office(store: &Store, domain: &str) -> Result<String, Error> {
     })
 }
 
+/// RP-5 §4.1: the info document of the post office for `domain` (DNS's, or the one at `url`),
+/// summed up for a newcomer by [`crate::start::office_summary`]: whether it takes applications,
+/// for which domains, and its contact. Checked with the keys DNS gives for the domain; shown
+/// unchecked when none signed it, since nothing is done on its word.
+///
+/// # Errors
+///
+/// No post office found for the domain, or no answer.
+pub fn office_info(domain: &str, url: Option<&str>) -> Result<Value, Error> {
+    let domain = domain.trim().trim_start_matches('@').to_lowercase();
+    if domain.is_empty() || !domain.contains('.') {
+        return Err("a post office's domain, such as radiopost.org".into());
+    }
+    let base = match url.map(str::trim).filter(|u| !u.is_empty()) {
+        Some(u) => u.trim_end_matches('/').to_owned(),
+        None => radiopost_api::lookup(RESOLVER, &domain)
+            .ok_or_else(|| format!("no post office found for {domain} in DNS"))?,
+    };
+    let text = fetch(&base, "/info")?;
+    let keys = crate::start::keys_by_id(&radiopost_api::keys(RESOLVER, &domain));
+    let (document, verified) = match radiopost::jws::verify(&text, &keys) {
+        Ok(document) => (document, true),
+        Err(_) => (
+            crate::start::unverified_payload(&text)
+                .ok_or_else(|| format!("{base}/info is not a post office's info document"))?,
+            false,
+        ),
+    };
+    Ok(crate::start::office_summary(
+        &domain, &base, &document, verified,
+    ))
+}
+
 /// Where the keys of a post office were found, when [`trust_post_office`] added some.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Trusted {

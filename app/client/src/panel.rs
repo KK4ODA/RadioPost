@@ -1375,6 +1375,18 @@ impl Panel {
                 let on = body["on"].as_bool().ok_or("on: true or false")?;
                 self.tone(&text("adapter"), on)
             }
+            // Getting started (crate::start): a post office's info read by its domain before the
+            // user applies, Aether's readiness for the air chosen, and Aether's download page
+            (Method::Post, "/api/post-office-info") => {
+                let url = text("url");
+                online::office_info(&text("domain"), (!url.is_empty()).then_some(url.as_str()))
+            }
+            (Method::Post, "/api/aether") => Ok(self.aether_check(&text("adapter"), &text("air"))),
+            (Method::Post, "/api/download") => {
+                let page = crate::start::download_page(&text("air")).ok_or("air: hf or fm")?;
+                crate::reports::open_in_browser(page)?;
+                Ok(json!({"opened": page}))
+            }
             (Method::Post, "/api/modem") => {
                 // the page's Modem box, when it loads and when it changes: the app's connection
                 // between calls follows it (only to Aether), and the modem is asked its name.
@@ -1598,6 +1610,34 @@ impl Panel {
             online::lists(&mut store)?;
         }
         Ok(lists_view(&store))
+    }
+
+    /// Getting started's modem step: Aether at the Modem box's address judged for the air the
+    /// user chose (`hf` or `fm`), line by line ([`crate::start::aether_lines`]). When it does not
+    /// answer, or runs the other air, the Aether radios on this computer are listed too, so the
+    /// page can offer the one that fits.
+    fn aether_check(&self, adapter: &str, air: &str) -> Value {
+        let air = if air == "fm" { "fm" } else { "hf" };
+        let adapter = modem_or_default(adapter);
+        let tokens = radiopost_aether::tokens::Tokens::in_dir(&self.base);
+        let radios = || crate::start::aether_radios(|a| tokens.token_for(a));
+        if crate::start::control_base(&adapter).is_none() {
+            return json!({"adapter": adapter, "aether": false, "found": false,
+                          "said": "The Modem box names another modem, not Aether.",
+                          "radios": radios()});
+        }
+        match crate::start::aether_status(&adapter, tokens.token_for(&adapter).as_deref()) {
+            Ok(status) => {
+                let other = status["air"].as_str().unwrap_or("hf") != air;
+                json!({
+                    "adapter": adapter, "aether": true, "found": true,
+                    "lines": crate::start::aether_lines(&status, air),
+                    "radios": if other { radios() } else { Vec::new() },
+                })
+            }
+            Err(said) => json!({"adapter": adapter, "aether": true, "found": false,
+                                "said": said, "radios": radios()}),
+        }
     }
 
     /// The post office over the Internet (RP-5 §6): enrollment, the post office's address,

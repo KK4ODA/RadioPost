@@ -122,7 +122,7 @@ function when(seconds) {
 
 function show(view) {
   for (const id of ["list-view", "waiting-view", "gateways-view", "addresses-view", "alerts-view",
-                    "reports-view", "reader", "composer", "setup", "office"]) {
+                    "reports-view", "reader", "composer", "setup", "start", "office"]) {
     $(id).hidden = id !== view;
   }
   // a circle's keyword shown stays shown only while Alerts and reports is
@@ -1431,6 +1431,7 @@ async function refresh() {
   $("make-key").hidden = Boolean(s.device);
   showEnrollment(s.me);
   showApplication(s.application);
+  followStart(s);
   showTransfer(a, s.progress);
   $("cred-state").textContent = s.me
     ? `${s.me.address} (${s.me.operator}), valid until ${new Date(s.me.expires * 1000).toLocaleDateString()}`
@@ -5046,6 +5047,285 @@ async function checkApplication(loud = true) {
   }
 }
 
+// ── Getting started: the first-time setup (app/client/src/start.rs) ───────────────────────────
+// Four cards on one page: the address (an application, a code or a grant), the modem (Aether
+// read for the air chosen, line by line), where the station is, and the first call. It opens by
+// itself while this computer has no credential, until Set up later; Setup's Getting started
+// brings it back. Nothing here is new to the post office or to Aether: each card asks what Setup
+// asks, with the post office's info read first so a newcomer types only the name before the @.
+
+const START_LATER = "radiopost.startLater";
+const started = {state: null, office: null, officeFor: "", modemAt: 0, modemDone: false};
+
+function startWanted(s) {
+  let later = false;
+  try { later = localStorage.getItem(START_LATER) === "1"; } catch { /* not kept */ }
+  // a first callsign alone: a second one added later is enrolled from Setup
+  const enrolled = (s.callsigns || []).some((c) => c.address);
+  return !s.me && !enrolled && !later;
+}
+
+function openStart() {
+  show("start");
+  if (started.state) renderStart(started.state);
+  checkOffice().catch(() => {});
+  checkModem().catch(() => {});
+  loadStartPlace().catch(() => {});
+}
+
+function startBy() {
+  const checked = document.querySelector("input[name=sa-join]:checked");
+  return checked ? checked.value : "apply";
+}
+
+function startAir() {
+  const checked = document.querySelector("input[name=sm-air]:checked");
+  return checked ? checked.value : "hf";
+}
+
+function setStep(id, done) {
+  $(id).dataset.done = String(Boolean(done));
+}
+
+function stateLine(id, text, kind = "") {
+  const p = $(id);
+  p.textContent = text;
+  p.className = `start-state${kind ? ` ${kind}` : ""}`;
+}
+
+// the address card, from the panel's state: enrolled, an application waiting, or the form
+function renderStart(s) {
+  started.state = s;
+  const me = s.me;
+  const expired = Boolean(me) && me.expires * 1000 <= Date.now();
+  const app = s.application;
+  const pending = app && app.status === "pending";
+  setStep("start-account", me && !expired);
+  if (me && !expired) {
+    stateLine("sa-state", `Enrolled as ${me.address} (${me.operator}).`, "good");
+  } else if (app) {
+    // the words Setup's application box says
+    const said = `${$("applied-what").textContent} ${$("applied-note").textContent}`.trim();
+    stateLine("sa-state", pending ? `${said} Carry on with step 2 meanwhile.` : said,
+      app.status === "declined" ? "bad" : "warn");
+  } else if (expired) {
+    stateLine("sa-state", `The credential for ${me.address} ran out. Ask your post office's operator for a new code.`, "bad");
+  } else {
+    stateLine("sa-state", "");
+  }
+  $("sa-form").hidden = Boolean(me && !expired) || Boolean(pending);
+  $("sa-wait").hidden = !pending;
+  showStartJoin();
+}
+
+function showStartJoin() {
+  const by = startBy();
+  for (const l of document.querySelectorAll("#sa-form .sa-apply")) l.hidden = by !== "apply";
+  for (const l of document.querySelectorAll("#sa-form .sa-code")) l.hidden = by !== "code";
+  for (const l of document.querySelectorAll("#sa-form .sa-grant")) l.hidden = by !== "grant";
+  for (const l of document.querySelectorAll("#sa-form .sa-address, #sa-form .sa-office")) {
+    l.hidden = by === "grant";
+  }
+  $("sa-go").textContent = by === "apply" ? "Apply" : "Enroll";
+  $("sa-go").title = by === "apply"
+    ? "Make this computer's key and send the application, signed with it. Over the Internet"
+    : "Make this computer's key, enroll it, and keep the credential. Over the Internet";
+  showOffice();
+}
+
+// what the post office's info says, under its domain: whether it takes applications, and the
+// domain the address is at
+function showOffice() {
+  const o = started.office;
+  const by = startBy();
+  if (!o) return;
+  if (o.error) {
+    $("sa-office").textContent = o.error;
+    $("sa-office").className = "note sa-office bad";
+    $("sa-go").disabled = by !== "grant";
+    return;
+  }
+  $("sa-at").textContent = `@${o.domains[0]}`;
+  $("sa-go").disabled = by === "apply" && !o.applications;
+  $("sa-office").className = `note sa-office${by === "apply" && !o.applications ? " warn" : ""}`;
+  const contact = o.contact ? ` ${o.contact}` : " its operator";
+  $("sa-office").textContent = by === "apply"
+    ? o.applications
+      ? `${o.domain} takes applications. Its operators check your licence, then this computer takes your credential by itself.`
+      : `${o.domain} takes no applications. Write to${contact} from the email address on your licence record, ask for a code, then choose I have a code.`
+    : `The code comes from ${o.domain}'s operator,${contact}.`;
+}
+
+async function checkOffice(force = false) {
+  const domain = $("sa-domain").value.trim().replace(/^@/, "").toLowerCase();
+  if (!force && domain === started.officeFor) return;
+  started.officeFor = domain;
+  started.office = null;
+  $("sa-office").textContent = domain ? `Asking ${domain}…` : "";
+  $("sa-office").className = "note sa-office";
+  if (!domain) return;
+  try {
+    started.office = await api("post-office-info", {domain});
+  } catch (e) {
+    started.office = {error: `${e.message}. Check the domain; your club's operator can say what it is.`};
+  }
+  showOffice();
+}
+
+async function startJoin(event) {
+  event.preventDefault();
+  const by = startBy();
+  const o = started.office;
+  const name = $("sa-name").value.trim();
+  const address = addressOf(name.includes("@") || !o || o.error ? name : `${name}@${o.domains[0]}`);
+  try {
+    const r = by === "grant"
+      ? await api("enroll", {grant: $("sa-grant").value.trim()})
+      : by === "apply"
+        ? await api("apply", {address, operator: $("sa-call").value, name: $("sa-licence-name").value,
+                              contact: $("sa-contact").value, url: ""})
+        : await api("enroll", {address, operator: $("sa-call").value, code: $("sa-code").value,
+                               url: ""});
+    toast(r.said);
+    renderStart(await refresh());
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+
+// the modem card: Aether at the Modem box's address, judged for the air chosen
+async function checkModem() {
+  const air = startAir();
+  started.modemAt = Date.now();
+  const lines = $("sm-lines");
+  const radios = $("sm-radios");
+  radios.replaceChildren();
+  $("sm-download").hidden = air === "other";
+  if (air === "other") {
+    lines.replaceChildren();
+    const value = adapter();
+    started.modemDone = Boolean(value) && !/^wss?:\/\//.test(value);
+    stateLine("sm-said", started.modemDone
+      ? `RadioPost calls with ${value}, the modem in the Modem box on the left.`
+      : "Name your modem in the Modem box on the left: mercury://127.0.0.1:8300 for Mercury, data2g://127.0.0.1:8300 for Data2G. The manual's chapter 8 says how.",
+      started.modemDone ? "good" : "");
+    setStep("start-modem", started.modemDone);
+    return;
+  }
+  let r;
+  try {
+    r = await api("aether", {adapter: adapter(), air});
+  } catch (e) {
+    stateLine("sm-said", e.message, "bad");
+    return;
+  }
+  lines.replaceChildren(...(r.lines || []).map((l) => {
+    const li = document.createElement("li");
+    li.dataset.state = l.state;
+    li.textContent = l.said;
+    if (l.fix && l.state !== "good") {
+      const fix = document.createElement("span");
+      fix.className = "fix";
+      fix.textContent = l.fix;
+      li.append(fix);
+    }
+    return li;
+  }));
+  const bad = (r.lines || []).some((l) => l.state === "bad");
+  started.modemDone = r.found && !bad;
+  setStep("start-modem", started.modemDone);
+  const word = air === "fm" ? "FM" : "HF";
+  if (!r.aether) {
+    stateLine("sm-said", `${r.said} Choose Another modem, or put Aether's address in the Modem box: ws://127.0.0.1:8515/v1.`, "warn");
+  } else if (!r.found) {
+    stateLine("sm-said", `Aether does not answer at ${r.adapter}: ${r.said}. If it is not installed, press Download Aether, install it, set up your radio in its Setup, and leave it running. This card looks again every few seconds.`, "bad");
+  } else if (bad) {
+    stateLine("sm-said", "Change the lines marked ✗ in Aether's window, then press Check again.", "bad");
+  } else {
+    stateLine("sm-said", `Aether is ready to carry RadioPost on ${word}.`, "good");
+  }
+  // another Aether radio on this computer that runs the air chosen: offer it
+  for (const radio of (r.radios || []).filter((x) => x.air === (air === "fm" ? "fm" : "hf") && x.adapter !== r.adapter)) {
+    const row = document.createElement("div");
+    row.className = "row";
+    const p = document.createElement("span");
+    p.textContent = `Aether's ${radio.air.toUpperCase()} radio${radio.callsign ? ` (${radio.callsign})` : ""} answers at ${radio.adapter}.`;
+    const use = document.createElement("button");
+    use.type = "button";
+    use.textContent = "Use it";
+    use.title = "Put this address in the Modem box";
+    use.addEventListener("click", () => {
+      $("adapter").value = radio.adapter;
+      tellModem();
+      checkModem().catch(() => {});
+    });
+    row.append(p, use);
+    radios.append(row);
+  }
+}
+
+// the place card: the position in use, or a grid square to keep as Home
+async function loadStartPlace() {
+  let v;
+  try {
+    v = await api("places");
+  } catch (e) {
+    stateLine("sp-state", e.message, "bad");
+    return;
+  }
+  setStep("start-place", Boolean(v.here));
+  stateLine("sp-state", v.broken ? v.broken : hereWords(v.here, v.note), v.here ? "good" : "");
+}
+
+function wireStart() {
+  $("start-open").addEventListener("click", () => {
+    try { localStorage.removeItem(START_LATER); } catch { /* not kept */ }
+    openStart();
+  });
+  $("start-later").addEventListener("click", () => {
+    try { localStorage.setItem(START_LATER, "1"); } catch { /* not kept */ }
+    if (started.state && started.state.me) openFolder("inbox").catch(() => {});
+    else show("setup");
+  });
+  for (const r of document.querySelectorAll("input[name=sa-join]")) {
+    r.addEventListener("change", showStartJoin);
+  }
+  $("sa-domain").addEventListener("change", () => checkOffice().catch(() => {}));
+  $("sa-form").addEventListener("submit", startJoin);
+  $("sa-check").addEventListener("click", () => checkApplication(true).then(() => refresh()).then(renderStart).catch(() => {}));
+  for (const r of document.querySelectorAll("input[name=sm-air]")) {
+    r.addEventListener("change", () => checkModem().catch(() => {}));
+  }
+  $("sm-check").addEventListener("click", () => checkModem().catch(() => {}));
+  $("sm-download").addEventListener("click", async () => {
+    try {
+      const r = await api("download", {air: startAir() === "fm" ? "fm" : "hf"});
+      toast(`Opened ${r.opened} in your web browser.`);
+    } catch (e) {
+      toast(e.message, true);
+    }
+  });
+  $("sp-add").addEventListener("click", async () => {
+    if (await placeRequest({op: "add", name: "Home", where: $("sp-where").value})) {
+      $("sp-where").value = "";
+      await loadStartPlace();
+    }
+  });
+  $("sc-write").addEventListener("click", () => $("write").click());
+  $("sc-gateways").addEventListener("click", () => $("gateways-open").click());
+}
+
+// each second's state: the address card follows it, and the modem card looks again every five
+// seconds while Aether on this computer is not ready (a remote one waits for Check again)
+function followStart(s) {
+  if ($("start").hidden) return;
+  renderStart(s);
+  const local = /^wss?:\/\/(127\.0\.0\.1|localhost)[:/]/.test(adapter());
+  if (!started.modemDone && local && startAir() !== "other" && Date.now() - started.modemAt > 5000) {
+    checkModem().catch(() => {});
+  }
+}
+
 // ── the post office's desk, for its operators (RP-5 §7) ───────────────────────────────────────
 
 const office = {ok: false, tab: "applications", status: null, applications: [], accounts: []};
@@ -7467,6 +7747,7 @@ async function start() {
   wire();
   wireAlerts();
   wireAsk();
+  wireStart();
   // what a composer window of its own put in the outbox, or could not open
   windowsChannel?.addEventListener("message", (e) => {
     if (e.data && e.data.composed) written(true, e.data.edited).catch(() => {});
@@ -7479,7 +7760,9 @@ async function start() {
   await loadForms();
   checkMail(false).catch(() => {});
   const s = await refresh();
-  if (!s.device || !s.me) show("setup");
+  started.state = s;
+  if (startWanted(s)) openStart();
+  else if (!s.device || !s.me) show("setup");
   else await openFolder("inbox");
   await callBoxFilled;
   if (s.activity.state === "idle") startTuned = tuneAtStart().catch(() => {});

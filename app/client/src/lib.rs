@@ -52,6 +52,7 @@ pub mod renewal;
 pub mod reports;
 pub mod selection;
 pub mod session;
+pub mod start;
 pub mod stations;
 pub mod store;
 pub mod templates;

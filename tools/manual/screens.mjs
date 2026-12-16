@@ -693,6 +693,32 @@ const REPEATING = {circle: "Riverside net", to: null, template: fpOf("position-r
 const FORM_POSITION = {text: "33.78123, -84.38765", says: "From the GPS, 4 s ago."};
 const FORM_POSITION_SHOWN = {value: [337812300, -843876500], shown: "33.78123, -84.38765 (EM73ts)"};
 
+// Getting started's readings (app/client/src/start.rs): radiopost.org's info document, and
+// Aether's lines, ready or as a new installation leaves it
+const OFFICE_INFO = {domain: "radiopost.org", base: "https://po.radiopost.org/rp/v1", verified: true,
+  applications: true, device_grants: true, domains: ["radiopost.org"], operator: "KK4ODA",
+  contact: "postmaster@radiopost.org"};
+const AETHER_READY = {adapter: "ws://127.0.0.1:8515/v1", aether: true, found: true, radios: [],
+  lines: [
+    {state: "good", said: "Aether 0.3.0-beta.3.", fix: null},
+    {state: "good", said: "Runs the HF air.", fix: null},
+    {state: "good", said: "Aether's callsign is N0CALL-1.", fix: null},
+    {state: "good", said: "The sound card is open.", fix: null},
+    {state: "good", said: "Aether keys the radio by Yaesu CAT on COM6.", fix: null},
+    {state: "good", said: "Each transmission is checked against the band rules.", fix: null},
+  ]};
+const AETHER_NEW = {adapter: "ws://127.0.0.1:8515/v1", aether: true, found: true, radios: [],
+  lines: [
+    {state: "good", said: "Aether 0.3.0-beta.3.", fix: null},
+    {state: "good", said: "Runs the HF air.", fix: null},
+    {state: "bad", said: "Aether has no callsign yet.",
+     fix: "In Aether, Setup, step 1, type your callsign and Save."},
+    {state: "good", said: "The sound card is open.", fix: null},
+    {state: "good", said: "Aether keys the radio by RTS on COM9.", fix: null},
+    {state: "bad", said: "No band rules chosen: Aether transmits nothing until they are.",
+     fix: "In Aether, Setup, step 1, choose the rules and your licence class, then Save."},
+  ]};
+
 function clientApi(world) {
   return (method, path, query, body) => {
     const s = world.state;
@@ -705,7 +731,7 @@ function clientApi(world) {
       case "gateways": return world.vhf ? GATEWAYS_VHF : world.hf ? GATEWAYS_HF : GATEWAYS;
       case "terrain": return TERRAIN_STATUS;
       case "terrain/path": return TERRAIN_PATH;
-      case "places": return PLACES;
+      case "places": return world.noPlace ? {places: [], here: null, note: null} : PLACES;
       case "attempts": return RECENT;
       // only the shots of the Station box show the calls made before; the others keep it empty
       case "stations": return world.called ? STATIONS : {stations: [], recent: 0};
@@ -724,6 +750,10 @@ function clientApi(world) {
       case "form-position": return body ? FORM_POSITION_SHOWN : FORM_POSITION;
       case "reports": return REPORTS;
       case "modem": return {};
+      // Getting started: radiopost.org's info, and Aether read for the air chosen
+      case "post-office-info": return OFFICE_INFO;
+      case "aether": return world.aether || AETHER_READY;
+      case "download": return {opened: "https://radiopost.org/aether/hf/#download"};
       // a channel picked is tuned at once (W14): moved there, or, for a radio Aether keys with no
       // CAT, the dial to set by hand
       case "tune": {
@@ -972,7 +1002,8 @@ function clientWorld(over = {}) {
           operator: over.operator || false, byHand: over.byHand || false, vhf: over.vhf || false,
           hf: over.hf || false, called: over.called || false,
           alerts: over.alerts || ALERT_LOG, formsKept: over.formsKept || false,
-          repeat: over.repeat || false};
+          repeat: over.repeat || false, aether: over.aether || null,
+          noPlace: over.noPlace || false};
 }
 
 // the desk on one tab, as KK4ODA, an operator of radiopost.org
@@ -1410,12 +1441,46 @@ const SHOTS = {
     const world = clientWorld({state: {me: null, device: null, trusted: [], callsigns: [{id: 1, chosen: true}],
       counts: {outbox: 0, inbox: 0, sent: 0, trash: 0, reports: 0, files: 0, waiting: 0}}, log: []});
     const {page, context} = await open(browser, {ui: CLIENT_UI, api: clientApi(world), height: 900});
+    await page.click("#setup-open");
     const form = page.locator("#enroll");
     await form.locator("input[name=address]").fill("ana@radiopost.org");
     await form.locator("input[name=operator]").fill("N0CALL");
     await form.locator("input[name=code]").fill("7Q4F-AZ9K");
     await form.locator("input[name=code]").blur();
     await shot(page, "client-enroll", "#enroll");
+    await context.close();
+  },
+
+  // Getting started on a first start: the address asked for at radiopost.org, Aether found with
+  // two lines to change, and no place yet
+  async "client-start"(browser) {
+    const world = clientWorld({state: {me: null, device: null, trusted: [], callsigns: [{id: 1, chosen: true}],
+      counts: {outbox: 0, inbox: 0, sent: 0, trash: 0, reports: 0, files: 0, waiting: 0}}, log: [],
+      aether: AETHER_NEW, noPlace: true});
+    const {page, context} = await open(browser, {ui: CLIENT_UI, api: clientApi(world), height: 1500});
+    await page.waitForTimeout(300);
+    await page.fill("#sa-name", "ana");
+    await page.fill("#sa-call", "N0CALL");
+    await page.fill("#sa-licence-name", "Ana Lopez");
+    await page.fill("#sa-contact", "ana.lopez@example.com");
+    await page.locator("#sa-contact").blur();
+    await page.screenshot({path: join(OUT, "client-start.png"), clip: await unionClip(page, ["#start"])});
+    console.log("docs/manual/screens/client-start.png");
+    await context.close();
+  },
+
+  // Getting started while the application waits: Aether ready, the place kept
+  async "client-start-ready"(browser) {
+    const world = clientWorld({state: {me: null, device: null, trusted: [],
+      application: {status: "pending", address: "ana@radiopost.org", operator: "N0CALL",
+                    name: "Ana Lopez", contact: "ana.lopez@example.com"},
+      callsigns: [{id: 1, chosen: true, application: {address: "ana@radiopost.org",
+                   operator: "N0CALL", status: "pending"}}],
+      counts: {outbox: 0, inbox: 0, sent: 0, trash: 0, reports: 0, files: 0, waiting: 0}}, log: []});
+    const {page, context} = await open(browser, {ui: CLIENT_UI, api: clientApi(world), height: 1100});
+    await page.waitForTimeout(300);
+    await page.screenshot({path: join(OUT, "client-start-ready.png"), clip: await unionClip(page, ["#start"])});
+    console.log("docs/manual/screens/client-start-ready.png");
     await context.close();
   },
 
@@ -1608,7 +1673,7 @@ const SHOTS = {
     await page.click("#setup-open");
     await page.waitForTimeout(400);
     await page.screenshot({path: join(OUT, "client-setup.png"), clip: await unionClip(page,
-      ["#setup h1", "#usual-save"], 1100)});
+      ["#setup .start-head", "#usual-save"], 1100)});
     console.log("docs/manual/screens/client-setup.png");
     await context.close();
   },

@@ -173,7 +173,8 @@ pub fn osm_link(lat: f64, lon: f64, within: Option<u64>) -> Result<String, Strin
 }
 
 /// Opens `url` in the system's web browser, for the desktop app, whose window opens no other
-/// site. Only a link [`osm_link`] made is handed here.
+/// site. Only a link [`osm_link`] made, or one of [`crate::start::download_page`]'s, is handed
+/// here.
 ///
 /// # Errors
 ///
