@@ -232,6 +232,25 @@ session sent a message in 85 s, in its most robust mode throughout. In the Aethe
 before, on the same path, the gateway heard the mobile at -2.7 to +3.9 dB SNR and the mobile heard
 the gateway at +7.0 to +8.5 dB. Mercury's logs give no SNR.
 
+RadioPost has crossed FM too, over Aether FM, which is under development and not released. From
+2026-12-14 a RadioPost gateway at Stone Mountain (WD5EMA-12, a Yaesu FTM-6000 at 50 W) carried mail
+to and from the home client (KK4ODA, an Icom IC-9700 at 5 W) on 145.530 MHz simplex, about 7 miles.
+On 2026-12-15 the author ran Aether FM and VARA FM in turn on that path, through the same radios
+and antennas, both sending from the mountain to home:
+
+| | Aether FM | VARA FM 4.4 (registered, WIDE at both ends) |
+| --- | --- | --- |
+| Whole 50 kB random file, 5 runs | 2.95 to 3.77 kbit/s, measured from the recordings | not recorded |
+| Mid-transfer reading | 4.15 to 4.62 kbit/s (Aether's panel, last 30 s) | 1188 bps in VARA's window, one bar near 2400 |
+| Highest the operator saw | over 4 kbit/s | about 2.5 kbit/s |
+
+![Left, the mountain's Aether FM panel during a 50 kB transfer: 16-QAM 5/6, 4.62 kbit/s over the last 30 seconds. Right, the mountain's VARA FM window 12 minutes later: WIDE, 1188 bps](https://raw.githubusercontent.com/KK4ODA/aether-hf/master/docs/images/fm-vara-side-by-side.png)
+
+<p align="center"><sub>One path, one day and one direction: an observation, not a benchmark.
+VARA FM is read only from its own window, and its whole-transfer time was not logged. The
+conditions and limits are in
+<a href="https://github.com/KK4ODA/aether-hf/blob/master/docs/research/aether-fm/11-vara-fm-side-by-side.md">Aether's notes</a>.</sub></p>
+
 Aether keys the radio, checks the band rules before every transmission and identifies the
 station, in Morse or in its data signal. One Aether station serves RadioPost and Winlink programs
 side by side, on one radio.
