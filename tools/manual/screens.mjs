@@ -396,8 +396,11 @@ function clientState(over = {}) {
     counts: {outbox: OUTBOX.length, inbox: INBOX.length, sent: SENT.length, trash: 0, reports: 0,
              files: 0, waiting: WAITING.entries.length},
     activity: {state: "idle", remote: null, failed: null, listen: false, held: null},
-    // the modem in the Modem box, as its hello named it
-    modem: {adapter: "ws://127.0.0.1:8515/v1", said: "Aether HF 0.2.0", kind: "aether"},
+    // the modem in the Modem box, as its hello named it, and the Aether radios on this computer
+    // (the Radio list): the HF radio and an FM radio added in Aether
+    modem: {adapter: "ws://127.0.0.1:8515/v1", said: "Aether HF 0.3.0", kind: "aether",
+            radios: [{adapter: "ws://127.0.0.1:8515/v1", kind: "aether", name: "FTDX10", callsign: "KK4ODA"},
+                     {adapter: "ws://127.0.0.1:8525/v1", kind: "aether-fm", name: "IC-9700", callsign: "KK4ODA"}]},
     progress: null, update: UPDATE, log: CLIENT_LOG.length,
     alerts: {seq: 1, alarming: false, circles: ALERT_CIRCLES.length},
     // Beacon's settings and the last one, sent seven minutes ago (W59)

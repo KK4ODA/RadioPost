@@ -485,6 +485,106 @@ const adapterFor = (channel) => radioFor(channel).adapter;
 // the adapter for the channel in the call box: a gateway's channel's radio, else the Modem box's
 const callAdapter = () => (kind() === "gateway" ? adapterFor(chosenChannel()) : adapter());
 
+// The Radio list (#radio): each Aether radio on this computer by the name in its Setup and its
+// air, then "Other modem…", which shows the Modem box. The Modem box holds the pick, so what the
+// list shows is what the panel uses; picking a gateway's channel picks the radio that runs it.
+// It replaced reading the free Modem box, which had kept naming the FM radio after a 2 m call
+// while an HF channel was picked (KK4ODA-1, 2026-12-16)
+let otherModem = false;
+
+const portOf = (address) => (address.match(/:(\d+)/) || [])[1] || address;
+
+function radioLabel(r) {
+  const who = r.name || r.callsign;
+  const label = who ? `${who} · ${modemLabel(r.kind)}` : modemLabel(r.kind);
+  const twins = aetherRadios.filter((x) => (x.name || x.callsign) === who && x.kind === r.kind);
+  return twins.length > 1 ? `${label} · ${portOf(r.adapter)}` : label;
+}
+
+function showRadios() {
+  const box = $("radio");
+  const now = $("adapter").value.trim();
+  const listed = aetherRadios.some((r) => r.adapter === now);
+  const options = aetherRadios.map((r) => {
+    const o = document.createElement("option");
+    o.value = r.adapter;
+    o.textContent = radioLabel(r);
+    o.title = `${modemLabel(r.kind)}${r.callsign ? ` as ${r.callsign}` : ""} at ${r.adapter}`;
+    return o;
+  });
+  const other = document.createElement("option");
+  other.value = "other";
+  other.textContent = "Other modem…";
+  other.title = "Type the modem's address in the Modem box: Mercury, VARA, Data2G, ARDOP, packet, or an Aether on another computer";
+  box.replaceChildren(...options, other);
+  box.value = listed && !otherModem ? now : "other";
+  $("radio-row").hidden = aetherRadios.length === 0;
+  $("adapter-row").hidden = aetherRadios.length > 0 && listed && !otherModem;
+}
+
+// the panel's radio set to `address`, as a pick in the Radio list or a channel's radio does
+function setAdapter(address) {
+  otherModem = false;
+  if (address !== $("adapter").value.trim()) {
+    $("adapter").value = address;
+    tellModem();
+  }
+  showRadios();
+}
+
+// the Radio list picked: a radio, or Other modem…, which brings back the address kept for it
+function pickRadio() {
+  const value = $("radio").value;
+  if (value !== "other") {
+    setAdapter(value);
+    // the gateway's channel for that radio's air, when it lists one: the channel then names the
+    // radio shown, and is tuned there
+    const radio = aetherRadios.find((r) => r.adapter === value);
+    const channel = chosenChannel();
+    const gw = chosenGateway;
+    if (radio && channel && channel.modem && channel.modem !== radio.kind && gw) {
+      const i = gw.shown.findIndex((c) => c.modem === radio.kind);
+      if (i >= 0) {
+        $("channel").value = String(i);
+        pickChannel();
+        return;
+      }
+    }
+    showChannels();
+    return;
+  }
+  otherModem = true;
+  let kept = "";
+  try { kept = localStorage.getItem("radiopost.other") || ""; } catch { /* not kept */ }
+  if (kept && kept !== $("adapter").value.trim()) {
+    $("adapter").value = kept;
+    tellModem();
+  }
+  showRadios();
+  $("adapter").focus();
+  $("adapter").select();
+}
+
+// the Modem box changed by hand: an address no radio has is kept for Other modem…
+function typedModem() {
+  const value = $("adapter").value.trim();
+  if (value && !aetherRadios.some((r) => r.adapter === value)) {
+    try { localStorage.setItem("radiopost.other", value); } catch { /* not kept */ }
+  }
+  otherModem = false;
+  tellModem();
+  showRadios();
+}
+
+// a channel picked of an air another Aether radio on this computer runs: that radio is picked
+function followChannel(channel) {
+  if (!channel || !channel.modem) return;
+  const now = aetherRadios.find((r) => r.adapter === adapter());
+  if ((now ? now.kind : modemKind) === channel.modem) return;
+  const radio = aetherRadios.find((r) => r.kind === channel.modem);
+  if (radio) setAdapter(radio.adapter);
+}
+
 // RP-0 §9.4's modem names as people read them, as RadioPost Gateway's Setup writes them
 const MODEM_LABELS = {aether: "Aether HF", "aether-fm": "Aether FM", mercury: "Mercury",
                       "vara-hf": "VARA HF", "vara-fm": "VARA FM", ardop: "ARDOP", ax25: "Packet",
@@ -656,7 +756,8 @@ function channelsOf(gw) {
 
 // a gateway in the box with its channels, those the modem can call on offered, the one at
 // `dialHz` picked when it is one of them (of the modem `modem`, when the dial carries two)
-function putGateway(callsign, channels, dialHz, modem) {
+// `follow` false when only the radio changed: the radio picked by hand stays
+function putGateway(callsign, channels, dialHz, modem, follow = true) {
   const shown = forModem(channels);
   chosenGateway = {callsign, channels, shown};
   $("callsign").value = callsign;
@@ -665,6 +766,7 @@ function putGateway(callsign, channels, dialHz, modem) {
   const onDial = shown.map((c, i) => [c, i]).filter(([c]) => c.dial_hz === dialHz);
   const pick = onDial.find(([c]) => c.modem === (modem || modemKind)) || onDial[0];
   if (pick) $("channel").value = String(pick[1]);
+  if (follow) followChannel(chosenChannel());
   showChannels();
 }
 
@@ -678,11 +780,12 @@ function showModem(m) {
   if (kindNow === modemKind && radiosSame) return;
   modemKind = kindNow;
   aetherRadios = radios;
+  showRadios();
   const gw = chosenGateway;
   if (!gw) return;
   const was = chosenChannel();
   const typed = $("callsign").value;
-  putGateway(gw.callsign, gw.channels, was && was.dial_hz, was && was.modem);
+  putGateway(gw.callsign, gw.channels, was && was.dial_hz, was && was.modem, false);
   $("callsign").value = typed;
   showChannels();
 }
@@ -1262,6 +1365,7 @@ function showTuning() {
 
 async function pickChannel() {
   const dial = currentDial();
+  followChannel(chosenChannel());
   showChannels();
   if (!dial) return;
   const mine = ++pickSerial;
@@ -5280,10 +5384,9 @@ async function checkModem() {
     const use = document.createElement("button");
     use.type = "button";
     use.textContent = "Use it";
-    use.title = "Put this address in the Modem box";
+    use.title = "Pick this radio in the Radio list";
     use.addEventListener("click", () => {
-      $("adapter").value = radio.adapter;
-      tellModem();
+      setAdapter(radio.adapter);
       checkModem().catch(() => {});
     });
     row.append(p, use);
@@ -7328,7 +7431,9 @@ function wire() {
     if (kept) $("adapter").value = kept;
   } catch { /* not kept */ }
   tellModem();
-  $("adapter").addEventListener("change", tellModem);
+  showRadios();
+  $("adapter").addEventListener("change", typedModem);
+  $("radio").addEventListener("change", pickRadio);
   $("aether-token").addEventListener("change", tellToken);
   $("aether-token").addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !$("aether-token").value) tellToken();

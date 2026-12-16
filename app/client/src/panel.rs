@@ -219,8 +219,9 @@ struct ModemNamed {
     asked: Option<std::time::Instant>,
     /// A `hello` is on its way.
     asking: bool,
-    /// The Aether radios on this computer (each `{adapter, kind}`), when the Modem box names an
-    /// Aether: a channel of the other air is called through the radio that runs it. Two radios
+    /// The Aether radios on this computer (each `{adapter, kind, name, callsign}`), whatever the
+    /// Modem box names: the page's **Radio** list, and a channel of the other air is called
+    /// through the radio that runs it. Two radios
     /// on one computer (Aether's ADR-0112 §2.5) had sent an HF channel's tune, tone and call to
     /// the FM radio named in the box (KK4ODA-1, 2026-12-16).
     radios: Vec<Value>,
@@ -3019,8 +3020,11 @@ impl Panel {
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         if m.adapter != adapter {
+            // the radios found stay: the Radio list does not empty while a new pick is asked
+            let radios = std::mem::take(&mut m.radios);
             *m = ModemNamed {
                 adapter: adapter.to_owned(),
+                radios,
                 ..ModemNamed::default()
             };
         }
@@ -3028,10 +3032,14 @@ impl Panel {
         // no second RPMI connection beside the app's between calls; the other Aether radios on
         // this computer are found at the same time
         let aether = adapter.starts_with("ws://") || adapter.starts_with("wss://");
+        // the radios are asked again now and then whatever the modem, so a radio added in
+        // Aether, or started late, joins the Radio list; a hello goes again only while the
+        // modem has not answered
         let lately = m.asked.is_some_and(|t| t.elapsed() < MODEM_ASK_AGAIN);
-        if m.asking || (!now && (m.said.is_some() || lately)) {
+        if m.asking || (!now && lately) {
             return;
         }
+        let hello = now || aether || m.said.is_none();
         m.asking = true;
         m.asked = Some(std::time::Instant::now());
         drop(m);
@@ -3040,30 +3048,35 @@ impl Panel {
         let base = self.base.clone();
         let adapter = adapter.to_owned();
         thread::spawn(move || {
-            let (said, radios) = if aether {
-                let tokens = radiopost_aether::tokens::Tokens::in_dir(&base);
-                let said =
+            let tokens = radiopost_aether::tokens::Tokens::in_dir(&base);
+            let said = if !hello {
+                None
+            } else if aether {
+                Some(
                     crate::start::aether_status(&adapter, tokens.token_for(&adapter).as_deref())
                         .map_or_else(
                             // an Aether that cannot be asked now is taken for HF, as before
                             |_| "Aether HF".to_owned(),
                             |status| aether_words(&status),
-                        );
-                let radios = crate::start::aether_radios(|a| tokens.token_for(a))
-                    .iter()
-                    .map(|r| json!({"adapter": r["adapter"], "kind": aether_kind(r["air"].as_str())}))
-                    .collect();
-                (Ok(said), radios)
+                        ),
+                )
             } else {
-                let said = Store::open(&home)
-                    .and_then(|store| session::modem_said(&store, &Options::new(&adapter)));
-                (said, Vec::new())
+                Store::open(&home)
+                    .and_then(|store| session::modem_said(&store, &Options::new(&adapter)))
+                    .ok()
             };
+            let radios = crate::start::aether_radios(|a| tokens.token_for(a))
+                .iter()
+                .map(|r| {
+                    json!({"adapter": r["adapter"], "kind": aether_kind(r["air"].as_str()),
+                           "name": r["name"], "callsign": r["callsign"]})
+                })
+                .collect();
             let mut m = named.lock().unwrap_or_else(PoisonError::into_inner);
             if m.adapter == adapter {
                 m.asking = false;
                 m.radios = radios;
-                if let Ok(said) = said {
+                if let Some(said) = said {
                     m.said = Some(said);
                 }
             }

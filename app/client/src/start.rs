@@ -11,6 +11,7 @@
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
+use std::thread;
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -206,13 +207,23 @@ pub fn aether_lines(status: &Value, air: &str) -> Vec<Value> {
 ///
 /// Not Aether's address, nothing answering, or an answer that is not a status.
 pub fn aether_status(adapter: &str, token: Option<&str>) -> Result<Value, String> {
+    aether_ask(adapter, token, "status")
+}
+
+/// One of Aether's control API's methods at a Modem box's address, asked over HTTP with the
+/// token kept for it, and its result.
+///
+/// # Errors
+///
+/// Not Aether's address, nothing answering, or an answer that is not a result.
+pub fn aether_ask(adapter: &str, token: Option<&str>, method: &str) -> Result<Value, String> {
     let base = control_base(adapter).ok_or("not an Aether address (ws://host:port/v1)")?;
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .http_status_as_error(false)
         .timeout_global(Some(Duration::from_secs(4)))
         .build()
         .into();
-    let mut request = agent.post(&format!("{base}/v1/status"));
+    let mut request = agent.post(&format!("{base}/v1/{method}"));
     if let Some(token) = token {
         request = request.header("Authorization", &format!("Bearer {token}"));
     }
@@ -234,26 +245,43 @@ pub fn aether_status(adapter: &str, token: Option<&str>) -> Result<Value, String
     if body["ok"] == true && body["result"].is_object() {
         Ok(body["result"].clone())
     } else {
-        Err(format!("{base} answered {status}, not Aether's status"))
+        Err(format!("{base} answered {status}, not Aether's {method}"))
     }
 }
 
-/// The Aether radios on this computer: each control port that answers, with its air and callsign,
-/// so a user who picked FM finds the FM radio added beside the first.
+/// The Aether radios on this computer: each control port that answers, with its air, callsign
+/// and the radio's name (Setup's **Rig**, `[operator] rig`), so a user who picked FM finds the FM
+/// radio added beside the first and the client can list them by the names on their windows.
+/// The ports are asked at once: on Windows a closed port takes about 2 s to refuse.
 #[must_use]
 pub fn aether_radios(token_for: impl Fn(&str) -> Option<String>) -> Vec<Value> {
-    AETHER_PORTS
+    let asked: Vec<_> = AETHER_PORTS
         .iter()
-        .filter_map(|port| {
+        .map(|port| {
             let adapter = format!("ws://127.0.0.1:{port}/v1");
-            let status = aether_status(&adapter, token_for(&adapter).as_deref()).ok()?;
-            Some(json!({
-                "adapter": adapter,
-                "air": status["air"].as_str().unwrap_or("hf"),
-                "callsign": status["own_callsigns"][0].as_str().or_else(|| status["callsign"].as_str()),
-                "version": status["version"],
-            }))
+            let token = token_for(&adapter);
+            thread::spawn(move || {
+                let status = aether_status(&adapter, token.as_deref()).ok()?;
+                let config = aether_ask(&adapter, token.as_deref(), "config.get").ok();
+                let name = config
+                    .as_ref()
+                    .and_then(|c| c["config"]["operator"]["rig"].as_str())
+                    .map(str::trim)
+                    .filter(|n| !n.is_empty())
+                    .map(str::to_owned);
+                Some(json!({
+                    "adapter": adapter,
+                    "air": status["air"].as_str().unwrap_or("hf"),
+                    "callsign": status["own_callsigns"][0].as_str().or_else(|| status["callsign"].as_str()),
+                    "version": status["version"],
+                    "name": name,
+                }))
+            })
         })
+        .collect();
+    asked
+        .into_iter()
+        .filter_map(|t| t.join().ok().flatten())
         .collect()
 }
 
