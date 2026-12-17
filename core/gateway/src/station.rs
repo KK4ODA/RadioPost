@@ -1362,6 +1362,7 @@ pub fn run(dir: &Path, monitor: &Monitor, say: &mut dyn FnMut(&str)) -> Result<(
     answering(&modem, monitor, &listening, &mut tell);
     scan_at_start(&mut station, &mut modem, monitor, &mut tell);
     let mut others = Others::new(&station.settings.more_modems);
+    others.add_local_link(&station.settings.callsign, &mut tell);
     let mut hold = ScanHold::default();
     let mut renewal = Renewal::new(dir, RENEW_EVERY, radiopost::credential::RENEW_WITHIN);
     let mut caller = crate::forward::Caller::default();
@@ -1392,8 +1393,12 @@ pub fn run(dir: &Path, monitor: &Monitor, say: &mut dyn FnMut(&str)) -> Result<(
         }
         monitor.set_radio(crate::monitor::Radio {
             at_hz: modem.at_hz,
-            several: !others.0.is_empty(),
-            others_away: others.0.iter().filter(|o| o.modem.is_none()).count(),
+            several: others.0.iter().any(|o| !o.local),
+            others_away: others
+                .0
+                .iter()
+                .filter(|o| !o.local && o.modem.is_none())
+                .count(),
             others_outside: others
                 .0
                 .iter()
@@ -1545,7 +1550,8 @@ fn carried_on_another(
     let Some((i, said)) = others.next(&country, tell) else {
         return false;
     };
-    let address = others.0[i].address.clone();
+    let address = others.0[i].name().to_owned();
+    let local = others.0[i].local;
     let event = match said {
         Said::Arriving(true) => {
             if hold.arrival.is_none() {
@@ -1569,7 +1575,10 @@ fn carried_on_another(
         modem.hold();
         others.hold(Some(i));
     }
-    if let Event::Connected { remote, .. } = &event {
+    // a call on the local link moves no radio: the scan goes on, held from answering
+    if let Event::Connected { remote, .. } = &event
+        && !local
+    {
         hold.stop(modem, &format!("{remote} called on {address}"), tell);
     }
     if let Some(m) = others.0[i].modem.as_mut() {
@@ -1581,7 +1590,9 @@ fn carried_on_another(
     if let Err(e) = modem.release(&station.settings.modem, tell) {
         tell(&format!("the modem's adapter: {e}"));
     }
-    hold.again = Some(Instant::now() + SCAN_AGAIN_AFTER);
+    if !local {
+        hold.again = Some(Instant::now() + SCAN_AGAIN_AFTER);
+    }
     true
 }
 
@@ -1709,7 +1720,7 @@ fn carry_call(
     let Event::Connected { remote, .. } = event else {
         return;
     };
-    if station.settings.more_modems.is_empty() {
+    if station.settings.more_modems.is_empty() && address != "the local link" {
         tell(&format!("{remote} called"));
     } else {
         tell(&format!("{remote} called on {address}"));
@@ -1750,6 +1761,20 @@ struct Other {
     /// What was last said of why it is not open, so it is said once.
     said: Option<String>,
     busy: bool,
+    /// The local link to the RadioPost app on this computer ([`crate::local_link`]): no radio, so
+    /// a call on it leaves the scan alone, and it is named as the link, not by its port.
+    local: bool,
+}
+
+impl Other {
+    /// How the log names it.
+    fn name(&self) -> &str {
+        if self.local {
+            "the local link"
+        } else {
+            &self.address
+        }
+    }
 }
 
 /// The gateway's other modems (W26): opened when they can be, read between sessions, and kept
@@ -1767,9 +1792,37 @@ impl Others {
                     retry: Some(Instant::now()),
                     said: None,
                     busy: false,
+                    local: false,
                 })
                 .collect(),
         )
+    }
+
+    /// Adds the local link to the RadioPost app on this computer, starting it if it is not yet,
+    /// and says where the app reaches it, or why there is none.
+    fn add_local_link(&mut self, callsign: &str, tell: &mut dyn FnMut(&str)) {
+        if !crate::local_link::offered() {
+            return;
+        }
+        match crate::local_link::start(callsign) {
+            Ok((gateway_at, app_at)) => {
+                tell(&format!(
+                    "the RadioPost app on this computer reaches {callsign} on the local link \
+                     ({app_at}), with no radio"
+                ));
+                self.0.push(Other {
+                    address: gateway_at,
+                    modem: None,
+                    retry: Some(Instant::now()),
+                    said: None,
+                    busy: false,
+                    local: true,
+                });
+            }
+            Err(e) => tell(&format!(
+                "no local link to the RadioPost app on this computer: {e}"
+            )),
+        }
     }
 
     /// Opens those whose turn to try has come.
@@ -1778,30 +1831,33 @@ impl Others {
             if o.modem.is_some() || o.retry.is_none_or(|r| Instant::now() < r) {
                 continue;
             }
+            let name = o.name().to_owned();
             match open(station, &o.address) {
                 Ok(m) => {
                     let _ = m.conn.set_timeout(Some(OTHER_WAIT));
-                    tell(&match &m.outside {
-                        Some(why) => format!("{}: {why}", o.address),
-                        None => format!("also listening on {}", o.address),
-                    });
-                    if !m.caps.arriving && !station.settings.scan.is_empty() {
+                    // the local link was said as it started; it has no radio to hold a scan for
+                    if !o.local {
+                        tell(&match &m.outside {
+                            Some(why) => format!("{name}: {why}"),
+                            None => format!("also listening on {name}"),
+                        });
+                    }
+                    if !o.local && !m.caps.arriving && !station.settings.scan.is_empty() {
                         tell(&format!(
-                            "{} does not say when a call is arriving (RP-4 §5): the scan holds \
-                             only once it has answered one",
-                            o.address
+                            "{name} does not say when a call is arriving (RP-4 §5): the scan \
+                             holds only once it has answered one"
                         ));
                     }
                     o.modem = Some(m);
                     o.said = None;
                 }
                 Err(Unopened::Never(e)) => {
-                    tell(&format!("{} will not be used: {e}", o.address));
+                    tell(&format!("{name} will not be used: {e}"));
                     o.retry = None;
                 }
                 Err(Unopened::Later(e)) => {
                     if o.said.as_ref() != Some(&e) {
-                        tell(&format!("waiting for {}: {e}", o.address));
+                        tell(&format!("waiting for {name}: {e}"));
                         o.said = Some(e);
                     }
                     o.retry = Some(Instant::now() + Duration::from_secs(5));
@@ -1819,6 +1875,7 @@ impl Others {
     /// with its modem's place.
     fn next(&mut self, country: &str, tell: &mut dyn FnMut(&str)) -> Option<(usize, Said)> {
         for (i, o) in self.0.iter_mut().enumerate() {
+            let name = o.name().to_owned();
             let Some(m) = o.modem.as_mut() else {
                 continue;
             };
@@ -1827,7 +1884,7 @@ impl Others {
                     Ok(Some(Event::Busy(b))) => o.busy = b,
                     Ok(Some(Event::Dial { id: None, dial_hz })) => {
                         if let Ok(Some(said)) = m.judge(dial_hz, country, false) {
-                            tell(&format!("{}: {said}", o.address));
+                            tell(&format!("{name}: {said}"));
                         }
                     }
                     Ok(Some(
@@ -1843,8 +1900,7 @@ impl Others {
                     Ok(None) => break,
                     Err(e) => {
                         tell(&format!(
-                            "the adapter of {} went away ({e}); opening it again",
-                            o.address
+                            "the adapter of {name} went away ({e}); opening it again"
                         ));
                         o.modem = None;
                         o.busy = false;
@@ -1874,10 +1930,11 @@ impl Others {
             if Some(i) == except {
                 continue;
             }
+            let name = o.name().to_owned();
             if let Some(m) = o.modem.as_mut()
-                && let Err(e) = m.release(&o.address, tell)
+                && let Err(e) = m.release(&name, tell)
             {
-                tell(&format!("the adapter of {}: {e}", o.address));
+                tell(&format!("the adapter of {name}: {e}"));
                 o.modem = None;
                 o.retry = Some(Instant::now() + Duration::from_secs(5));
             }

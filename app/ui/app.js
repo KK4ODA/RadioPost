@@ -472,6 +472,12 @@ let modemKind = null;
 // it. With an HF and an FM radio on one computer, an HF channel's tune, tone and call had gone to
 // the FM radio named in the box (KK4ODA-1, 2026-12-16)
 let aetherRadios = [];
+// The RadioPost Gateway on this computer ({callsign, adapter}), found on its local link: a call
+// to it goes over that link, with no radio, since the radio both programs share does not hear
+// itself. null when no gateway runs here.
+let localGateway = null;
+const callsLocal = () => kind() === "gateway" && localGateway !== null
+  && $("callsign").value.trim().toUpperCase() === localGateway.callsign;
 
 // the radio a channel is worked through: the Modem box's, unless the channel names another
 // Aether air and an Aether radio on this computer runs it
@@ -610,7 +616,8 @@ function chosenChannel() {
 
 function showChannels() {
   const gw = chosenGateway;
-  const fits = gw && kind() === "gateway"
+  // the gateway on this computer needs no channel: the local link has no radio
+  const fits = gw && kind() === "gateway" && !callsLocal()
     && $("callsign").value.trim().toUpperCase() === gw.callsign && gw.shown.length > 0;
   // hidden, not emptied: the gateway's callsign typed again brings its channels back
   $("channel-label").hidden = !fits;
@@ -777,6 +784,11 @@ function showModem(m) {
   const radios = (m && Array.isArray(m.radios) ? m.radios : [])
     .filter((r) => r && r.adapter && r.kind);
   const radiosSame = JSON.stringify(radios) === JSON.stringify(aetherRadios);
+  const local = (m && m.local_gateway) || null;
+  if (JSON.stringify(local) !== JSON.stringify(localGateway)) {
+    localGateway = local;
+    showTuning();
+  }
   if (kindNow === modemKind && radiosSame) return;
   modemKind = kindNow;
   aetherRadios = radios;
@@ -1353,9 +1365,17 @@ const sentence = (text) => text.charAt(0).toUpperCase() + text.slice(1) + ".";
 
 function showTuning() {
   const dial = currentDial();
+  const at = $("radio-at");
+  if (callsLocal()) {
+    $("tuning").hidden = false;
+    at.className = "radio-at ok";
+    at.textContent = `${localGateway.callsign} runs on this computer: Call reaches it over the`
+      + " local link, with no radio.";
+    $("tone").hidden = true;
+    return;
+  }
   $("tuning").hidden = !dial;
   const p = picked && picked.kind === kind() && picked.dial_hz === dial ? picked : null;
-  const at = $("radio-at");
   const how = !p ? "" : {by_hand: "by-hand", error: "bad", there: "ok", moved: "ok"}[p.tuned] || "";
   // with_scan (the radio left with a gateway's scan) reads plain
   at.className = `radio-at ${how}`.trim();
@@ -1367,7 +1387,8 @@ async function pickChannel() {
   const dial = currentDial();
   followChannel(chosenChannel());
   showChannels();
-  if (!dial) return;
+  // the gateway on this computer is reached over the local link: the radio stays where it is
+  if (!dial || callsLocal()) return;
   const mine = ++pickSerial;
   const here = {kind: kind(), dial_hz: dial};
   picked = {...here, tuned: "asking", said: `Tuning the radio to ${mhzOf(dial)} MHz…`};
@@ -1400,7 +1421,7 @@ const START_TUNE_AGAIN_MS = 5000;
 async function tuneAtStart(first = null) {
   const dial = currentDial();
   const k = kind();
-  if (!dial || !adapter() || document.body.dataset.busy === "true") return;
+  if (!dial || !adapter() || callsLocal() || document.body.dataset.busy === "true") return;
   if (first && (first.dial_hz !== dial || first.kind !== k)) return;
   const mine = ++pickSerial;
   const here = {kind: k, dial_hz: dial};

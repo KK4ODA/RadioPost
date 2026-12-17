@@ -5,8 +5,8 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.104.0 |
-| **Updated** | 2026-12-16 |
+| **Version** | 1.105.0 |
+| **Updated** | 2026-12-17 |
 | **Describes** | RadioPost 0.1.0-beta.62 |
 | **Licence** | CC BY 4.0 |
 
@@ -2083,6 +2083,9 @@ next call marks those messages sent.
 
 Held attachments cannot be asked for while the gateway is cut off.
 
+If the gateway is your own and runs on the computer you are at, call it over its local link, with
+no radio ([Your own mail at your gateway](#your-own-mail-at-your-gateway)).
+
 ## 15. If you run a post office
 
 If your callsign is one of a post office's operators, RadioPost shows a **Post office** button in
@@ -3014,7 +3017,10 @@ calls to its callsign, such as `KK4ODA-1`, and the client to yours, such as `KK4
 listens for P2P ([section 10](#10-station-to-station)). Aether serves both programs, each for its
 own callsigns, and carries one session at a time.
 
-- To call a gateway from the client, pick its channel and call, as in
+- To call this gateway from the client on the same computer, type its callsign and click
+  **Call**: the client calls it over the local link, with no radio
+  ([Your own mail at your gateway](#your-own-mail-at-your-gateway)).
+- To call another gateway from the client, pick its channel and call, as in
   [8.2](#82-tune-and-call). Picking a channel tunes the radio. On a gateway that scans, that ends
   the scan, and the gateway does not start it again by itself (*When a scan stops*, below).
 - The gateway keeps its other modems quiet only during its own sessions. With more modems on the
@@ -3093,6 +3099,38 @@ text), each session waiting to be reported with its last try, and the last repor
 ![The Partners, Callers refused and Copies placed ahead panels, opened](screens/gateway-held.png)
 
 *Figure 54. What the gateway holds, its partners and the callers it refuses.*
+
+### Your own mail at your gateway
+
+Your own mail is held at your gateway like anyone's: only with **Hold copies** ticked, and only if
+your account names this gateway among its usual gateways ([section 12](#usual-gateways)). Tick
+both before the Internet fails.
+
+You cannot call your own gateway by radio from the same station: the client and the gateway share
+one radio, and a radio does not hear itself. So the gateway also listens on a **local link**, a
+connection inside this computer with no radio. The RadioPost client on the same computer finds
+it by itself.
+
+1. In the client, choose **Gateway**, and type or pick your gateway's callsign, such as
+   `KK4ODA-1`.
+2. The line under the call box says *KK4ODA-1 runs on this computer: Call reaches it over the local
+   link, with no radio*. The channel list goes away, and the radio is not tuned.
+3. Click **Call**.
+
+It is an ordinary session, as on the air, so everything in
+[section 14](#14-when-the-internet-is-down) holds. The gateway checks your credential. It hands
+you the copies it holds and any mail its other users left for you. It keeps what you send. When
+the Internet is back, it reports the session, and your post office marks the mail picked up.
+
+The gateway's log says *the RadioPost app on this computer reaches KK4ODA-1 on the local link
+(127.0.0.1:8622), with no radio* when it starts answering. It needs:
+
+- the gateway answering, with its modem (Aether) open: the local link opens after it;
+- the client and the gateway on the same computer. Port 8622 listens on this computer only, and
+  nothing on it goes on the air.
+
+The **Held** box still shows only who each copy is for, from whom and until when. A copy's text
+reaches you only through a session, which keeps the record your post office needs.
 
 ## 22. Partners: forwarding by radio
 
@@ -4081,3 +4119,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.102.0 | 2026-12-16 | [Section 3](#3-what-you-need): Aether's RPMI port (8600, from Aether 0.3.0-beta.6), where RadioPost talks to the modem with nothing between when Aether is on the same computer, and the log line that says so. |
 | 1.103.0 | 2026-12-16 | [Section 8](#8-calling-a-gateway): with an HF and an FM Aether radio on one computer, the channels of both are offered whatever **Modem** names, and a channel of the other air is tuned, keyed and called through the radio that runs it: *Worked through Aether HF at ws://127.0.0.1:8515/v1.* An Aether's air is read from its status, so an FM radio in **Modem** is Aether FM (it had been taken for Aether HF, and an HF channel's tune and tuner tone went to it). |
 | 1.104.0 | 2026-12-16 | [Section 6](#6-the-radiopost-window), [section 8](#8-calling-a-gateway): **Radio** lists the Aether radios on this computer by name and air, with **Other modem…** for the **Modem** box, in place of the **Modem** box alone; picking a gateway's channel picks the radio that runs it. Figure 9 and the Station box retaken. |
+| 1.105.0 | 2026-12-17 | [Section 14](#14-when-the-internet-is-down), [section 19](#the-gateway-on-its-own-and-beside-the-client), [section 21](#your-own-mail-at-your-gateway): the gateway listens on a local link (127.0.0.1:8622) and the client on the same computer calls it there with no radio, so its operator collects the mail held for them while the Internet is down. |

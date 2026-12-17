@@ -705,6 +705,8 @@ fn run(dir: &Path, a: &Args, command: &str) -> Result<(), String> {
 }
 
 fn main() -> ExitCode {
+    // the operator's app on this computer reaches the gateway this program runs (`serve`, `panel`)
+    radiopost_gateway::local_link::offer();
     let words: Vec<String> = std::env::args().skip(1).collect();
     let a = Args { words };
     let (Some(dir), Some(command)) = (

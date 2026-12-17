@@ -140,6 +140,8 @@ fn installer(app: AppHandle, runner: Arc<Runner>) -> Install {
 
 fn main() {
     let dir = station::default_dir();
+    // the operator's app on this computer reaches this gateway over the local link
+    radiopost_gateway::local_link::offer();
     // what the gateway says, and any panic, in its folder's log file: the window's log is gone
     // once it closes (2026-11-12)
     radiopost_gateway::logfile::keep_in(&dir.join(radiopost_gateway::LOG_FILE));

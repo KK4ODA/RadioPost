@@ -20,6 +20,7 @@ pub mod base64;
 pub mod channel;
 pub mod host;
 pub mod lobby;
+pub mod local_link;
 pub mod polled;
 pub mod position;
 pub mod tcp;

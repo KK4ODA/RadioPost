@@ -175,6 +175,12 @@ impl Channel {
         &self.stations[station].cfg
     }
 
+    /// Names the station's modem anew: what its `hello` says from then on. RadioPost Gateway's
+    /// local link names the gateway there, so a client on the same computer knows whom it reaches.
+    pub fn set_modem(&mut self, station: usize, modem: &str) {
+        modem.clone_into(&mut self.stations[station].cfg.modem);
+    }
+
     /// The station's radio dial, in hertz, as hosts last tuned it (§4.1).
     #[must_use]
     pub fn dial(&self, station: usize) -> Option<u64> {

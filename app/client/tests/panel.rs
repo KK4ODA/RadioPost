@@ -2035,7 +2035,8 @@ fn the_panel_asks_the_modem_its_name() {
         };
         assert_eq!(
             modem,
-            json!({"adapter": at.to_string(), "said": said, "kind": kind, "radios": []})
+            json!({"adapter": at.to_string(), "said": said, "kind": kind, "radios": [],
+                   "local_gateway": null})
         );
     }
     let _ = std::fs::remove_dir_all(&dir);
