@@ -35,6 +35,7 @@ INSTALLERS = [
 ]
 TOOLS = {
     "radiopost-tools-linux-x64.zip": "linux-x86_64",
+    "radiopost-tools-linux-arm64.zip": "linux-aarch64",
     "radiopost-tools-windows-x64.zip": "windows-x86_64",
     "radiopost-tools-macos-arm64.zip": "darwin-aarch64",
 }
