@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+[package]
+name = "radiopost-android"
+description = "Phase 0 spike: Aether FM's modem in an Android app, through UniFFI"
+version = "0.0.1"
+edition = "2024"
+rust-version = "1.85"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[workspace]
+
+[lib]
+crate-type = ["cdylib", "lib"]
+name = "radiopost_android"
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+
+[dependencies]
+uniffi = { version = "0.33", features = ["cli"] }
+aether-phy-fm = { git = "https://github.com/KK4ODA/aether-hf", rev = "a43246b6dc9d17d9f41bdd4f8482f8f420fabe23" }
+aether-link = { git = "https://github.com/KK4ODA/aether-hf", rev = "a43246b6dc9d17d9f41bdd4f8482f8f420fabe23" }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+debug = false
+
