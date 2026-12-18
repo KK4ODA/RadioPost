@@ -2025,11 +2025,14 @@ impl Panel {
             .iter()
             .find(|a| a.id == id)
             .and_then(|a| a.serial);
+        let too_large = Store::too_large(&m);
         v["held"] = Store::held(&m)
             .into_iter()
             .map(|(name, kind, size, r)| {
+                let big = too_large.contains(&r);
                 let asked = serial.is_some_and(|s| store.files.contains(&(s, r)));
-                json!({"name": name, "type": kind, "size": size, "asked": asked})
+                json!({"name": name, "type": kind, "size": size, "asked": asked,
+                       "too_large": big})
             })
             .collect();
         Ok(v)
@@ -2076,6 +2079,12 @@ impl Panel {
             .filter(|(.., r)| serial.is_some_and(|s| store.files.contains(&(s, r.clone()))))
             .map(|(name, ..)| name)
             .collect();
+        let too_large = Store::too_large(&original);
+        let too_large: Vec<String> = Store::held(&original)
+            .into_iter()
+            .filter(|(.., r)| too_large.contains(r))
+            .map(|(name, ..)| name)
+            .collect();
         let mut v = summary(&original);
         v["body"] = original
             .map()
@@ -2094,7 +2103,8 @@ impl Panel {
                 .collect::<Vec<_>>(),
             "held": started.held.iter()
                 .map(|h| json!({"name": h.name, "type": h.media_type, "size": h.size,
-                                "asked": asked.contains(&h.name)}))
+                                "asked": asked.contains(&h.name),
+                                "too_large": too_large.contains(&h.name)}))
                 .collect::<Vec<_>>(),
             // held attachments are asked for only of a message the post office brought
             "can_ask": serial.is_some(),

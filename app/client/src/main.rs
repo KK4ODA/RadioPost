@@ -385,10 +385,16 @@ fn show(m: &Message, templates: &[radiopost::forms::Template]) -> String {
             f.get(3).and_then(Value::as_bytes).map_or(0, <[u8]>::len)
         );
     }
-    for (name, kind, size, _) in Store::held(m) {
+    let too_large = Store::too_large(m);
+    for (name, kind, size, r) in Store::held(m) {
+        let radio = if too_large.contains(&r) {
+            ", too large to send by radio: read it by email"
+        } else {
+            ""
+        };
         let _ = writeln!(
             out,
-            "Held at the post office: {name} ({kind}, {size} bytes)"
+            "Held at the post office: {name} ({kind}, {size} bytes){radio}"
         );
     }
     out.push('\n');

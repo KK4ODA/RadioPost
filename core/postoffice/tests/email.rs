@@ -409,7 +409,11 @@ fn emails_become_the_messages_rp6_2_4_says() {
         let arrival = Arrival {
             arrival: ctx["arrival"].as_u64().expect("arrival"),
             attach_bytes: ctx["attach_bytes"].as_u64().expect("attach_bytes"),
-            max_air_bytes: ctx["max_air_bytes"].as_u64().expect("max_air_bytes"),
+            // a case's own limit replaces the file's
+            max_air_bytes: e["context"]["max_air_bytes"]
+                .as_u64()
+                .or_else(|| ctx["max_air_bytes"].as_u64())
+                .expect("max_air_bytes"),
             sent: &lookup,
             held_refs,
             // the vectors' air forms are uncompressed (RP-5 §5.3 asks only SHOULD)
