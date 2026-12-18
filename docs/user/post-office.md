@@ -5,9 +5,9 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.11.0 |
-| **Updated** | 2026-12-16 |
-| **Describes** | RadioPost 0.1.0-beta.62 |
+| **Version** | 1.12.0 |
+| **Updated** | 2026-12-17 |
+| **Describes** | RadioPost 0.1.0-beta.67 |
 | **Licence** | CC BY 4.0 |
 
 This guide shows a club or a group how to run its own RadioPost post office: rent a server, set it
@@ -143,7 +143,7 @@ core, 4 GB) with Debian 13. Before you rent one, check these with the provider:
   (`po.radiopost.org`). Gmail is strict about it, over IPv6 too.
 - [ ] **A fixed IPv4 address with a clean name.** Look it up on Spamhaus and MXToolbox as soon as
   you have it. A provider cannot get an address off someone else's block list.
-- [ ] **Debian 13** (or another Linux with systemd), on an x86-64 machine.
+- [ ] **Debian 13** (or another Linux with systemd), on an x86-64 or a 64-bit ARM machine.
 
 **A computer of your own instead.** The post office can run at home, on a machine of your own
 such as a Proxmox host. It needs the same things a rented server gives, and a home connection
@@ -163,6 +163,10 @@ seldom has them:
   The installer turns on a firewall (`ufw`) and runs services under systemd: a full virtual
   machine gives it both. A Proxmox container (LXC) has not been tried; its firewall may not start
   there.
+
+A **Raspberry Pi** with 64-bit Raspberry Pi OS or Debian 13 can be that machine, with the same
+connection. Take the tools archive named `linux-arm64` in place of `linux-x64` in chapter 5. The
+whole setup has not yet been tried on a Pi.
 
 If the provider gives no fixed address, keeps port 25 shut or cannot set reverse DNS, rent a
 server instead, checked against the list above.
@@ -220,10 +224,13 @@ moment; it says so and waits.
 1. **Download the RadioPost tools** onto the server:
 
    ```
-   curl -LO https://github.com/KK4ODA/RadioPost/releases/download/v0.1.0-beta.62/radiopost-tools-linux-x64.zip
+   curl -LO https://github.com/KK4ODA/RadioPost/releases/download/v0.1.0-beta.67/radiopost-tools-linux-x64.zip
    apt-get install -y unzip
    unzip radiopost-tools-linux-x64.zip
    ```
+
+   On a Raspberry Pi or another 64-bit ARM machine, write `linux-arm64` for `linux-x64` here and
+   in the next two steps.
 
 2. **See what it would do**, without doing anything:
 
@@ -1128,7 +1135,7 @@ errors.
 
 ```
 apt install -y unzip
-curl -LO https://github.com/KK4ODA/RadioPost/releases/download/v0.1.0-beta.62/radiopost-tools-linux-x64.zip
+curl -LO https://github.com/KK4ODA/RadioPost/releases/download/v0.1.0-beta.67/radiopost-tools-linux-x64.zip
 unzip radiopost-tools-linux-x64.zip
 install -m 0755 radiopost-tools-linux-x64/radiopost-po /usr/local/bin/
 useradd --system --home-dir /var/lib/radiopost --create-home --shell /usr/sbin/nologin radiopost
@@ -1326,3 +1333,4 @@ drawn by `tools/figures/server.py`; its screenshots of the desk are the user's m
 | 1.10.0 | 2026-12-14 | Chapter 19 lists `info.device_grants` (users add their own devices, RP-5 1.11.0 §6.10) and `info.approval` (automatic approval on a test post office, §6.7). |
 | 1.10.1 | 2026-12-15 | Chapter 11: a backups folder that Dropbox or OneDrive copies elsewhere, and how to change it. The health check's backup line names **On this computer, by itself** as well as a download. |
 | 1.11.0 | 2026-12-16 | Chapter 3: *A computer of your own instead*, a post office at home on a Proxmox host: a fixed public address, port 25, reverse DNS, the router's ports, and a Debian virtual machine (a container not tried). |
+| 1.12.0 | 2026-12-17 | Chapters 3 and 5: a 64-bit ARM machine such as a Raspberry Pi, with the release's `radiopost-tools-linux-arm64.zip` (from 0.1.0-beta.64); the whole setup not yet tried on one. |

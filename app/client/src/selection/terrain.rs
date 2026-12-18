@@ -88,11 +88,15 @@ pub fn vhf_channel(gateway: &Value) -> Option<Value> {
 
 /// The folder terrain tiles are kept in: `RADIOPOST_TERRAIN` when set, else the computer's own
 /// cache folder (`%LOCALAPPDATA%` on Windows, `~/Library/Caches` on macOS, `$XDG_CACHE_HOME` or
-/// `~/.cache` elsewhere), under `RadioPost/terrain`.
+/// `~/.cache` elsewhere), under `RadioPost/terrain`; `data/terrain` beside the program in
+/// portable mode.
 #[must_use]
 pub fn cache_dir() -> PathBuf {
     if let Some(d) = std::env::var_os("RADIOPOST_TERRAIN") {
         return d.into();
+    }
+    if let Some(d) = crate::portable::folder("terrain") {
+        return d;
     }
     let home = std::env::var_os("HOME").map(PathBuf::from);
     let base = if cfg!(windows) {

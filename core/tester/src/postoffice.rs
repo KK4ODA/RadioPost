@@ -1593,6 +1593,11 @@ impl Run<'_> {
         let held = po.waiting(&gw, &a)?;
         for e in &emails {
             let name = e["name"].as_str().unwrap_or("");
+            // a case that judges against another `max_air_bytes` than the post office's own
+            // (maria-too-large) needs a post office set that way: its own tests replay it
+            if e["context"].get("max_air_bytes").is_some() {
+                continue;
+            }
             let want = Message::from_canonical(
                 &crate::harness::unhex(e["canonical_hex"].as_str().unwrap_or(""))
                     .unwrap_or_default(),

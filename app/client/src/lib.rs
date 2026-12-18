@@ -23,6 +23,7 @@
 //! * [`selection`]: the record of every call placed, and why each failed, to choose gateways by.
 //! * [`stations`]: the stations the modem has heard, by band, for **Call**'s list in P2P.
 //! * [`terminal`]: a terminal on the post office's server, over SSH, for its operators.
+//! * [`portable`]: a copy run from a USB stick, everything kept in a `data` folder beside it.
 //!
 //! `radiopost` is its command-line program; the desktop application (Tauri, D27) is built on the
 //! same library. Both keep what they say in [`LOG_FILE`] in the home ([`logfile`]): the first
@@ -47,6 +48,7 @@ pub use radiopost::logfile;
 pub use radiopost_aether::tokens;
 pub mod online;
 pub mod panel;
+pub mod portable;
 pub mod presence;
 pub mod renewal;
 pub mod reports;

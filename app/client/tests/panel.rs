@@ -1411,6 +1411,76 @@ fn a_held_attachment_is_asked_for_from_the_panel() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// RP-6 §2.4 step 5: a held attachment the post office marked too large for radio is shown as
+/// such and never asked for; the others still are.
+#[test]
+fn a_held_attachment_too_large_for_radio_is_not_asked_for() {
+    use radiopost::cbor::Value as Cbor;
+    use radiopost::message::{Message, key};
+    let dir = scratch("panel-too-large");
+    let mut store = store_for(&dir.join("facundo"), "device:facundo", "facundo");
+    let held = |name: &str, size: u64, r: u8, too_large: bool| {
+        let mut f = vec![
+            (1, Cbor::text(name)),
+            (2, Cbor::text("application/pdf")),
+            (3, Cbor::Uint(size)),
+            (4, Cbor::bytes(&[r; 8])),
+        ];
+        if too_large {
+            f.push((5, Cbor::Bool(true)));
+        }
+        Cbor::int_map(f)
+    };
+    let deed = Message::from_map(&Cbor::int_map(vec![
+        (key::V, Cbor::Uint(1)),
+        (key::FROM, Cbor::text("maria@example.com")),
+        (
+            key::TO,
+            Cbor::Array(vec![Cbor::text("facundo@radiopost.org")]),
+        ),
+        (key::DATE, Cbor::Uint(1_794_240_000)),
+        (key::SUBJECT, Cbor::text("The deed")),
+        (key::BODY, Cbor::text("Attached.\n")),
+        (
+            key::HELD,
+            Cbor::Array(vec![
+                held("deed.pdf", 450_000, 1, true),
+                held("map.pdf", 30_000, 2, false),
+            ]),
+        ),
+    ]))
+    .expect("a message");
+    store
+        .received(&deed, "N1CALL-10", 1_794_240_100, Some(427))
+        .expect("kept");
+    let c = Client {
+        at: Panel::new(&dir.join("facundo"), None)
+            .start("127.0.0.1:0")
+            .expect("a port"),
+    };
+    let id = deed.content_id().text();
+    let m = c.get(&format!("/api/message?id={}", &id[..6]));
+    let shown: Vec<(&str, bool)> = m["held"]
+        .as_array()
+        .expect("held")
+        .iter()
+        .map(|f| (f["name"].as_str().expect("a name"), f["too_large"] == true))
+        .collect();
+    assert_eq!(shown, [("deed.pdf", true), ("map.pdf", false)]);
+    // named, it is refused with words that say why
+    let refused = c
+        .post("/api/held", &json!({"id": &id[..6], "names": ["deed.pdf"]}))
+        .expect_err("too large");
+    assert!(refused.contains("too large to send by radio"), "{refused}");
+    // all of them: only the one that can travel
+    let asked = c
+        .post("/api/held", &json!({"id": &id[..6], "names": []}))
+        .expect("asked");
+    assert_eq!(asked["asked"], json!(["map.pdf"]));
+    assert_eq!(c.get("/api/state")["counts"]["files"], 1);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// W1: a reply to a message received, a reply to all, and a forward, from the reader's buttons as
 /// the page makes them: what each starts with, then the message the outbox gets.
 #[test]
@@ -1540,7 +1610,8 @@ fn a_reply_a_reply_to_all_and_a_forward_from_the_panel() {
     );
     assert_eq!(
         a["held"],
-        json!([{"name": "roof.mp4", "type": "video/mp4", "size": 900_000, "asked": false}])
+        json!([{"name": "roof.mp4", "type": "video/mp4", "size": 900_000, "asked": false,
+                "too_large": false}])
     );
     assert_eq!(a["can_ask"], true);
     let forward = composed(json!({"to": "jose@example.net", "subject": a["subject"],
@@ -2035,7 +2106,8 @@ fn the_panel_asks_the_modem_its_name() {
         };
         assert_eq!(
             modem,
-            json!({"adapter": at.to_string(), "said": said, "kind": kind, "radios": []})
+            json!({"adapter": at.to_string(), "said": said, "kind": kind, "radios": [],
+                   "local_gateway": null})
         );
     }
     let _ = std::fs::remove_dir_all(&dir);

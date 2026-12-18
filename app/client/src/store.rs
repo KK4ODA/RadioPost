@@ -57,8 +57,9 @@ pub(crate) fn write(path: &Path, bytes: &[u8]) -> Result<(), Error> {
     fs::rename(&tmp, path).map_err(|e| format!("cannot write {}: {e}", path.display()))
 }
 
-/// The client's home: the one given, else `$RADIOPOST_HOME`, else `.radiopost` in the user's home
-/// directory. The `radiopost` program and the desktop application share it.
+/// The client's home: the one given, else `$RADIOPOST_HOME`, else `data/home` beside the program
+/// in portable mode ([`crate::portable`]), else `.radiopost` in the user's home directory. The
+/// `radiopost` program and the desktop application share it.
 #[must_use]
 pub fn home(given: Option<&str>) -> PathBuf {
     if let Some(h) = given
@@ -66,6 +67,9 @@ pub fn home(given: Option<&str>) -> PathBuf {
         .or_else(|| std::env::var("RADIOPOST_HOME").ok())
     {
         return PathBuf::from(h);
+    }
+    if let Some(home) = crate::portable::folder("home") {
+        return home;
     }
     let base = std::env::var("HOME")
         .or_else(|_| std::env::var("USERPROFILE"))
@@ -1030,8 +1034,25 @@ impl Store {
             .collect()
     }
 
+    /// The `ref`s of the held attachments `message` marks too large to travel by radio even
+    /// alone (RP-2 key 5, RP-6 §2.4 step 5): asking for them is refused, so none is offered.
+    #[must_use]
+    pub fn too_large(message: &Message) -> Vec<Vec<u8>> {
+        message
+            .map()
+            .get(radiopost::message::key::HELD)
+            .and_then(radiopost::cbor::Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter(|f| f.get(5) == Some(&radiopost::cbor::Value::Bool(true)))
+            .filter_map(|f| Some(f.get(4)?.as_bytes()?.to_vec()))
+            .collect()
+    }
+
     /// Asks, on the next call to a gateway, for the held attachments of the received message
-    /// `id` named in `names` (all of them when `names` is empty): the names asked for.
+    /// `id` named in `names` (all of them when `names` is empty): the names asked for. One the
+    /// post office marked too large for radio is never asked for: named, it is refused; with
+    /// `names` empty, it is left out.
     ///
     /// # Errors
     ///
@@ -1046,18 +1067,30 @@ impl Store {
         let serial = arrived
             .serial
             .ok_or("that message came from no post office, so it holds nothing for it")?;
-        let held = Store::held(&self.message(id)?);
+        let message = self.message(id)?;
+        let held = Store::held(&message);
         if held.is_empty() {
             return Err("that message has no attachments held at the post office".into());
         }
+        let too_large = Store::too_large(&message);
         let mut asked = Vec::new();
         for name in names {
-            if !held.iter().any(|(n, ..)| n == name) {
+            let Some((.., size, r)) = held.iter().find(|(n, ..)| n == name) else {
                 return Err(format!("that message holds no attachment named {name}"));
+            };
+            if too_large.contains(r) {
+                return Err(too_large_for_radio(name, *size));
             }
         }
+        if names.is_empty() && held.iter().all(|(.., r)| too_large.contains(r)) {
+            return Err(
+                "its attachments held at the post office are too large to send by \
+                        radio: read them by email"
+                    .into(),
+            );
+        }
         for (name, _, _, r) in held {
-            if !names.is_empty() && !names.contains(&name) {
+            if (!names.is_empty() && !names.contains(&name)) || too_large.contains(&r) {
                 continue;
             }
             if !self.files.iter().any(|(s, x)| *s == serial && *x == r) {
@@ -1480,6 +1513,16 @@ impl Store {
             .cloned()
             .collect()
     }
+}
+
+/// What the client says of a held attachment the post office marked too large for radio.
+#[must_use]
+pub fn too_large_for_radio(name: &str, size: u64) -> String {
+    format!(
+        "{name} ({} kB) is too large to send by radio, even in a message of its own: read it by \
+         email",
+        size.div_ceil(1000)
+    )
 }
 
 #[cfg(test)]

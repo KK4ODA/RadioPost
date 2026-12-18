@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | **Status** | Stable |
-| **Version** | 1.5.0 |
-| **Updated** | 2026-11-24 |
+| **Version** | 1.6.0 |
+| **Updated** | 2026-12-18 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | **Depends on** | RP-0 |
@@ -47,7 +47,10 @@ A **file** is a map: `1` `name` (text), `2` `type` (text, an Internet media type
 `image/jpeg`), `3` `data` (bstr).
 
 A **held-file** is a map: `1` `name` (text), `2` `type` (text), `3` `size` (uint, bytes), `4` `ref`
-(bstr, the post office's reference for asking for it; RP-5 §5.3).
+(bstr, the post office's reference for asking for it; RP-5 §5.3), and, when true, `5` `too_large`
+(bool: the post office judged that it cannot travel by radio even alone, RP-6 §2.4 step 5; asking
+for it is refused, so a client does not offer to). A receiver that does not know key 5 keeps it and
+offers to ask, as before.
 
 Keys 0 and 14–63 are reserved. Receivers MUST ignore keys they do not know (RP-0 §4.1) but MUST
 keep them: they are part of the message and of its content ID.
@@ -395,3 +398,4 @@ rules.
 | 1.4.0 | 2026-11-24 | Forms for most jobs ([the forms design](../docs/design/06-forms.md), wishlist W32): §8.1's types `position`, `datetime`, `multi`, `rows` and `heading`, a `number`'s `scale` and `unit`, a `rows` field's `columns`, and the rules a template keeps; §8.2's checks for each, written as a list; §8.4's text for each, and a list or a map shown without its template in CBOR diagnostic notation. Test vectors: `forms.json`'s `every_type`. MINOR, announced (RP-0 §8.4): a program that does not know the new types holds no template that uses them, and shows such a form by number as before; only the diagnostic notation for a list or a map is new there. Implementations should show lists and maps so, and may read the new types. |
 | 1.4.1 | 2026-11-24 | §8.4: the test vectors give every published template's encoding and fingerprint: FEMA's ICS 202, 204, 205, 205A, 206, 208, 210, 211, 213RR and 214 and RadioPost's own seven forms joined ICS-213 ([the forms design](../docs/design/06-forms.md), step 2). Nothing to do: templates are published as files (§8.1). |
 | 1.5.0 | 2026-11-24 | Templates by fingerprint ([the forms design](../docs/design/06-forms.md), step 4). §8.1: `choices` only on a `choice` or `multi` field, and a template as JSON written out, so that a template written as JSON and as CBOR has one fingerprint (a `line` with an empty `choices` had been two templates); §8.3: a template from a post office by its fingerprint (RP-5 §4.7, §6.8), or as a file, its JSON or its CBOR, kept only when it reads and, come by fingerprint, hashes to it. Test vectors: `forms.json`'s `every_type` templates. MINOR, announced (RP-0 §8.4): no published template has `choices` elsewhere; implementations should refuse such a template. |
+| 1.6.0 | 2026-12-18 | §2: a held-file's key 5, `too_large`, set by the post office when an attachment cannot travel by radio even alone (RP-6 1.6.0 §2.4 step 5). A 450 kB PDF held at radiopost.org (`max_air_bytes` 65 536) had been offered as something to ask for, and the request was refused on the next call with only a gateway `NOTICE` to say so. Test vectors: `email-in.json`'s `maria-too-large`. MINOR, announced (RP-0 §8.4): an older receiver keeps the key and offers to ask, as before; clients should not offer an attachment marked so. |

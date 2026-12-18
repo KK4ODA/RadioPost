@@ -17,6 +17,7 @@ const ALONE = new URLSearchParams(location.search).has("compose");
 
 let folder = "inbox";
 let logNext = 0;
+let logRead = false;
 let meAddress = "";
 let lastState = "idle";
 let myDevice = "";  // this device's public key, base64url, as the post office writes keys
@@ -472,6 +473,12 @@ let modemKind = null;
 // it. With an HF and an FM radio on one computer, an HF channel's tune, tone and call had gone to
 // the FM radio named in the box (KK4ODA-1, 2026-12-16)
 let aetherRadios = [];
+// The RadioPost Gateway on this computer ({callsign, adapter}), found on its local link: a call
+// to it goes over that link, with no radio, since the radio both programs share does not hear
+// itself. null when no gateway runs here.
+let localGateway = null;
+const callsLocal = () => kind() === "gateway" && localGateway !== null
+  && $("callsign").value.trim().toUpperCase() === localGateway.callsign;
 
 // the radio a channel is worked through: the Modem box's, unless the channel names another
 // Aether air and an Aether radio on this computer runs it
@@ -610,7 +617,8 @@ function chosenChannel() {
 
 function showChannels() {
   const gw = chosenGateway;
-  const fits = gw && kind() === "gateway"
+  // the gateway on this computer needs no channel: the local link has no radio
+  const fits = gw && kind() === "gateway" && !callsLocal()
     && $("callsign").value.trim().toUpperCase() === gw.callsign && gw.shown.length > 0;
   // hidden, not emptied: the gateway's callsign typed again brings its channels back
   $("channel-label").hidden = !fits;
@@ -777,6 +785,11 @@ function showModem(m) {
   const radios = (m && Array.isArray(m.radios) ? m.radios : [])
     .filter((r) => r && r.adapter && r.kind);
   const radiosSame = JSON.stringify(radios) === JSON.stringify(aetherRadios);
+  const local = (m && m.local_gateway) || null;
+  if (JSON.stringify(local) !== JSON.stringify(localGateway)) {
+    localGateway = local;
+    showTuning();
+  }
   if (kindNow === modemKind && radiosSame) return;
   modemKind = kindNow;
   aetherRadios = radios;
@@ -1353,9 +1366,17 @@ const sentence = (text) => text.charAt(0).toUpperCase() + text.slice(1) + ".";
 
 function showTuning() {
   const dial = currentDial();
+  const at = $("radio-at");
+  if (callsLocal()) {
+    $("tuning").hidden = false;
+    at.className = "radio-at ok";
+    at.textContent = `${localGateway.callsign} runs on this computer: Call reaches it over the`
+      + " local link, with no radio.";
+    $("tone").hidden = true;
+    return;
+  }
   $("tuning").hidden = !dial;
   const p = picked && picked.kind === kind() && picked.dial_hz === dial ? picked : null;
-  const at = $("radio-at");
   const how = !p ? "" : {by_hand: "by-hand", error: "bad", there: "ok", moved: "ok"}[p.tuned] || "";
   // with_scan (the radio left with a gateway's scan) reads plain
   at.className = `radio-at ${how}`.trim();
@@ -1367,7 +1388,8 @@ async function pickChannel() {
   const dial = currentDial();
   followChannel(chosenChannel());
   showChannels();
-  if (!dial) return;
+  // the gateway on this computer is reached over the local link: the radio stays where it is
+  if (!dial || callsLocal()) return;
   const mine = ++pickSerial;
   const here = {kind: kind(), dial_hz: dial};
   picked = {...here, tuned: "asking", said: `Tuning the radio to ${mhzOf(dial)} MHz…`};
@@ -1400,7 +1422,7 @@ const START_TUNE_AGAIN_MS = 5000;
 async function tuneAtStart(first = null) {
   const dial = currentDial();
   const k = kind();
-  if (!dial || !adapter() || document.body.dataset.busy === "true") return;
+  if (!dial || !adapter() || callsLocal() || document.body.dataset.busy === "true") return;
   if (first && (first.dial_hz !== dial || first.kind !== k)) return;
   const mine = ++pickSerial;
   const here = {kind: k, dial_hz: dial};
@@ -1473,12 +1495,13 @@ function showVersion(u, name) {
   if (!u) return;
   const at = u.checked
     ? new Date(u.checked * 1000).toLocaleString([], {dateStyle: "medium", timeStyle: "short"}) : "";
-  said.textContent = `This is ${name} ${u.current}. ` + (u.checking ? "Checking…"
+  said.textContent = `This is ${name} ${u.current}. ` + (u.off ? u.off
+    : u.checking ? "Checking…"
     : !u.checked ? "Not checked yet."
     : u.error ? `Checked ${at}, but the update channel could not be reached: ${u.error}`
     : u.offer ? `Checked ${at}: ${u.offer.version} is out, at the top of the window.`
     : `Checked ${at}: this is the newest.`);
-  $("updates-check").disabled = Boolean(u.checking);
+  $("updates-check").disabled = Boolean(u.checking || u.off);
 }
 
 // what the station's state says to the ear: a session up or ended, a call failed, a message
@@ -2263,8 +2286,26 @@ function showTransfer(a, p) {
   mini.title = [head, $("t-out").textContent, $("t-in").textContent, left].filter(Boolean).join("\n");
 }
 
+// A held attachment the post office marked too large for radio (RP-6 §2.4 step 5): no message
+// can bring it, so there is nothing to ask for.
+function tooLargeNote() {
+  const note = el("span", {class: "note warn",
+    title: "The post office cannot send this attachment by radio, even in a message of its own: "
+      + "it is over the largest message the radio path carries. Read it in your email."});
+  note.textContent = "too large to send by radio: read it by email";
+  return note;
+}
+
 async function readLog() {
   const {lines, next} = await api(`log?since=${logNext}`);
+  // what a gateway said in a NOTICE during a call (RP-3 §5.7) shows on screen too, not only in
+  // the log; the log read when the page opens is history, so it is not shown again
+  if (logRead) {
+    for (const l of lines) {
+      if (l.startsWith("notice: ")) toast(`The gateway says: ${l.slice(8)}`, true);
+    }
+  }
+  logRead = true;
   logNext = next;
   if (!lines.length) return;
   const log = $("log");
@@ -2545,7 +2586,10 @@ function showArea(rows) {
   const vhf = rows.filter((gw) => gw.site && gw.terrain && gw.terrain.state !== "far");
   $("area-card").hidden = !here || !vhf.length;
   if ($("area-card").hidden) return;
-  if (!areaMap) areaMap = new AreaMap($("area-map"), {onPick: (c) => pickGateway(c, "area")});
+  if (!areaMap) {
+    areaMap = new AreaMap($("area-map"), {onPick: (c) => pickGateway(c, "area"),
+                                          onLoading: (on) => waiting("area-loading", on)});
+  }
   areaMap.picked = pickedGateway;
   areaMap.show({here, gateways: vhf});
   // the notice the licence of the data held asks for, under the picture drawn from it
@@ -2930,21 +2974,46 @@ function terrainLine(gw, t) {
       + `answering ${pct(l.there)} of calls at this hour: ${pct(l.chance)} in all`}));
 }
 
+// a bar that runs while the panel works, shown only when the wait passes a quarter of a second
+const waitTimers = new Map();
+function waiting(id, on) {
+  clearTimeout(waitTimers.get(id));
+  waitTimers.delete(id);
+  if (on) waitTimers.set(id, setTimeout(() => { $(id).hidden = false; }, 250));
+  else $(id).hidden = true;
+}
+
+let terrainAsked = 0;  // the latest path asked for: a slider moved twice answers once
 async function openTerrain(callsign, dial) {
+  const card = $("terrain-card");
+  const another = !terrainShown || terrainShown.callsign !== callsign || terrainShown.dial !== dial;
   terrainShown = {callsign, dial};
   const agl = terrainAgl == null ? "" : `&agl=${terrainAgl}`;
+  const asked = ++terrainAsked;
+  // the card opens at once, the path to come under its bar; a height tried keeps the last drawing
+  if (card.hidden || another) {
+    $("terrain-title").textContent = `Terrain to ${callsign} on ${mhzOf(dial)} MHz`;
+    for (const id of ["terrain-words", "terrain-notice"]) $(id).textContent = "";
+    $("terrain-judged").hidden = true;
+    $("terrain-fetch").hidden = true;
+  }
+  const opening = card.hidden;
+  card.hidden = false;
+  if (opening) card.scrollIntoView({block: "nearest"});
+  waiting("terrain-loading", true);
   let t;
   try {
     t = await api(`terrain/path?callsign=${encodeURIComponent(callsign)}&dial=${dial}${agl}`);
   } catch (e) {
-    toast(e.message, true);
+    if (asked === terrainAsked) {
+      waiting("terrain-loading", false);
+      toast(e.message, true);
+    }
     return;
   }
+  if (asked !== terrainAsked) return;
+  waiting("terrain-loading", false);
   renderTerrain(t);
-  const card = $("terrain-card");
-  const opening = card.hidden;
-  card.hidden = false;
-  if (opening) card.scrollIntoView({block: "nearest"});
 }
 
 function renderTerrain(t) {
@@ -3099,6 +3168,8 @@ function wireTerrain() {
   $("terrain-close").addEventListener("click", () => {
     $("terrain-card").hidden = true;
     terrainShown = null;
+    terrainAsked++;
+    waiting("terrain-loading", false);
   });
   // worked out again as the slider moves, once it rests a moment
   const agl = $("terrain-agl");
@@ -4487,7 +4558,9 @@ async function answer(how, id = reading.id) {
   $("c-held").replaceChildren(...a.held.map((f) => {
     const li = document.createElement("li");
     li.textContent = `Not included: ${f.name} (${f.type}, ${f.size} bytes), held at the post office`;
-    if (a.can_ask) {
+    if (f.too_large) {
+      li.append(", ", tooLargeNote());
+    } else if (a.can_ask) {
       const ask = document.createElement("button");
       ask.type = "button";
       ask.textContent = f.asked ? "Asked for" : "Ask on the next call";
@@ -4588,6 +4661,10 @@ async function openMessage(id, from = {folder}) {
   $("r-held").replaceChildren(...m.held.map((f) => {
     const li = document.createElement("li");
     li.textContent = `${f.name} (${f.type}, ${f.size} bytes), held at the post office `;
+    if (f.too_large) {
+      li.append(tooLargeNote());
+      return li;
+    }
     const ask = document.createElement("button");
     ask.type = "button";
     ask.textContent = f.asked ? "Asked for" : "Ask on the next call";

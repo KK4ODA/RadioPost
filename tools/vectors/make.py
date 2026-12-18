@@ -714,7 +714,7 @@ HELD_KINDS = [
 
 
 def file_map(f: dict[str, Any]) -> dict[int, Any]:
-    keys = {"name": 1, "type": 2, "data": 3, "size": 3, "ref": 4}
+    keys = {"name": 1, "type": 2, "data": 3, "size": 3, "ref": 4, "too_large": 5}
     return {keys[k]: v for k, v in f.items()}
 
 
@@ -8099,6 +8099,27 @@ def inbound_emails() -> list[tuple[str, str, bytes, int, dict[str, Any]]]:
     )
     pdf = stream("policy pdf", 40000)
     b64 = base64.b64encode(pdf).decode()
+    # a 20 kB scan for a post office whose `max_air_bytes` is 16 384: held, and too large to
+    # travel by radio even alone (RP-6 §2.4 step 5, RP-2 key 5)
+    scan = stream("deed scan", 20000)
+    scan64 = base64.b64encode(scan).decode()
+    too_large = crlf(
+        "From: Maria Alvarez <maria@example.com>\n"
+        "To: Facundo <facundo@radiopost.org>\n"
+        "Subject: The deed\n"
+        f"Date: {mail_date(T_SESSION + 9300, -6)}\n"
+        "MIME-Version: 1.0\n"
+        'Content-Type: multipart/mixed; boundary="b3"\n\n'
+        "--b3\n"
+        'Content-Type: text/plain; charset="UTF-8"\n\n'
+        "The deed, scanned.\n"
+        "--b3\n"
+        "Content-Type: application/pdf\n"
+        'Content-Disposition: attachment; filename="deed.pdf"\n'
+        "Content-Transfer-Encoding: base64\n\n"
+        + "\n".join(scan64[i : i + 76] for i in range(0, len(scan64), 76))
+        + "\n--b3--\n"
+    )
     held = crlf(
         "From: Maria Alvarez <maria@example.com>\n"
         "To: Facundo <facundo@radiopost.org>\n"
@@ -8167,6 +8188,14 @@ def inbound_emails() -> list[tuple[str, str, bytes, int, dict[str, Any]]]:
             held,
             426,
             {"held_refs": [stream("held ref 426", 8)]},
+        ),
+        (
+            "maria-too-large",
+            "a 20 kB attachment at a post office whose `max_air_bytes` is 16 384: held, and "
+            "marked `too_large`, since no message can bring it by radio",
+            too_large,
+            427,
+            {"held_refs": [stream("held ref 427", 8)], "max_air_bytes": 16384},
         ),
     ]
 
@@ -8311,6 +8340,7 @@ def make_email_in() -> dict[str, Any]:
             "redcross-alternative": (0, False, False, "arrival"),  # Date unreadable
             "redcross-html": (0, False, False, "header"),
             "maria-held": (2, False, False, "header"),  # 40 kB over attach_bytes: held
+            "maria-too-large": (2, False, False, "header"),  # 20 kB over max_air_bytes 16 384
         },
         made,
         by="name",
@@ -8328,6 +8358,9 @@ def make_email_in() -> dict[str, Any]:
     assert named["jorge-outlook"]["cc"] == ["shelter3@radiopost.org"]
     held = named["maria-held"]["held"][0]
     assert (held["name"], held["type"], held["size"]) == ("policy.pdf", "application/pdf", 40000)
+    assert "too_large" not in held  # 40 kB fits the air alone (65 536): it may be asked for
+    big = named["maria-too-large"]["held"][0]
+    assert (big["name"], big["size"], big["too_large"]) == ("deed.pdf", 20000, True)
     assert bounce["from"] == "postmaster@radiopost.org"  # RP-6 §3.3
     assert bounce["subject"] == "Not delivered: Re: Are you safe?"
     assert bounce["body"] == "maria@example.com: 552 5.2.2 Mailbox full\n"
@@ -8337,7 +8370,8 @@ def make_email_in() -> dict[str, Any]:
         "A post office given `email` (and, for a case, its `context`) makes `message`: exactly "
         "`canonical_hex` and its content ID where `exact` is true. Where it is false the text "
         "came from HTML, and another rendering is as good (RP-6 §2.4 step 3); every other field "
-        "must still match. The message is stored under `serial`. In `between`, the receiving post "
+        "must still match. The message is stored under `serial`. A case's `context` adds to "
+        "the file's, and its `max_air_bytes` replaces the file's. In `between`, the receiving post "
         "office checks the `application/radiopost-message` part (RP-6 §4) for `recipient`: "
         "`part_check` ok means it uses the part's message, anything else that it converts the "
         "email instead."

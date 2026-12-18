@@ -210,7 +210,10 @@
         </details>
         <details class="card" id="area-card" open hidden>
           <summary title="You and the VHF gateways of this view whose records say where their antennas are, over the terrain held on this computer">Terrain map</summary>
-          <svg id="area-map" role="img" aria-label="The VHF gateways of this view over the terrain: each path coloured by its chance, and marked where it is obstructed. Pick a gateway here or in the list"></svg>
+          <div class="area-wrap">
+            <svg id="area-map" role="img" aria-label="The VHF gateways of this view over the terrain: each path coloured by its chance, and marked where it is obstructed. Pick a gateway here or in the list"></svg>
+            <div class="loading over" id="area-loading" hidden title="The shading is drawn from the elevation tiles held on this computer"><div class="bar" role="progressbar" aria-label="Drawing the terrain"></div><span>Drawing the terrain…</span></div>
+          </div>
           <p class="note area-key" title="What the map shows"><span class="k-likely">━</span> likely to work · <span class="k-may">━</span> may work · <span class="k-unlikely">━</span> unlikely to work · <span class="k-none">┄</span> not worked out · <span class="k-partly">▲</span> where a path is partly obstructed, <span class="k-mark">▲</span> or blocked · shaded where the terrain is held, lit from the north-west and twice as steep as it is</p>
           <div id="area-notice" title="What the licence of the data held asks to be said"></div>
         </details>
@@ -220,6 +223,7 @@
             <button type="button" class="quiet" id="terrain-close" title="Close the terrain">Close</button>
           </div>
           <p id="terrain-words"></p>
+          <div class="loading" id="terrain-loading" hidden title="The path is worked out from the elevation tiles held on this computer"><div class="bar" role="progressbar" aria-label="Working out the path"></div><span>Working out the path…</span></div>
           <div id="terrain-judged">
             <svg id="terrain-profile" role="img" aria-label="The ground between you and the gateway, the direct ray between the antennas and 60 % of the first Fresnel zone below it"></svg>
             <p class="note terrain-key" title="What the lines are"><span class="k-ground">▬</span> ground, with the Earth's bulge for a standard atmosphere (k = 4/3) · <span class="k-ray">─</span> the direct ray · <span class="k-fresnel">┄</span> 60 % of the first Fresnel zone · <span class="k-mark">●</span> where it is obstructed</p>

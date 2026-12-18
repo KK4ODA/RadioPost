@@ -116,10 +116,13 @@ export function areaOf(here, sites) {
 }
 
 export class AreaMap {
-  constructor(svg, {onPick}) {
+  // `onLoading(true)` while the shading is being drawn, `onLoading(false)` once it is in or failed
+  constructor(svg, {onPick, onLoading = () => {}}) {
     this.svg = svg;
     this.onPick = onPick;
+    this.onLoading = onLoading;
     this.picked = null;
+    this.drawing = 0;
   }
 
   // `here` {lat, lon}; `gateways` the list's VHF gateways, each with its `site` and `terrain`
@@ -134,8 +137,18 @@ export class AreaMap {
     const y = (lat) => (area.north - lat) / (area.north - area.south) * h;
     if (area.north - area.south <= MAX_SPAN_DEG && area.east - area.west <= MAX_SPAN_DEG) {
       const q = new URLSearchParams({...area, width: AREA_W});
-      svg.append(node("image", {href: `/api/terrain/hillshade?${q}`, x: 0, y: 0, width: AREA_W,
-                                height: h, preserveAspectRatio: "none"}));
+      const image = node("image", {href: `/api/terrain/hillshade?${q}`, x: 0, y: 0, width: AREA_W,
+                                   height: h, preserveAspectRatio: "none"});
+      // only the latest drawing says when it is done: the map is drawn again as the view changes
+      const drawing = ++this.drawing;
+      const done = () => { if (drawing === this.drawing) this.onLoading(false); };
+      image.addEventListener("load", done);
+      image.addEventListener("error", done);
+      this.onLoading(true);
+      svg.append(image);
+    } else {
+      this.drawing++;
+      this.onLoading(false);
     }
     this.lines = new Map();
     for (const g of gateways) {

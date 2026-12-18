@@ -225,6 +225,10 @@ struct ModemNamed {
     /// on one computer (Aether's ADR-0112 §2.5) had sent an HF channel's tune, tone and call to
     /// the FM radio named in the box (KK4ODA-1, 2026-12-16).
     radios: Vec<Value>,
+    /// The RadioPost Gateway on this computer, found on its local link: its callsign and the
+    /// address the app calls it at. A gateway call to that callsign goes there, with no radio,
+    /// since the radio both programs share does not hear itself.
+    local_gateway: Option<(String, String)>,
 }
 
 /// How long a modem that has not answered is left before it is asked again.
@@ -413,7 +417,7 @@ impl Panel {
     /// given.
     #[must_use]
     pub fn new(home: &Path, ui: Option<PathBuf>) -> Panel {
-        Panel {
+        let panel = Panel {
             base: home.to_owned(),
             ui,
             activity: Arc::new(Mutex::new(Activity {
@@ -448,7 +452,12 @@ impl Panel {
             modem_named: Arc::default(),
             docs: radiopost_update::docs::beside_program(),
             asked: Arc::new(AtomicBool::new(false)),
+        };
+        // a copy run from a USB stick is refreshed from the computer it was made on
+        if crate::portable::is_portable() {
+            panel.updates.turn_off(crate::portable::NO_UPDATES);
         }
+        panel
     }
 
     /// The same panel, opening the manual and the licences from `dir`: the desktop application's
@@ -506,9 +515,13 @@ impl Panel {
         self
     }
 
-    /// The same panel, showing `updates` (the desktop application's own, which installs).
+    /// The same panel, showing `updates` (the desktop application's own, which installs); off,
+    /// as the panel's own, in a copy run from a USB stick.
     #[must_use]
     pub fn with_updates(mut self, updates: Arc<Watch>) -> Panel {
+        if crate::portable::is_portable() {
+            updates.turn_off(crate::portable::NO_UPDATES);
+        }
         self.updates = updates;
         self
     }
@@ -1566,6 +1579,13 @@ impl Panel {
                     .ok_or("bandwidth: the channel's, in Hz")?,
             ),
         };
+        // the gateway on this computer is called over its local link: no radio, so no dial, no
+        // scan to outlast and no bandwidth
+        if kind == Kind::Gateway {
+            if let Some(at) = self.local_gateway_at(&callsign) {
+                return self.run_local(callsign, &text("adapter"), &at, fetch);
+            }
+        }
         self.run(
             callsign,
             kind,
@@ -2005,11 +2025,14 @@ impl Panel {
             .iter()
             .find(|a| a.id == id)
             .and_then(|a| a.serial);
+        let too_large = Store::too_large(&m);
         v["held"] = Store::held(&m)
             .into_iter()
             .map(|(name, kind, size, r)| {
+                let big = too_large.contains(&r);
                 let asked = serial.is_some_and(|s| store.files.contains(&(s, r)));
-                json!({"name": name, "type": kind, "size": size, "asked": asked})
+                json!({"name": name, "type": kind, "size": size, "asked": asked,
+                       "too_large": big})
             })
             .collect();
         Ok(v)
@@ -2056,6 +2079,12 @@ impl Panel {
             .filter(|(.., r)| serial.is_some_and(|s| store.files.contains(&(s, r.clone()))))
             .map(|(name, ..)| name)
             .collect();
+        let too_large = Store::too_large(&original);
+        let too_large: Vec<String> = Store::held(&original)
+            .into_iter()
+            .filter(|(.., r)| too_large.contains(r))
+            .map(|(name, ..)| name)
+            .collect();
         let mut v = summary(&original);
         v["body"] = original
             .map()
@@ -2074,7 +2103,8 @@ impl Panel {
                 .collect::<Vec<_>>(),
             "held": started.held.iter()
                 .map(|h| json!({"name": h.name, "type": h.media_type, "size": h.size,
-                                "asked": asked.contains(&h.name)}))
+                                "asked": asked.contains(&h.name),
+                                "too_large": too_large.contains(&h.name)}))
                 .collect::<Vec<_>>(),
             // held attachments are asked for only of a message the post office brought
             "can_ask": serial.is_some(),
@@ -3022,9 +3052,11 @@ impl Panel {
         if m.adapter != adapter {
             // the radios found stay: the Radio list does not empty while a new pick is asked
             let radios = std::mem::take(&mut m.radios);
+            let local_gateway = m.local_gateway.take();
             *m = ModemNamed {
                 adapter: adapter.to_owned(),
                 radios,
+                local_gateway,
                 ..ModemNamed::default()
             };
         }
@@ -3072,10 +3104,12 @@ impl Panel {
                            "name": r["name"], "callsign": r["callsign"]})
                 })
                 .collect();
+            let local_gateway = crate::start::local_gateway();
             let mut m = named.lock().unwrap_or_else(PoisonError::into_inner);
             if m.adapter == adapter {
                 m.asking = false;
                 m.radios = radios;
+                m.local_gateway = local_gateway;
                 if let Some(said) = said {
                     m.said = Some(said);
                 }
@@ -3095,7 +3129,21 @@ impl Panel {
         }
         json!({"adapter": m.adapter, "said": m.said,
                "kind": m.said.as_deref().and_then(session::modem_kind),
-               "radios": m.radios})
+               "radios": m.radios,
+               "local_gateway": m.local_gateway.as_ref().map(|(callsign, adapter)|
+                   json!({"callsign": callsign, "adapter": adapter}))})
+    }
+
+    /// The local link's address when `callsign` is the RadioPost Gateway on this computer.
+    fn local_gateway_at(&self, callsign: &str) -> Option<String> {
+        let m = self
+            .modem_named
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        m.local_gateway
+            .as_ref()
+            .filter(|(c, _)| c.eq_ignore_ascii_case(callsign))
+            .map(|(_, at)| at.clone())
     }
 
     /// Says `line` in the panel's log, as a session's lines are.
@@ -3248,6 +3296,30 @@ impl Panel {
         if kind == Kind::Gateway {
             opts.predicted = self.prediction_for(&remote, dial_hz);
         }
+        Ok(self.carry(remote, kind, opts))
+    }
+
+    /// A call to the RadioPost Gateway on this computer, over its local link at `at`, on a thread
+    /// of its own. The page's modem (`adapter`) stays the one the panel keeps between calls.
+    fn run_local(
+        &self,
+        remote: String,
+        adapter: &str,
+        at: &str,
+        fetch: Fetch,
+    ) -> Result<Value, Error> {
+        self.take_station("calling", Some(remote.clone()))?;
+        let mut opts = self.station_options(adapter);
+        at.clone_into(&mut opts.adapter);
+        opts.fetch = fetch;
+        self.note(&format!(
+            "calling {remote} over the local link, with no radio"
+        ));
+        Ok(self.carry(remote, Kind::Gateway, opts))
+    }
+
+    /// Carries a call placed with `opts`, the station already taken, on a thread of its own.
+    fn carry(&self, remote: String, kind: Kind, opts: Options) -> Value {
         // read once the activity is set, so the callsign chosen cannot change before it is opened
         let home = self.home();
         let activity = Arc::clone(&self.activity);
@@ -3275,7 +3347,7 @@ impl Panel {
             }
             a.state = "idle";
         });
-        Ok(json!({}))
+        json!({})
     }
 
     /// Listen pressed: the station listens for P2P calls on a thread of its own, and goes back to

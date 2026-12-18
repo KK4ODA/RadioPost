@@ -243,6 +243,14 @@ impl Kind {
     }
 }
 
+/// How many bytes `data` takes as one raw DEFLATE stream, compressed as an air form is (§4): what
+/// a post office weighs an attachment by when it judges whether one can travel by radio at all
+/// (RP-6 §2.4 step 5).
+#[must_use]
+pub fn deflated_len(data: &[u8]) -> usize {
+    deflate(data).len()
+}
+
 fn deflate(data: &[u8]) -> Vec<u8> {
     let mut packer = DeflateEncoder::new(Vec::new(), flate2::Compression::best());
     // Writing into memory cannot fail.

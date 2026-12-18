@@ -422,6 +422,7 @@ pub struct Watch {
     channel: String,
     seen: Mutex<Seen>,
     install: Mutex<Option<Install>>,
+    off: Mutex<Option<String>>,
 }
 
 fn now() -> u64 {
@@ -440,6 +441,7 @@ impl Watch {
             channel: channel.to_owned(),
             seen: Mutex::new(Seen::default()),
             install: Mutex::new(None),
+            off: Mutex::new(None),
         })
     }
 
@@ -447,8 +449,27 @@ impl Watch {
         self.seen.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Turns updates off, saying why: a copy run from a USB stick is refreshed from the computer
+    /// it was made on, and an update installed from the stick would go into the laptop's own
+    /// folders. The channel is never asked after this, and nothing is installed.
+    pub fn turn_off(&self, why: &str) {
+        *self.off.lock().unwrap_or_else(PoisonError::into_inner) = Some(why.to_owned());
+    }
+
+    /// Why updates are off, when they are.
+    #[must_use]
+    pub fn off(&self) -> Option<String> {
+        self.off
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
     /// Asks the channel now.
     pub fn check(&self) {
+        if self.off().is_some() {
+            return;
+        }
         self.seen().checking = true;
         let result = check(&self.channel, self.product, &self.current);
         let mut s = self.seen();
@@ -467,6 +488,9 @@ impl Watch {
     /// **Check for updates**, which must not wait on the network (a release can come out just
     /// after the last check, and the next is six hours away). Whether a check started.
     pub fn check_now(self: &Arc<Self>) -> bool {
+        if self.off().is_some() {
+            return false;
+        }
         {
             let mut s = self.seen();
             if s.checking {
@@ -481,6 +505,9 @@ impl Watch {
 
     /// Asks the channel now and every six hours, on a thread of its own.
     pub fn watch(self: &Arc<Self>) {
+        if self.off().is_some() {
+            return;
+        }
         let me = Arc::clone(self);
         std::thread::spawn(move || {
             loop {
@@ -503,9 +530,10 @@ impl Watch {
 
     /// What the panel shows: this version, the offer, when the channel was last asked and what
     /// went wrong, whether it is being asked now, whether this program can install the update
-    /// itself, and an install under way.
+    /// itself, an install under way, and why updates are off when they are.
     #[must_use]
     pub fn status(&self) -> Value {
+        let off = self.off();
         let s = self.seen();
         let can_install = self
             .install
@@ -524,6 +552,7 @@ impl Watch {
             "can_install": can_install,
             "installing": s.installing,
             "failed": s.failed,
+            "off": off,
         })
     }
 
@@ -545,6 +574,9 @@ impl Watch {
     /// Nothing is on offer, an install is under way, or this program cannot install it itself
     /// (it is then downloaded by hand from the release's page).
     pub fn install(self: &Arc<Self>) -> Result<(), String> {
+        if let Some(why) = self.off() {
+            return Err(why);
+        }
         let install = self
             .install
             .lock()
@@ -576,7 +608,20 @@ impl Watch {
 
 #[cfg(test)]
 mod tests {
-    use super::{newer, platform};
+    use super::{Product, Watch, newer, platform};
+
+    /// Updates turned off ask nothing and install nothing, and the status says why.
+    #[test]
+    fn updates_turned_off_stay_off() {
+        let watch = Watch::new(Product::Client, "0.1.0", "http://127.0.0.1:9/none");
+        watch.turn_off("on a stick");
+        watch.check();
+        assert!(!watch.check_now());
+        let status = watch.status();
+        assert_eq!(status["off"], "on a stick");
+        assert_eq!(status["checked"], 0, "the channel was not asked");
+        assert_eq!(watch.install(), Err("on a stick".to_owned()));
+    }
 
     #[test]
     fn versions_in_order() {

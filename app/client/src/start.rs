@@ -327,6 +327,32 @@ pub fn keys_by_id(keys: &[[u8; 32]]) -> HashMap<String, [u8; 32]> {
         .collect()
 }
 
+/// The RadioPost Gateway running on this computer, found on its local link
+/// (`rpmi::local_link`): its callsign and the address to call it at, or `None` when no gateway
+/// here answers. A short `hello`, nothing claimed; the link is loopback, so it answers at once
+/// or not at all.
+#[must_use]
+pub fn local_gateway() -> Option<(String, String)> {
+    let port = rpmi::local_link::port()?;
+    let at = format!("127.0.0.1:{port}");
+    let addr: std::net::SocketAddr = at.parse().ok()?;
+    // a port nobody holds refuses at once; a stranger holding it must not hold the panel
+    std::net::TcpStream::connect_timeout(&addr, Duration::from_millis(300)).ok()?;
+    let mut conn = rpmi::tcp::Connection::open(addr).ok()?;
+    conn.set_timeout(Some(Duration::from_secs(2))).ok()?;
+    conn.send(&rpmi::host::Host::new().hello("radiopost"))
+        .ok()?;
+    let said = loop {
+        let m = conn.read_message().ok()??;
+        if let Ok(rpmi::host::Event::Hello { modem, .. }) = rpmi::host::Event::read(&m) {
+            break modem;
+        }
+    };
+    conn.close();
+    let callsign = rpmi::local_link::gateway_of(&said)?.to_ascii_uppercase();
+    Some((callsign, at))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

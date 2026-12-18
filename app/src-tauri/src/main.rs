@@ -41,6 +41,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 use radiopost_client::panel::Panel;
+use radiopost_client::portable;
 use radiopost_client::selection::hf::Hf;
 use radiopost_client::session::Stop;
 use radiopost_client::store;
@@ -181,42 +182,46 @@ fn composer_window(
         COMPOSERS.fetch_add(1, Ordering::Relaxed) + 1
     );
     let (app_, named, home) = (app.clone(), label.clone(), panel.clone());
-    let built = WebviewWindowBuilder::new(app, &label, WebviewUrl::External(blank()))
-        .window_features(features)
-        .title("RadioPost")
-        .min_inner_size(380.0, 480.0)
-        // shown once it is where the last composer window was (`placed`)
-        .visible(false)
-        .initialization_script(IN_THE_APP)
-        .on_navigation(move |to| match navigation(&home, to) {
-            Navigation::Go => true,
-            Navigation::Refuse => false,
-            Navigation::Close => {
-                later(&app_, &named, |window| {
-                    let _ = window.close();
-                });
-                false
-            }
-            Navigation::Front => {
-                later(&app_, &named, |window| {
-                    let _ = window.unminimize();
-                    let _ = window.show();
-                    let _ = window.set_focus();
-                });
-                false
-            }
-            Navigation::Print => {
-                later(&app_, &named, |window| {
-                    let _ = window.print();
-                });
-                false
-            }
-        })
-        .on_new_window(|_, _| NewWindowResponse::Deny)
-        .on_document_title_changed(|window, title| {
-            let _ = window.set_title(&title);
-        })
-        .build();
+    let built = on_the_stick(WebviewWindowBuilder::new(
+        app,
+        &label,
+        WebviewUrl::External(blank()),
+    ))
+    .window_features(features)
+    .title("RadioPost")
+    .min_inner_size(380.0, 480.0)
+    // shown once it is where the last composer window was (`placed`)
+    .visible(false)
+    .initialization_script(IN_THE_APP)
+    .on_navigation(move |to| match navigation(&home, to) {
+        Navigation::Go => true,
+        Navigation::Refuse => false,
+        Navigation::Close => {
+            later(&app_, &named, |window| {
+                let _ = window.close();
+            });
+            false
+        }
+        Navigation::Front => {
+            later(&app_, &named, |window| {
+                let _ = window.unminimize();
+                let _ = window.show();
+                let _ = window.set_focus();
+            });
+            false
+        }
+        Navigation::Print => {
+            later(&app_, &named, |window| {
+                let _ = window.print();
+            });
+            false
+        }
+    })
+    .on_new_window(|_, _| NewWindowResponse::Deny)
+    .on_document_title_changed(|window, title| {
+        let _ = window.set_title(&title);
+    })
+    .build();
     match built {
         Ok(window) => {
             placed(window.clone());
@@ -238,10 +243,26 @@ fn composer_window(
 /// restore (`skip_initial_state`) and this does it.
 fn placed(window: tauri::WebviewWindow) {
     std::thread::spawn(move || {
-        let _ = window.restore_state(WINDOW_KEPT);
+        // a copy on a USB stick keeps no window places: the plugin is not there
+        if !portable::is_portable() {
+            let _ = window.restore_state(WINDOW_KEPT);
+        }
         let _ = window.show();
         let _ = window.set_focus();
     });
+}
+
+/// A window builder that keeps its browser data (the `WebView2` user data folder: local storage,
+/// the cache) in `data/webview` on the stick in portable mode, and is left as it was otherwise.
+/// Tauri puts it under `%LOCALAPPDATA%\<identifier>` unless a window names one, and every window
+/// names the same, so the composer windows still share the main window's storage.
+fn on_the_stick<R: tauri::Runtime, M: Manager<R>>(
+    builder: WebviewWindowBuilder<'_, R, M>,
+) -> WebviewWindowBuilder<'_, R, M> {
+    match portable::folder("webview") {
+        Some(dir) => builder.data_directory(dir),
+        None => builder,
+    }
 }
 
 /// The page a new window starts on, before the page that asked for it is put in it.
@@ -357,6 +378,37 @@ fn installer(app: AppHandle) -> Install {
     })
 }
 
+/// The application's plugins: dialogs, the updater, and the window-state plugin, which keeps its
+/// file in the computer's own settings folder, which cannot be moved: a copy on a USB stick does
+/// without it, and its windows open at their usual size.
+fn plugins() -> tauri::Builder<tauri::Wry> {
+    let builder = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(
+            tauri_plugin_updater::Builder::new()
+                .pubkey(radiopost_update::public_key())
+                .build(),
+        );
+    if portable::is_portable() {
+        builder
+    } else {
+        builder.plugin(
+            tauri_plugin_window_state::Builder::new()
+                .with_state_flags(WINDOW_KEPT)
+                .map_label(|label| {
+                    if label.starts_with(COMPOSER) {
+                        COMPOSER
+                    } else {
+                        label
+                    }
+                })
+                // `placed` puts each composer window where the last was
+                .skip_initial_state(COMPOSER)
+                .build(),
+        )
+    }
+}
+
 fn main() {
     let home = store::home(None);
     // what the panel says, and any panic, in the home's log file: the window's log is gone
@@ -382,27 +434,7 @@ fn main() {
     let updates = Arc::clone(panel.updates());
     let leaving = panel.clone();
     let watching = panel.clone();
-    let result = tauri::Builder::default()
-        .plugin(tauri_plugin_dialog::init())
-        .plugin(
-            tauri_plugin_updater::Builder::new()
-                .pubkey(radiopost_update::public_key())
-                .build(),
-        )
-        .plugin(
-            tauri_plugin_window_state::Builder::new()
-                .with_state_flags(WINDOW_KEPT)
-                .map_label(|label| {
-                    if label.starts_with(COMPOSER) {
-                        COMPOSER
-                    } else {
-                        label
-                    }
-                })
-                // `placed` puts each composer window where the last was
-                .skip_initial_state(COMPOSER)
-                .build(),
-        )
+    let result = plugins()
         .setup(move |app| {
             // a build made before the project's update key existed installs nothing
             if !radiopost_update::public_key().is_empty() {
@@ -411,14 +443,18 @@ fn main() {
             updates.watch();
             let page: Url = url.parse()?;
             let opening = app.handle().clone();
-            let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(page.clone()))
-                .title("RadioPost")
-                .inner_size(1100.0, 760.0)
-                .min_inner_size(380.0, 480.0)
-                .initialization_script(PRINTS)
-                .on_navigation(printing(app.handle().clone(), page.clone()))
-                .on_new_window(move |to, features| composer_window(&opening, &page, &to, features))
-                .build()?;
+            let window = on_the_stick(WebviewWindowBuilder::new(
+                app,
+                "main",
+                WebviewUrl::External(page.clone()),
+            ))
+            .title("RadioPost")
+            .inner_size(1100.0, 760.0)
+            .min_inner_size(380.0, 480.0)
+            .initialization_script(PRINTS)
+            .on_navigation(printing(app.handle().clone(), page.clone()))
+            .on_new_window(move |to, features| composer_window(&opening, &page, &to, features))
+            .build()?;
             bring_forward(watching, window.clone());
             let asking = window.clone();
             window.on_window_event(move |event| {

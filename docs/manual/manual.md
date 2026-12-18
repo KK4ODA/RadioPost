@@ -5,9 +5,9 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.104.0 |
-| **Updated** | 2026-12-16 |
-| **Describes** | RadioPost 0.1.0-beta.62 |
+| **Version** | 1.108.0 |
+| **Updated** | 2026-12-18 |
+| **Describes** | RadioPost 0.1.0-beta.67 |
 | **Licence** | CC BY 4.0 |
 
 This manual shows you how to send and receive email by radio with RadioPost, how to run a
@@ -306,6 +306,47 @@ addresses or subjects of your mail.
 
 > **Note.** Each computer needs its own enrollment. Do not copy the `.radiopost` folder to a
 > second computer: two computers would then share one key.
+
+### 4.1 Running from a USB stick
+
+RadioPost can run from a USB stick on a Windows computer where it is not installed, without
+administrator rights, and leave nothing on that computer. A file named `portable` beside the
+program turns this on: RadioPost then keeps everything in a folder named `data` beside itself.
+
+1. On a Windows computer where RadioPost is installed, copy the folder `%LOCALAPPDATA%\RadioPost`
+   (paste that name into Explorer's address bar) to the stick.
+2. In the copy on the stick, make an empty file named `portable`, with no extension. In Notepad,
+   save an empty file as `"portable"`, with the quotes, so that Notepad adds no `.txt`.
+3. Start the RadioPost program in the copy on the stick: the `.exe` file that is not
+   `uninstall.exe`. Windows may ask once, as it does for the installer: click **More info**, then
+   **Run anyway**.
+
+The stick is a device of its own. The first time, RadioPost opens on **Getting started** with
+nothing in it. Enroll the stick as another of your devices
+([5.5](#55-adding-another-of-your-devices)), so that it has its own key and credential. Do not copy
+your `.radiopost` folder onto the stick: the stick and the computer would then share one key.
+
+In `data` on the stick, RadioPost keeps:
+
+- `home`: what `.radiopost` holds on an installed copy (your key, your credential, your mail, the
+  log `radiopost.log` and `aether-tokens.json`);
+- `Downloads`: the attachments you save;
+- `RadioPost backups`: the post office's backups, for an operator;
+- `terrain`: the terrain tiles;
+- `voacap`: the working files of the HF predictions;
+- `webview`: the window's own browser data.
+
+A copy on a stick does not update itself. **Setup**, **Updates** says so, and **Check for updates**
+is greyed. Refresh the stick from the computer it was made on: copy the program folder again over
+the old copy, and leave `data` as it is. Windows are not kept where you left them: each opens at
+its usual size.
+
+The command-line programs work the same way: `radiopost.exe` beside a `portable` file keeps its
+home in `data\home`, and `radiopost.exe update` refuses there. A home given with `--home` or
+`RADIOPOST_HOME` still wins.
+
+Aether runs from the same stick in the same way: see Aether's manual,
+[Running from a USB stick](https://github.com/KK4ODA/aether-hf/blob/master/docs/manual/manual.md#running-from-a-usb-stick).
 
 ## 5. Getting an account
 
@@ -857,7 +898,9 @@ computer: RadioPost fetches it only when you ask, since a tile of a degree squar
 1 map tile, about 5 MB*.
 Paths over 150 km are not worked out.
 
-Click **Terrain** on the line to see the path. The drawing shows the ground between you, with the
+Click **Terrain** on the line to see the path. The card opens at once, and a running bar with
+*Working out the path…* shows while RadioPost reads the terrain; it shows again when you try
+another height. The drawing shows the ground between you, with the
 Earth's bulge added, the straight line between the two antennas, and below it the dashed line of
 60 % of the first Fresnel zone, which a path wants clear. A dot marks where the ground comes
 closest, or stands highest above the line. The table gives the link budget each way: what reaches
@@ -885,7 +928,9 @@ one as a measurement.
 **The terrain map.** Under the world map, **Terrain map** shows you and the VHF gateways of the
 view whose records say where their antennas are, over the ground as the terrain on this computer
 shows it: hills lit from the north-west, drawn twice as steep as they are so that gentle country
-still shows, and the sea pale blue. Where no terrain is held it is left empty. A line runs from you
+still shows, and the sea pale blue. Drawing it takes a few seconds over a large area: a running bar
+with *Drawing the terrain…* shows over the map until the shading is in. Where no terrain is held it
+is left empty. A line runs from you
 to each gateway, in the colour of its chance: green *likely to work*, amber *may work*, red
 *unlikely to work*, grey dashes where the path is not worked out yet. A triangle marks where a path
 is obstructed, amber where the ground is inside the Fresnel zone and red where it rises above the
@@ -1132,6 +1177,13 @@ message. Under it you see *held at the post office* and the button **Ask on the 
 1. Click **Ask on the next call**.
 2. Call a gateway. It answers that your files are coming in a new message.
 3. Call again. The files come in a message from `postmaster@` your post office.
+
+A file larger than the largest message the radio path carries (64 kB at radiopost.org) cannot come
+by radio at all, even in a message of its own. In its place the reader says *too large to send by
+radio: read it by email*, and there is no button. A message held before RadioPost 0.1.0-beta.66
+has no such mark and still shows the button; if you ask, the gateway answers that the attachment
+is too large, and nothing comes. What a gateway says during a call, such as this, shows at the
+bottom right of the window as *The gateway says: …*, and in the log.
 
 **The Waiting folder** shows what waited at your post office at your last call to a gateway.
 Tick a message to fetch it on the next call, whatever **Fetch** says. A message a cut-off gateway
@@ -1928,7 +1980,9 @@ enrolling fills them in.
 
 The version of RadioPost you are running, when it last asked for a newer release, and what it
 found. It asks when it opens and every six hours. **Check for updates** asks now. When a newer
-release is out, the line at the top of the window offers **Update and restart**.
+release is out, the line at the top of the window offers **Update and restart**. A copy run from a
+USB stick says that it is not updated by itself, and **Check for updates** is greyed
+([4.1](#41-running-from-a-usb-stick)).
 
 ### Manual and licences
 
@@ -2082,6 +2136,9 @@ next call marks those messages sent.
 > in red. RadioPost still offers it on each call.
 
 Held attachments cannot be asked for while the gateway is cut off.
+
+If the gateway is your own and runs on the computer you are at, call it over its local link, with
+no radio ([Your own mail at your gateway](#your-own-mail-at-your-gateway)).
 
 ## 15. If you run a post office
 
@@ -3014,7 +3071,10 @@ calls to its callsign, such as `KK4ODA-1`, and the client to yours, such as `KK4
 listens for P2P ([section 10](#10-station-to-station)). Aether serves both programs, each for its
 own callsigns, and carries one session at a time.
 
-- To call a gateway from the client, pick its channel and call, as in
+- To call this gateway from the client on the same computer, type its callsign and click
+  **Call**: the client calls it over the local link, with no radio
+  ([Your own mail at your gateway](#your-own-mail-at-your-gateway)).
+- To call another gateway from the client, pick its channel and call, as in
   [8.2](#82-tune-and-call). Picking a channel tunes the radio. On a gateway that scans, that ends
   the scan, and the gateway does not start it again by itself (*When a scan stops*, below).
 - The gateway keeps its other modems quiet only during its own sessions. With more modems on the
@@ -3093,6 +3153,38 @@ text), each session waiting to be reported with its last try, and the last repor
 ![The Partners, Callers refused and Copies placed ahead panels, opened](screens/gateway-held.png)
 
 *Figure 54. What the gateway holds, its partners and the callers it refuses.*
+
+### Your own mail at your gateway
+
+Your own mail is held at your gateway like anyone's: only with **Hold copies** ticked, and only if
+your account names this gateway among its usual gateways ([section 12](#usual-gateways)). Tick
+both before the Internet fails.
+
+You cannot call your own gateway by radio from the same station: the client and the gateway share
+one radio, and a radio does not hear itself. So the gateway also listens on a **local link**, a
+connection inside this computer with no radio. The RadioPost client on the same computer finds
+it by itself.
+
+1. In the client, choose **Gateway**, and type or pick your gateway's callsign, such as
+   `KK4ODA-1`.
+2. The line under the call box says *KK4ODA-1 runs on this computer: Call reaches it over the local
+   link, with no radio*. The channel list goes away, and the radio is not tuned.
+3. Click **Call**.
+
+It is an ordinary session, as on the air, so everything in
+[section 14](#14-when-the-internet-is-down) holds. The gateway checks your credential. It hands
+you the copies it holds and any mail its other users left for you. It keeps what you send. When
+the Internet is back, it reports the session, and your post office marks the mail picked up.
+
+The gateway's log says *the RadioPost app on this computer reaches KK4ODA-1 on the local link
+(127.0.0.1:8622), with no radio* when it starts answering. It needs:
+
+- the gateway answering, with its modem (Aether) open: the local link opens after it;
+- the client and the gateway on the same computer. Port 8622 listens on this computer only, and
+  nothing on it goes on the air.
+
+The **Held** box still shows only who each copy is for, from whom and until when. A copy's text
+reaches you only through a session, which keeps the record your post office needs.
 
 ## 22. Partners: forwarding by radio
 
@@ -4081,3 +4173,7 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.102.0 | 2026-12-16 | [Section 3](#3-what-you-need): Aether's RPMI port (8600, from Aether 0.3.0-beta.6), where RadioPost talks to the modem with nothing between when Aether is on the same computer, and the log line that says so. |
 | 1.103.0 | 2026-12-16 | [Section 8](#8-calling-a-gateway): with an HF and an FM Aether radio on one computer, the channels of both are offered whatever **Modem** names, and a channel of the other air is tuned, keyed and called through the radio that runs it: *Worked through Aether HF at ws://127.0.0.1:8515/v1.* An Aether's air is read from its status, so an FM radio in **Modem** is Aether FM (it had been taken for Aether HF, and an HF channel's tune and tuner tone went to it). |
 | 1.104.0 | 2026-12-16 | [Section 6](#6-the-radiopost-window), [section 8](#8-calling-a-gateway): **Radio** lists the Aether radios on this computer by name and air, with **Other modem…** for the **Modem** box, in place of the **Modem** box alone; picking a gateway's channel picks the radio that runs it. Figure 9 and the Station box retaken. |
+| 1.105.0 | 2026-12-17 | [Section 14](#14-when-the-internet-is-down), [section 19](#the-gateway-on-its-own-and-beside-the-client), [section 21](#your-own-mail-at-your-gateway): the gateway listens on a local link (127.0.0.1:8622) and the client on the same computer calls it there with no radio, so its operator collects the mail held for them while the Internet is down. |
+| 1.106.0 | 2026-12-18 | [Section 4.1](#41-running-from-a-usb-stick), [section 12](#updates): RadioPost runs from a USB stick: a file named `portable` beside the program keeps everything in a `data` folder beside it, and updates are off there. |
+| 1.107.0 | 2026-12-18 | [Section 9](#9-reading-your-mail): a held attachment too large for radio even alone says *too large to send by radio: read it by email* in place of **Ask on the next call**; what a gateway says during a call shows on screen as *The gateway says: …*. |
+| 1.108.0 | 2026-12-18 | [Section 8.1](#81-choose-a-gateway): a running bar while the terrain map is drawn (*Drawing the terrain…*) and while a path is worked out (*Working out the path…*). |
