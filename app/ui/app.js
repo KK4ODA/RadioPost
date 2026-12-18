@@ -7676,12 +7676,31 @@ function wire() {
     $("cred-hex").value = "";
   });
   $("enroll").addEventListener("submit", enroll);
+  // A QR code's modules ({width, rows}) on a canvas, dark on white with the standard's four
+  // modules of quiet zone around, whatever the panel's theme: a camera reads it either way.
+  function drawQr(canvas, qr) {
+    canvas.hidden = !qr;
+    if (!qr) return;
+    const scale = 6, quiet = 4, side = (qr.width + 2 * quiet) * scale;
+    canvas.width = side;
+    canvas.height = side;
+    const g = canvas.getContext("2d");
+    g.fillStyle = "#fff";
+    g.fillRect(0, 0, side, side);
+    g.fillStyle = "#000";
+    qr.rows.forEach((row, y) => {
+      for (let x = 0; x < row.length; x++) {
+        if (row[x] === "1") g.fillRect((x + quiet) * scale, (y + quiet) * scale, scale, scale);
+      }
+    });
+  }
   $("grant-make").addEventListener("click", async () => {
     try {
       const r = await api("grant", {});
       $("grant-text").value = r.grant;
+      drawQr($("grant-qr"), r.qr);
       const until = new Date(r.expires * 1000).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"});
-      $("grant-note").textContent = `Good until ${until}, for one device. On the new device, choose “Another of my devices” in Setup and paste it. Never send it by radio.`;
+      $("grant-note").textContent = `Good until ${until}, for one device. On a phone, scan the QR code in RadioPost's Join my account. On a computer, choose “Another of my devices” in Setup and paste the text. Never send it by radio.`;
       $("grant-made").hidden = false;
     } catch (e) {
       toast(e.message, true);

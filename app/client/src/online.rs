@@ -231,6 +231,25 @@ pub fn grant(store: &Store, minutes: u64) -> Result<radiopost::grant::Grant, Err
     ))
 }
 
+/// A grant's text as a QR code (ISO/IEC 18004, the lowest error correction that fits), for a
+/// phone to scan: its width in modules and each row's modules, `1` dark, top to bottom, with no
+/// quiet zone. `None` when the text does not fit a QR code.
+#[must_use]
+pub fn qr_modules(text: &str) -> Option<Value> {
+    let code =
+        qrcode::QrCode::with_error_correction_level(text.as_bytes(), qrcode::EcLevel::L).ok()?;
+    let width = code.width();
+    let dark: String = code
+        .to_colors()
+        .iter()
+        .map(|c| if *c == qrcode::Color::Dark { '1' } else { '0' })
+        .collect();
+    let rows: Vec<&str> = (0..width)
+        .map(|r| &dark[r * width..(r + 1) * width])
+        .collect();
+    Some(json!({"width": width, "rows": rows}))
+}
+
 /// RP-5 §6.1 with a device grant (§6.10): enrolls this device (its key, made now if there is
 /// none) in the account of the device that made `grant`, at the post office the grant names,
 /// keeps the credential, and remembers the post office. Returns what to tell the user.
@@ -822,4 +841,26 @@ pub fn send_reports(store: &mut Store) -> Result<Vec<String>, Error> {
     store.reports.drain(..answered);
     store.save()?;
     Ok(said)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::qr_modules;
+
+    #[test]
+    fn a_grant_sized_text_makes_a_square_qr_code() {
+        // a grant carries a credential, a URL and a signature: about 600 characters of base64url
+        let text = "A".repeat(600);
+        let qr = qr_modules(&text).expect("fits");
+        let width = usize::try_from(qr["width"].as_u64().unwrap()).unwrap();
+        let rows = qr["rows"].as_array().unwrap();
+        assert_eq!(rows.len(), width);
+        assert!(rows.iter().all(|r| r.as_str().unwrap().len() == width));
+        // the finder pattern's top row: seven dark modules in the corner
+        assert!(rows[0].as_str().unwrap().starts_with("1111111"));
+        assert!(
+            qr_modules(&"A".repeat(5000)).is_none(),
+            "past a QR code's capacity"
+        );
+    }
 }

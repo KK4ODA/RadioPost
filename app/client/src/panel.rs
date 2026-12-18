@@ -1489,7 +1489,10 @@ impl Panel {
                 // RP-5 §6.10: made here, never sent anywhere; the user carries it to the new device
                 let minutes = body["minutes"].as_u64().unwrap_or(online::GRANT_MINUTES);
                 let grant = online::grant(&Store::open(&self.home())?, minutes)?;
-                Ok(json!({"grant": grant.text(), "expires": grant.expires}))
+                let text = grant.text();
+                Ok(
+                    json!({"grant": text, "expires": grant.expires, "qr": crate::online::qr_modules(&text)}),
+                )
             }
             (Method::Post, "/api/office") => self.office(body),
             (Method::Post, "/api/office-backup") => self.office_backup(body),
