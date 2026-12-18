@@ -9,10 +9,15 @@ import android.hardware.usb.UsbManager
 
 /** The ways the spike tries to reach the CM108's GPIO; which one works is a finding. */
 enum class KeyMethod(val label: String) {
+    RTS("Serial RTS (DigiRig Mobile)"),
+    DTR("Serial DTR"),
     CLAIM("HID SET_REPORT, interface claimed"),
     NO_CLAIM("HID SET_REPORT, interface not claimed"),
     DEVICE("SET_REPORT to the device"),
     VOX("None (the radio's VOX keys)"),
+    ;
+
+    val serial: Boolean get() = this == RTS || this == DTR
 }
 
 data class KeyResult(val ok: Boolean, val text: String) {

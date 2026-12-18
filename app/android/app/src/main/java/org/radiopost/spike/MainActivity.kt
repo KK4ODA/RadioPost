@@ -60,6 +60,7 @@ class MainActivity : Activity() {
     private lateinit var usb: UsbManager
     private lateinit var audio: AudioManager
     private var keyer: Keyer? = null
+    private var serialKeyer: SerialKeyer? = null
     private var listener: Listener? = null
     @Volatile private var busy = false
 
@@ -71,12 +72,11 @@ class MainActivity : Activity() {
                 ACTION_USB_PERMISSION -> {
                     val granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
                     say(if (granted) "USB permission granted" else "USB permission refused")
-                    if (granted) openDigiRig()
+                    if (granted) findDigiRig()
                 }
                 UsbManager.ACTION_USB_DEVICE_DETACHED -> {
                     say("a USB device was unplugged")
-                    keyer?.close()
-                    keyer = null
+                    closeKeyers()
                     showStatus()
                 }
                 UsbManager.ACTION_USB_DEVICE_ATTACHED -> {
@@ -117,7 +117,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         listener?.stop()
-        keyer?.close()
+        closeKeyers()
         unregisterReceiver(usbReceiver)
         super.onDestroy()
     }
@@ -240,7 +240,8 @@ class MainActivity : Activity() {
         val inDev = usbAudio(input = true)
         val outDev = usbAudio(input = false)
         status.text = buildString {
-            append(if (k != null) "DigiRig: ${k.name}" else "DigiRig: not open")
+            append(if (k != null) "DigiRig sound chip: ${k.name}" else "DigiRig sound chip: not open")
+            serialKeyer?.let { append("\nDigiRig serial chip: ${it.name}") }
             append("\nSound in: ${inDev?.productName ?: "no USB input"}")
             append("\nSound out: ${outDev?.productName ?: "no USB output"}")
         }
@@ -248,34 +249,56 @@ class MainActivity : Activity() {
 
     // ---- 1. the DigiRig ----
 
+    /**
+     * Opens what the DigiRig has: its CM108 sound chip (whose GPIO keys a DigiRig Lite) and, on a
+     * DigiRig Mobile, its CP2102 serial chip (whose RTS line keys the radio). Android asks for
+     * each device in turn, so this runs again after every answer.
+     */
     private fun findDigiRig() {
-        val device = usb.deviceList.values.firstOrNull { it.vendorId == CMEDIA_VENDOR }
-        if (device == null) {
-            say("no C-Media (CM108) device found; ${usb.deviceList.size} USB device(s) attached")
+        val cm108 = usb.deviceList.values.firstOrNull { it.vendorId == CMEDIA_VENDOR }
+        val serial = usb.deviceList.values.firstOrNull { it.vendorId == SerialKeyer.VENDOR }
+        if (cm108 == null && serial == null) {
+            say("no DigiRig found (no C-Media or CP210x chip); ${usb.deviceList.size} USB device(s) attached")
             showStatus()
             return
         }
-        say("found ${device.productName ?: "a C-Media device"} %04x:%04x".format(device.vendorId, device.productId))
-        if (usb.hasPermission(device)) {
-            openDigiRig()
-        } else {
-            val intent = Intent(ACTION_USB_PERMISSION).setPackage(packageName)
-            val pending = PendingIntent.getBroadcast(this, 0, intent, PendingIntent.FLAG_MUTABLE)
-            usb.requestPermission(device, pending)
-            say("asked for USB permission")
+        for (device in listOfNotNull(cm108, serial)) {
+            if (!usb.hasPermission(device)) {
+                say("asking for USB permission for ${device.productName}")
+                val intent = Intent(ACTION_USB_PERMISSION).setPackage(packageName)
+                val pending = PendingIntent.getBroadcast(this, 0, intent, PendingIntent.FLAG_MUTABLE)
+                usb.requestPermission(device, pending)
+                return
+            }
         }
-    }
-
-    private fun openDigiRig() {
-        val device = usb.deviceList.values.firstOrNull { it.vendorId == CMEDIA_VENDOR } ?: return
-        keyer?.close()
-        keyer = try {
-            Keyer.open(usb, device).also { say("opened: ${it.describe()}") }
-        } catch (e: Exception) {
-            say("could not open the DigiRig: ${e.message}")
-            null
+        closeKeyers()
+        if (cm108 != null) {
+            keyer = try {
+                Keyer.open(usb, cm108).also { say("opened: ${it.describe()}") }
+            } catch (e: Exception) {
+                say("could not open the sound chip: ${e.message}")
+                null
+            }
+        }
+        if (serial != null) {
+            serialKeyer = try {
+                SerialKeyer.open(usb, serial).also { say("opened: ${it.describe()} (a DigiRig Mobile: key by Serial RTS)") }
+            } catch (e: Exception) {
+                say("could not open the serial chip: ${e.message}")
+                null
+            }
+            main.post { method.setSelection(KeyMethod.RTS.ordinal) }
+        } else {
+            main.post { method.setSelection(KeyMethod.CLAIM.ordinal) }
         }
         showStatus()
+    }
+
+    private fun closeKeyers() {
+        keyer?.close()
+        keyer = null
+        serialKeyer?.close()
+        serialKeyer = null
     }
 
     private fun listDevices() {
@@ -315,6 +338,16 @@ class MainActivity : Activity() {
     private fun key(on: Boolean): Boolean {
         val m = selectedMethod()
         if (m == KeyMethod.VOX) return true
+        if (m.serial) {
+            val sk = serialKeyer
+            if (sk == null) {
+                say("no serial chip open (a DigiRig Lite has none): press Find DigiRig, or pick a HID method")
+                return false
+            }
+            val result = sk.set(on, m)
+            say("${if (on) "key" else "unkey"} (${m.label}): $result")
+            return result.ok
+        }
         val k = keyer
         if (k == null) {
             say("no DigiRig open: press Find DigiRig")
