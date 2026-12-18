@@ -21,6 +21,7 @@ import android.os.Handler
 import android.os.Looper
 import android.text.InputType
 import android.view.View
+import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.ArrayAdapter
 import android.widget.Button
@@ -221,7 +222,16 @@ class MainActivity : Activity() {
         }
         column.addView(log)
 
-        return ScrollView(this).apply { addView(column) }
+        // Android 15 and later draw an app under the status bar and the taskbar: keep the
+        // screen's content clear of them (and of the keyboard)
+        return ScrollView(this).apply {
+            addView(column)
+            setOnApplyWindowInsetsListener { view, insets ->
+                val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime())
+                view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+                WindowInsets.CONSUMED
+            }
+        }
     }
 
     private fun levelDb(): Double = (levelBar.progress - 40).toDouble()
