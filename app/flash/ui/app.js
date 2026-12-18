@@ -263,20 +263,31 @@ function renderJob(job) {
 // ---- Both
 
 async function refresh() {
+  const said = $("state-error");
   try {
     state = await api("state");
-  } catch {
+  } catch (e) {
+    // said on the page: a failure here had left the laptop on Make a stick with no reason given
+    said.textContent = `RadioPost Flash cannot read this computer or the stick yet: ${e.message}`;
+    said.hidden = false;
     return;
   }
+  said.hidden = true;
   $("version").textContent = state.version;
   $("who").textContent = `${state.computer} · ${state.edition}`;
   renderStick(state.stick);
   renderJob(state.job);
 }
 
-refresh().then(() => {
-  if (state && state.stick && !state.stick.home) return;
+// Make a stick starts only once Flash knows it is not on another computer's stick
+let started = false;
+async function tick() {
+  await refresh();
+  if (started || !state) return;
+  started = true;
+  if (state.stick && !state.stick.home) return;
   scan();
   loadDrives();
-});
-setInterval(refresh, 1000);
+}
+tick();
+setInterval(tick, 1000);
