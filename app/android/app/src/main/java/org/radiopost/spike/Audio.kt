@@ -40,7 +40,7 @@ object Audio {
 
     fun format(channel: Int): AudioFormat = AudioFormat.Builder()
         .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
-        .setSampleRate(MainActivity.RATE)
+        .setSampleRate(RadioTestActivity.RATE)
         .setChannelMask(channel)
         .build()
 }
@@ -56,19 +56,19 @@ class Player(device: AudioDeviceInfo) {
         )
         .setAudioFormat(Audio.format(AudioFormat.CHANNEL_OUT_MONO))
         .setTransferMode(AudioTrack.MODE_STREAM)
-        .setBufferSizeInBytes(MainActivity.RATE * 4)
+        .setBufferSizeInBytes(RadioTestActivity.RATE * 4)
         .build()
     private val routed = track.setPreferredDevice(device)
 
     /** Plays the samples and returns when the last of them has gone out, or after a timeout. */
     fun play(samples: FloatArray): String {
         // a little silence after, so the radio's audio is not cut by the unkey
-        val tail = FloatArray(MainActivity.RATE / 10)
+        val tail = FloatArray(RadioTestActivity.RATE / 10)
         val all = samples + tail
         track.play()
         val t0 = System.nanoTime()
         track.write(all, 0, all.size, AudioTrack.WRITE_BLOCKING)
-        val deadline = t0 + ((all.size.toDouble() / MainActivity.RATE) + 2.0) * 1e9
+        val deadline = t0 + ((all.size.toDouble() / RadioTestActivity.RATE) + 2.0) * 1e9
         while (track.playbackHeadPosition < all.size && System.nanoTime() < deadline) {
             Thread.sleep(10)
         }
@@ -108,7 +108,7 @@ class Listener(
         val record = AudioRecord.Builder()
             .setAudioSource(source)
             .setAudioFormat(Audio.format(AudioFormat.CHANNEL_IN_MONO))
-            .setBufferSizeInBytes(MainActivity.RATE * 4 * 2)
+            .setBufferSizeInBytes(RadioTestActivity.RATE * 4 * 2)
             .build()
         val routed = record.setPreferredDevice(device)
         record.startRecording()
@@ -188,7 +188,7 @@ class Listener(
     private fun db(x: Double) = if (x > 0) 20 * log10(x) else -120.0
 
     companion object {
-        const val BLOCK = MainActivity.RATE / 50
+        const val BLOCK = RadioTestActivity.RATE / 50
     }
 }
 
@@ -214,7 +214,7 @@ class Wav(file: File) {
         val data = (samples * 2).toInt()
         h.put("RIFF".toByteArray()).putInt(36 + data).put("WAVE".toByteArray())
         h.put("fmt ".toByteArray()).putInt(16).putShort(1).putShort(1)
-        h.putInt(MainActivity.RATE).putInt(MainActivity.RATE * 2).putShort(2).putShort(16)
+        h.putInt(RadioTestActivity.RATE).putInt(RadioTestActivity.RATE * 2).putShort(2).putShort(16)
         h.put("data".toByteArray()).putInt(data)
         out.seek(0)
         out.write(h.array())

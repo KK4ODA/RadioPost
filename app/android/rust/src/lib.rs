@@ -26,6 +26,8 @@ use aether_phy_fm::{
 
 uniffi::setup_scaffolding!();
 
+pub mod phone;
+
 /// The audio rate every function takes and gives, samples a second.
 pub const RATE: u32 = 48_000;
 

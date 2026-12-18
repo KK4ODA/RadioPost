@@ -45,7 +45,7 @@ import kotlin.concurrent.thread
  * else, does Aether FM's modem keep up on this processor, and do beacons cross both ways with a
  * home Aether FM station. Everything it does goes into the log, which **Copy report** copies.
  */
-class MainActivity : Activity() {
+class RadioTestActivity : Activity() {
     private val main = Handler(Looper.getMainLooper())
     private lateinit var log: TextView
     private lateinit var status: TextView
@@ -160,7 +160,7 @@ class MainActivity : Activity() {
         heading("2. Keying")
         method = Spinner(this).apply {
             adapter = ArrayAdapter(
-                this@MainActivity,
+                this@RadioTestActivity,
                 android.R.layout.simple_spinner_dropdown_item,
                 KeyMethod.entries.map { it.label },
             )
