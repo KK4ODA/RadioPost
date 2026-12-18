@@ -35,7 +35,9 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // R8 drops the unused Compose icons and libraries: the APK is about a tenth as big
+            isMinifyEnabled = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = if (keystore != null) signingConfigs.getByName("spike")
                 else signingConfigs.getByName("debug")
         }
@@ -46,7 +48,8 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     buildFeatures { compose = true }
-    packaging { jniLibs { useLegacyPackaging = false } }
+    // libraries compressed in the APK: about half the download
+    packaging { jniLibs { useLegacyPackaging = true } }
     lint { checkReleaseBuilds = false }
 }
 

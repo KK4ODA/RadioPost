@@ -6,6 +6,9 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 cd "$here/rust"
 cargo ndk -t arm64-v8a --platform 31 -o ../app/src/main/jniLibs build --release
+# symbols off the phone's copy only: the bindings are read from the host library's
+"$(ls "$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/*/bin/llvm-strip | head -1)" \
+    --strip-unneeded ../app/src/main/jniLibs/arm64-v8a/libradiopost_android.so
 cargo build --release
 rm -rf ../app/src/main/java/uniffi
 cargo run --release --bin uniffi-bindgen -- generate \
