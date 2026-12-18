@@ -1,0 +1,808 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! Phase 2: Aether FM inside the app, and RadioPost mail over it.
+//!
+//! The station is Aether's own daemon (`aetherd`), run as a library on a thread of its own
+//! ([`aetherd::daemon::run_embedded`]). Its sound card is the app's: Kotlin records and plays the
+//! USB interface with Android's audio classes and moves the samples through [`Radio::captured`]
+//! and [`Radio::fill`]. Its keying is the app's too: the station asks [`Keyer`], which Kotlin
+//! answers by raising RTS on the interface's CP210x. Everything else talks to the station as any
+//! program on a computer does, through its control API on the phone's loopback
+//! (`ws://127.0.0.1:8515/v1`): the RadioPost client's calls and listening, and the screens'
+//! readings.
+//!
+//! Audio crosses the boundary as little-endian 32-bit floats in bytes, at 48 kHz mono.
+
+use std::collections::VecDeque;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use aetherd::audio::{AudioConfig, ExternalCard, ExternalFeed};
+use aetherd::daemon::{Embedded, Ended, run_embedded};
+use aetherd::ptt::{Ptt, PttError};
+use radiopost::message::key;
+use radiopost_client::session::{self, HangUp, Kind, Listening, Options, Stop};
+use radiopost_client::store::Store;
+use serde_json::{Value, json};
+
+use crate::phone::{Draft, PhoneError};
+
+/// The station's control port on the phone's loopback.
+pub const CONTROL_PORT: u16 = 8515;
+
+/// Lines of what happened kept for the screen.
+const LINES_KEPT: usize = 300;
+
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+fn failed(why: impl ToString) -> PhoneError {
+    PhoneError::Failed {
+        why: why.to_string(),
+    }
+}
+
+/// The radio's keying, done by the app: RTS on the interface's serial chip, or nothing for VOX.
+/// Each call answers `None` when done, or why not.
+#[uniffi::export(with_foreign)]
+pub trait Keyer: Send + Sync {
+    /// Key the transmitter.
+    fn key(&self) -> Option<String>;
+    /// Release it.
+    fn unkey(&self) -> Option<String>;
+    /// What keys the radio, for the station's log: "DigiRig RTS".
+    fn describe(&self) -> String;
+}
+
+/// [`Keyer`] as the station's [`Ptt`].
+struct AppPtt(Arc<dyn Keyer>);
+
+impl Ptt for AppPtt {
+    fn key(&mut self) -> Result<(), PttError> {
+        self.0
+            .key()
+            .map_or(Ok(()), |why| Err(PttError::Backend(why)))
+    }
+
+    fn unkey(&mut self) -> Result<(), PttError> {
+        self.0
+            .unkey()
+            .map_or(Ok(()), |why| Err(PttError::Backend(why)))
+    }
+
+    fn describe(&self) -> String {
+        self.0.describe()
+    }
+}
+
+/// What the station is doing, for the screen.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct RadioState {
+    /// The station runs.
+    pub running: bool,
+    /// Why it stopped, when it stopped by itself.
+    pub stopped_because: Option<String>,
+    /// A call or session under way, and with whom.
+    pub calling: Option<String>,
+    /// Listening for P2P calls.
+    pub listening: bool,
+    /// Where the station listens, as the modem says: "145.530 MHz", or why it cannot.
+    pub listen_note: Option<String>,
+}
+
+/// One message of the radio mailbox.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct RadioMessage {
+    /// Its content ID.
+    pub id: String,
+    /// Who sent it.
+    pub from: String,
+    /// Who it is for.
+    pub to: String,
+    /// Its subject.
+    pub subject: String,
+    /// When it was written, Unix seconds.
+    pub date: u64,
+    /// Its text.
+    pub text: String,
+}
+
+/// The radio mailbox's folders.
+#[derive(Debug, Clone, Copy, uniffi::Enum)]
+pub enum RadioFolder {
+    /// Mail that came over the radio.
+    Inbox,
+    /// Mail waiting for the next call.
+    Outbox,
+    /// Mail that went.
+    Sent,
+}
+
+/// A gateway's FM channel, from the gateway list.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FmChannel {
+    /// The gateway's callsign.
+    pub callsign: String,
+    /// The channel, Hz.
+    pub dial_hz: u64,
+    /// The channel's width, Hz (12 500 or 25 000).
+    pub width_hz: Option<u64>,
+    /// How long a call must keep trying when the gateway scans, seconds.
+    pub scan_s: Option<u64>,
+    /// How far it is, km, from the grid square.
+    pub km: Option<f64>,
+}
+
+#[derive(Default)]
+struct Shared {
+    lines: VecDeque<String>,
+    stopped_because: Option<String>,
+    calling: Option<String>,
+    listening: bool,
+    listen_note: Option<String>,
+}
+
+impl Shared {
+    fn say(&mut self, line: &str) {
+        if self.lines.len() == LINES_KEPT {
+            self.lines.pop_front();
+        }
+        self.lines.push_back(line.to_owned());
+    }
+}
+
+/// Aether FM in the app, and the radio mailbox.
+#[derive(uniffi::Object)]
+pub struct Radio {
+    home: PathBuf,
+    feed: Arc<Mutex<Option<ExternalFeed>>>,
+    stop: Mutex<Option<Arc<AtomicBool>>>,
+    station: Mutex<Option<JoinHandle<()>>>,
+    listen_stop: Mutex<Option<Arc<AtomicBool>>>,
+    hang_up: HangUp,
+    shared: Arc<Mutex<Shared>>,
+    /// Held while a call runs or the mailbox is changed: the client's home is written by both.
+    mailbox: Mutex<()>,
+}
+
+fn station_dir(home: &Path) -> PathBuf {
+    home.join("aether")
+}
+
+/// The station's file: written whole the first time, its callsign and grid kept up to date
+/// after, every other setting as the station's own `config.set` left it.
+fn write_station(dir: &Path, callsign: &str, grid: &str) -> Result<PathBuf, String> {
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let path = dir.join("station.toml");
+    let callsign_line = format!("callsign = {}", toml_string(callsign));
+    if let Ok(text) = std::fs::read_to_string(&path) {
+        let mut changed = false;
+        let lines: Vec<String> = text
+            .lines()
+            .map(|l| {
+                if l.starts_with("callsign = ") && l != callsign_line {
+                    changed = true;
+                    callsign_line.clone()
+                } else {
+                    l.to_owned()
+                }
+            })
+            .collect();
+        if changed {
+            std::fs::write(&path, lines.join("\n") + "\n").map_err(|e| e.to_string())?;
+        }
+        return Ok(path);
+    }
+    let text = format!(
+        "# Aether FM inside RadioPost for Android. The app writes this file once; the station's\n\
+         # settings change it after.\n\
+         schema_version = {schema}\n\
+         {callsign_line}\n\
+         \n\
+         [operator]\n\
+         grid = {grid}\n\
+         rig = \"handheld\"\n\
+         \n\
+         [radio]\n\
+         air = \"fm\"\n\
+         \n\
+         [control]\n\
+         bind = \"127.0.0.1:{CONTROL_PORT}\"\n\
+         \n\
+         [host]\n\
+         enabled = false\n\
+         \n\
+         [regulatory]\n\
+         profile = \"none\"\n\
+         control = \"local\"\n\
+         \n\
+         [record]\n\
+         send_to_project = false\n",
+        schema = aetherd::config::SCHEMA_VERSION,
+        grid = toml_string(grid),
+    );
+    std::fs::write(&path, text).map_err(|e| e.to_string())?;
+    Ok(path)
+}
+
+fn toml_string(s: &str) -> String {
+    let escaped: String = s
+        .chars()
+        .filter(|c| !c.is_control())
+        .flat_map(|c| match c {
+            '"' => vec!['\\', '"'],
+            '\\' => vec!['\\', '\\'],
+            c => vec![c],
+        })
+        .collect();
+    format!("\"{escaped}\"")
+}
+
+fn to_bytes(samples: &[f32]) -> Vec<u8> {
+    samples.iter().flat_map(|s| s.to_le_bytes()).collect()
+}
+
+fn from_bytes(bytes: &[u8]) -> Vec<f32> {
+    bytes
+        .chunks_exact(4)
+        .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+        .collect()
+}
+
+fn adapter() -> String {
+    format!("ws://127.0.0.1:{CONTROL_PORT}/v1")
+}
+
+fn options(hang_up: &HangUp) -> Options {
+    let mut opts = Options::new(&adapter());
+    opts.app = format!("RadioPost for Android {}", env!("CARGO_PKG_VERSION"));
+    opts.hang_up = Some(hang_up.clone());
+    opts
+}
+
+fn text_of(map: &radiopost::cbor::Value, k: i64) -> String {
+    map.get(k)
+        .and_then(radiopost::cbor::Value::as_text)
+        .unwrap_or("")
+        .to_owned()
+}
+
+#[uniffi::export]
+impl Radio {
+    /// The radio of the phone whose home is `home` (the same as [`crate::phone::Phone`]'s).
+    #[uniffi::constructor]
+    pub fn new(home: String) -> Arc<Self> {
+        Arc::new(Self {
+            home: PathBuf::from(home),
+            feed: Arc::new(Mutex::new(None)),
+            stop: Mutex::new(None),
+            station: Mutex::new(None),
+            listen_stop: Mutex::new(None),
+            hang_up: HangUp::new(),
+            shared: Arc::new(Mutex::new(Shared::default())),
+            mailbox: Mutex::new(()),
+        })
+    }
+
+    /// Starts the station with the enrolled callsign, `grid` (four or six characters, or
+    /// empty) and the app's keying. A station already running is left as it is.
+    pub fn start(&self, grid: String, keyer: Arc<dyn Keyer>) -> Result<(), PhoneError> {
+        if self.running() {
+            return Ok(());
+        }
+        let callsign = {
+            let store = Store::open(&self.home).map_err(failed)?;
+            store
+                .me()
+                .map_err(|_| failed("enroll the phone first: the station needs its callsign"))?
+                .operator
+        };
+        let path = write_station(&station_dir(&self.home), &callsign, &grid).map_err(failed)?;
+        let stop = Arc::new(AtomicBool::new(false));
+        *self.stop.lock().map_err(failed)? = Some(Arc::clone(&stop));
+        let shared = Arc::clone(&self.shared);
+        let feeds = Arc::clone(&self.feed);
+        if let Ok(mut s) = shared.lock() {
+            s.stopped_because = None;
+            s.say(&format!("station starting as {callsign}"));
+        }
+        let thread = std::thread::Builder::new()
+            .name("aether-fm".into())
+            .spawn(move || {
+                let why = loop {
+                    // a card a run: a setting that needs a restart starts the station again
+                    let (card, feed) =
+                        ExternalCard::new(&AudioConfig::default(), "the radio interface (USB)");
+                    if let Ok(mut f) = feeds.lock() {
+                        *f = Some(feed);
+                    }
+                    let ended = run_embedded(Embedded {
+                        config: path.clone(),
+                        audio: Box::new(card),
+                        ptt: Box::new(AppPtt(Arc::clone(&keyer))),
+                        stop: Arc::clone(&stop),
+                    });
+                    match ended {
+                        Ok(Ended::Restart) if !stop.load(Ordering::SeqCst) => {
+                            if let Ok(mut s) = shared.lock() {
+                                s.say("station restarting for a setting");
+                            }
+                        }
+                        Ok(_) => break None,
+                        Err(why) => break Some(why),
+                    }
+                };
+                if let Ok(mut f) = feeds.lock() {
+                    *f = None;
+                }
+                if let Ok(mut s) = shared.lock() {
+                    match &why {
+                        Some(w) => s.say(&format!("station stopped: {w}")),
+                        None => s.say("station stopped"),
+                    }
+                    s.stopped_because = why;
+                }
+            })
+            .map_err(failed)?;
+        *self.station.lock().map_err(failed)? = Some(thread);
+        Ok(())
+    }
+
+    /// Stops the station: a session under way is ended on the air first.
+    pub fn stop(&self) {
+        self.listen(false);
+        if let Ok(stop) = self.stop.lock() {
+            if let Some(s) = stop.as_ref() {
+                s.store(true, Ordering::SeqCst);
+            }
+        }
+        let thread = self.station.lock().ok().and_then(|mut t| t.take());
+        if let Some(t) = thread {
+            let _ = t.join();
+        }
+        if let Ok(mut f) = self.feed.lock() {
+            *f = None;
+        }
+    }
+
+    /// Whether the station runs.
+    pub fn running(&self) -> bool {
+        self.station
+            .lock()
+            .ok()
+            .and_then(|t| t.as_ref().map(|t| !t.is_finished()))
+            .unwrap_or(false)
+    }
+
+    /// Audio the interface captured: 48 kHz mono floats; `lost` frames it skipped before them.
+    pub fn captured(&self, audio: Vec<u8>, lost: u32) {
+        if let Ok(f) = self.feed.lock() {
+            if let Some(feed) = f.as_ref() {
+                feed.captured(&from_bytes(&audio), lost as usize);
+            }
+        }
+    }
+
+    /// What the interface plays next: `frames` 48 kHz mono floats, silence where nothing is
+    /// queued. `delay_s` is how long after now the first of them leaves the device.
+    pub fn fill(&self, frames: u32, delay_s: f64) -> Vec<u8> {
+        let mut out = vec![0.0f32; frames as usize];
+        if let Ok(f) = self.feed.lock() {
+            if let Some(feed) = f.as_ref() {
+                feed.fill(&mut out, delay_s);
+            }
+        }
+        to_bytes(&out)
+    }
+
+    /// The interface went away (`Some`, why) or came back (`None`): the station keys nothing
+    /// while it is gone.
+    pub fn set_fault(&self, fault: Option<String>) {
+        if let Ok(f) = self.feed.lock() {
+            if let Some(feed) = f.as_ref() {
+                feed.set_fault(fault);
+            }
+        }
+    }
+
+    /// Asks the station `method` with `params` (JSON), as its control API takes them, and
+    /// answers its result's JSON (a refusal is the error, in the station's words): `status`, `beacon`, `tune`, `config.set`, `heard.list` and the rest.
+    pub fn ask(&self, method: String, params: String) -> Result<String, PhoneError> {
+        let body: Value = if params.trim().is_empty() {
+            json!({})
+        } else {
+            serde_json::from_str(&params).map_err(failed)?
+        };
+        let url = format!("http://127.0.0.1:{CONTROL_PORT}/v1/{method}");
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .timeout_global(Some(Duration::from_secs(15)))
+            .http_status_as_error(false)
+            .build()
+            .into();
+        let mut answer = agent
+            .post(&url)
+            .send_json(&body)
+            .map_err(|e| failed(format!("the station does not answer: {e}")))?;
+        let text = answer.body_mut().read_to_string().map_err(failed)?;
+        let v: Value = serde_json::from_str(&text).map_err(failed)?;
+        if v["ok"] == true {
+            Ok(v["result"].to_string())
+        } else {
+            Err(failed(
+                v["error"]["message"]
+                    .as_str()
+                    .map_or_else(|| v["error"].to_string(), str::to_owned),
+            ))
+        }
+    }
+
+    /// What the station and the mailbox have said, oldest first.
+    pub fn lines(&self) -> Vec<String> {
+        self.shared
+            .lock()
+            .map(|s| s.lines.iter().cloned().collect())
+            .unwrap_or_default()
+    }
+
+    /// What the station is doing.
+    pub fn state(&self) -> RadioState {
+        let running = self.running();
+        let s = self.shared.lock();
+        match s {
+            Ok(s) => RadioState {
+                running,
+                stopped_because: s.stopped_because.clone(),
+                calling: s.calling.clone(),
+                listening: s.listening,
+                listen_note: s.listen_note.clone(),
+            },
+            Err(_) => RadioState {
+                running,
+                stopped_because: None,
+                calling: None,
+                listening: false,
+                listen_note: None,
+            },
+        }
+    }
+
+    /// The gateways' FM channels, nearest first.
+    pub fn fm_channels(&self) -> Result<Vec<FmChannel>, PhoneError> {
+        let store = Store::open(&self.home).map_err(failed)?;
+        let mut out = Vec::new();
+        for g in store.gateways_ranked() {
+            let Some(callsign) = g["callsign"].as_str() else {
+                continue;
+            };
+            for c in g["channels"].as_array().into_iter().flatten() {
+                if c["modem"].as_str() != Some("aether-fm") {
+                    continue;
+                }
+                let Some(dial_hz) = c["dial_hz"].as_u64() else {
+                    continue;
+                };
+                out.push(FmChannel {
+                    callsign: callsign.to_owned(),
+                    dial_hz,
+                    width_hz: c["bandwidth_hz"].as_u64(),
+                    scan_s: c["scan_s"].as_u64(),
+                    km: g["km"].as_f64(),
+                });
+            }
+        }
+        Ok(out)
+    }
+
+    /// Puts a message in the radio outbox, for the next call to a gateway or a station.
+    pub fn queue(&self, draft: Draft) -> Result<String, PhoneError> {
+        let _g = self.mailbox.lock().map_err(failed)?;
+        let mut store = Store::open(&self.home).map_err(failed)?;
+        let me = store.me().map_err(failed)?;
+        let split = |s: &str| -> Vec<String> {
+            s.split([',', ';'])
+                .map(|a| radiopost::address::lowercase(a.trim()))
+                .filter(|a| !a.is_empty())
+                .collect()
+        };
+        let to = split(&draft.to);
+        if to.is_empty() {
+            return Err(failed("say who it is for"));
+        }
+        let message = radiopost_client::compose::Draft {
+            from: me.address.clone(),
+            to,
+            cc: split(&draft.cc),
+            date: now(),
+            subject: draft.subject.clone(),
+            body: radiopost_client::compose::normalise(&draft.text),
+            files: draft
+                .attachments
+                .iter()
+                .map(|a| radiopost_client::compose::File {
+                    name: a.name.clone(),
+                    media_type: a.mime.clone(),
+                    data: a.bytes.clone(),
+                })
+                .collect(),
+            priority: 0,
+            reply_to: None,
+            form: None,
+        }
+        .message()
+        .map_err(failed)?;
+        let id = store.queue(&message).map_err(failed)?;
+        Ok(id.text())
+    }
+
+    /// The radio mailbox's folder, newest first.
+    pub fn folder(&self, folder: RadioFolder) -> Result<Vec<RadioMessage>, PhoneError> {
+        let store = Store::open(&self.home).map_err(failed)?;
+        let ids: Vec<_> = match folder {
+            RadioFolder::Inbox => store.inbox.iter().map(|a| a.id).collect(),
+            RadioFolder::Outbox => store.outbox.iter().map(|w| w.id).collect(),
+            RadioFolder::Sent => store.sent.clone(),
+        };
+        let templates = radiopost_client::templates::held(&self.home);
+        let mut out: Vec<RadioMessage> = ids
+            .iter()
+            .filter_map(|id| store.message(id).ok().map(|m| (id, m)))
+            .map(|(id, m)| {
+                let map = m.map();
+                RadioMessage {
+                    id: id.text(),
+                    from: m.from().unwrap_or("").to_owned(),
+                    to: m.recipients().join(", "),
+                    subject: text_of(map, key::SUBJECT),
+                    date: map
+                        .get(key::DATE)
+                        .and_then(radiopost::cbor::Value::as_u64)
+                        .unwrap_or(0),
+                    text: radiopost_client::compose::text_of(&m, &templates),
+                }
+            })
+            .collect();
+        out.sort_by_key(|m| std::cmp::Reverse(m.date));
+        Ok(out)
+    }
+
+    /// Calls the gateway `callsign` on its FM channel `dial_hz` and carries a session: what
+    /// waits goes, mail for the account comes. Blocks until the session is over; returns what
+    /// it did, in words.
+    pub fn call_gateway(
+        &self,
+        callsign: String,
+        dial_hz: u64,
+        scan_s: Option<u64>,
+    ) -> Result<String, PhoneError> {
+        self.call(&callsign, Kind::Gateway, Some(dial_hz), scan_s)
+    }
+
+    /// Calls the station `callsign` (P2P) on `dial_hz`, or where the radio is.
+    pub fn call_station(
+        &self,
+        callsign: String,
+        dial_hz: Option<u64>,
+    ) -> Result<String, PhoneError> {
+        self.call(&callsign, Kind::Station, dial_hz, None)
+    }
+
+    /// Ends the call or session under way: `now` aborts, else it closes when what is under way
+    /// has gone.
+    pub fn hang_up(&self, now: bool) {
+        self.hang_up
+            .ask(if now { Stop::Abort } else { Stop::Disconnect });
+    }
+
+    /// Turns P2P listening on or off: while on, calls to this callsign are answered, one after
+    /// another, until it is turned off.
+    pub fn listen(&self, on: bool) {
+        let mut slot = match self.listen_stop.lock() {
+            Ok(s) => s,
+            Err(_) => return,
+        };
+        if !on {
+            if let Some(stop) = slot.take() {
+                stop.store(true, Ordering::SeqCst);
+            }
+            return;
+        }
+        if slot.is_some() {
+            return;
+        }
+        let stop = Arc::new(AtomicBool::new(false));
+        *slot = Some(Arc::clone(&stop));
+        let home = self.home.clone();
+        let shared = Arc::clone(&self.shared);
+        let mut opts = options(&self.hang_up);
+        opts.stop = Some(Arc::clone(&stop));
+        if let Ok(mut s) = shared.lock() {
+            s.listening = true;
+            s.say("listening for P2P calls");
+        }
+        let _ = std::thread::Builder::new()
+            .name("p2p-listen".into())
+            .spawn(move || {
+                let said = Arc::clone(&shared);
+                let mut say = move |line: &str| {
+                    if let Ok(mut s) = said.lock() {
+                        s.say(line);
+                    }
+                };
+                let told_to = Arc::clone(&shared);
+                let mut told = move |event: Listening| {
+                    let Ok(mut s) = told_to.lock() else { return };
+                    match event {
+                        Listening::Waiting(at) => {
+                            s.listen_note = Some(match at.dial_hz {
+                                Some(hz) => format!("answering on {}", mhz(hz)),
+                                None => "answering where the radio is".to_owned(),
+                            });
+                        }
+                        Listening::Called(who) => {
+                            s.say(&format!("{who} called"));
+                            s.calling = Some(who);
+                        }
+                        Listening::Ended(result) => {
+                            s.calling = None;
+                            s.say(&ended_words(&result));
+                        }
+                        Listening::Held(why) => {
+                            s.listen_note = Some(format!("cannot listen: {why}"));
+                        }
+                    }
+                };
+                session::keep_listening(&home, &opts, &mut say, &mut told);
+                if let Ok(mut s) = shared.lock() {
+                    s.listening = false;
+                    s.listen_note = None;
+                    s.say("stopped listening");
+                }
+            });
+    }
+}
+
+impl Radio {
+    fn call(
+        &self,
+        remote: &str,
+        kind: Kind,
+        dial_hz: Option<u64>,
+        scan_s: Option<u64>,
+    ) -> Result<String, PhoneError> {
+        if !self.running() {
+            return Err(failed("start the radio first"));
+        }
+        let was_listening = self.state().listening;
+        if was_listening {
+            self.listen(false);
+            // the listening connection lets go of the station before the call takes it
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        let remote = remote.trim().to_ascii_uppercase();
+        let result = {
+            let _g = self.mailbox.lock().map_err(failed)?;
+            let mut store = Store::open(&self.home).map_err(failed)?;
+            let mut opts = options(&self.hang_up);
+            opts.dial_hz = dial_hz;
+            opts.tune_back = false;
+            opts.call_s = scan_s;
+            self.hang_up.clear();
+            if let Ok(mut s) = self.shared.lock() {
+                s.calling = Some(remote.clone());
+                s.say(&format!(
+                    "calling {remote}{}",
+                    dial_hz
+                        .map(|h| format!(" on {}", mhz(h)))
+                        .unwrap_or_default()
+                ));
+            }
+            let shared = Arc::clone(&self.shared);
+            let mut say = move |line: &str| {
+                if let Ok(mut s) = shared.lock() {
+                    s.say(line);
+                }
+            };
+            session::call(&mut store, &remote, kind, &opts, &mut say)
+        };
+        let words = ended_words(&result);
+        if let Ok(mut s) = self.shared.lock() {
+            s.calling = None;
+            s.say(&words);
+        }
+        if was_listening {
+            self.listen(true);
+        }
+        result.map(|_| words).map_err(failed)
+    }
+}
+
+fn mhz(hz: u64) -> String {
+    format!("{:.4} MHz", hz as f64 / 1e6)
+}
+
+fn ended_words(result: &Result<session::Report, String>) -> String {
+    match result {
+        Err(why) => format!("the call failed: {why}"),
+        Ok(r) => {
+            let mut words = match &r.failed {
+                Some(why) => format!("session with {} ended: {why}", r.remote),
+                None => format!("session with {} done", r.remote),
+            };
+            words.push_str(&format!(
+                "; {} sent, {} received",
+                r.delivered.len(),
+                r.received.len()
+            ));
+            words
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct NoKey;
+
+    impl Keyer for NoKey {
+        fn key(&self) -> Option<String> {
+            None
+        }
+        fn unkey(&self) -> Option<String> {
+            None
+        }
+        fn describe(&self) -> String {
+            "nothing (test)".into()
+        }
+    }
+
+    /// The station the app writes starts on the FM air, answers its control API on the
+    /// loopback, and stops when told.
+    #[test]
+    fn the_station_runs_on_the_fm_air_and_stops() {
+        let dir = std::env::temp_dir().join(format!("rp-android-radio-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = write_station(&dir, "KK4ODA", "EM73").expect("written");
+        // written again with another callsign, only its line changes
+        write_station(&dir, "N0CALL", "").expect("rewritten");
+        let text = std::fs::read_to_string(&path).expect("read");
+        assert!(text.contains("callsign = \"N0CALL\""), "{text}");
+        assert!(text.contains("grid = \"EM73\""), "{text}");
+
+        let (card, feed) = ExternalCard::new(&AudioConfig::default(), "test");
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopping = Arc::clone(&stop);
+        let station = std::thread::spawn(move || {
+            run_embedded(Embedded {
+                config: path,
+                audio: Box::new(card),
+                ptt: Box::new(AppPtt(Arc::new(NoKey))),
+                stop: stopping,
+            })
+        });
+        let radio = Radio::new(dir.display().to_string());
+        let mut status = None;
+        for _ in 0..100 {
+            feed.captured(&[0.0; 960], 0);
+            let mut out = [0.0f32; 960];
+            feed.fill(&mut out, 0.02);
+            if let Ok(s) = radio.ask("status".into(), String::new()) {
+                status = Some(s);
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        let status: Value =
+            serde_json::from_str(&status.expect("the station answered")).expect("json");
+        assert_eq!(status["air"], "fm", "{status}");
+        stop.store(true, Ordering::SeqCst);
+        let ended = station.join().expect("joined");
+        assert!(matches!(ended, Ok(Ended::Done)), "{ended:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

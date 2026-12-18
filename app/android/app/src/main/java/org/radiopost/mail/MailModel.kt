@@ -113,6 +113,14 @@ class MailModel(app: Application) : AndroidViewModel(app) {
         if (secrets.password() != null) sent = phone.list(Folder.SENT, null)
     }
 
+    /** Puts the message in the radio's outbox: it goes at the next gateway or P2P call over FM. */
+    fun sendByRadio(draft: Draft, done: () -> Unit) = launchWork {
+        org.radiopost.radio.Station.radioOf(getApplication()).queue(draft)
+        said = "in the radio's outbox: it goes at the next call on the Radio tab"
+        addresses = phone.addresses()
+        withContext(Dispatchers.Main) { done() }
+    }
+
     fun dropWaiting(index: Int) = launchWork {
         phone.dropWaiting(index.toUInt())
         waiting = phone.waiting()

@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Inbox
+import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.Outbox
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
@@ -102,7 +103,7 @@ class MailActivity : ComponentActivity() {
     }
 }
 
-private enum class Tab { INBOX, SENT, WRITE, ACCOUNT }
+private enum class Tab { INBOX, SENT, WRITE, RADIO, ACCOUNT }
 
 /** A reply or forward to start the composer from. */
 private data class Start(val to: String = "", val subject: String = "", val text: String = "")
@@ -140,6 +141,7 @@ private fun App(model: MailModel) {
                 NavigationBarItem(tab == Tab.INBOX, { tab = Tab.INBOX }, { Icon(Icons.Filled.Inbox, null) }, label = { Text("Inbox") })
                 NavigationBarItem(tab == Tab.SENT, { tab = Tab.SENT }, { Icon(Icons.Filled.Outbox, null) }, label = { Text("Sent") })
                 NavigationBarItem(tab == Tab.WRITE, { start = Start(); tab = Tab.WRITE }, { Icon(Icons.Filled.Edit, null) }, label = { Text("Write") })
+                NavigationBarItem(tab == Tab.RADIO, { tab = Tab.RADIO }, { Icon(Icons.Filled.Radio, null) }, label = { Text("Radio") })
                 NavigationBarItem(tab == Tab.ACCOUNT, { tab = Tab.ACCOUNT }, { Icon(Icons.Filled.AccountCircle, null) }, label = { Text("Account") })
             }
         },
@@ -155,6 +157,7 @@ private fun App(model: MailModel) {
                 tab == Tab.INBOX -> Folder(model, model.inbox, inbox = true)
                 tab == Tab.SENT -> Folder(model, model.sent, inbox = false)
                 tab == Tab.WRITE -> Write(model, start) { tab = Tab.INBOX }
+                tab == Tab.RADIO -> org.radiopost.radio.RadioScreen()
                 tab == Tab.ACCOUNT -> AccountScreen(model)
             }
         }
@@ -334,6 +337,11 @@ private fun Write(model: MailModel, start: Start, sent: () -> Unit) {
                 model.send(Draft(to, cc, subject, text, attached.toList())) { sent() }
             }, enabled = to.isNotBlank() && !model.busy) {
                 Icon(Icons.AutoMirrored.Filled.Send, null); Text(" Send")
+            }
+            OutlinedButton(onClick = {
+                model.sendByRadio(Draft(to, cc, subject, text, attached.toList())) { sent() }
+            }, enabled = to.isNotBlank() && !model.busy) {
+                Icon(Icons.Filled.Radio, null); Text(" By radio")
             }
         }
     }

@@ -20,8 +20,9 @@ path = "src/bin/uniffi-bindgen.rs"
 
 [dependencies]
 uniffi = { version = "0.33", features = ["cli"] }
-aether-phy-fm = { git = "https://github.com/KK4ODA/aether-hf", rev = "a43246b6dc9d17d9f41bdd4f8482f8f420fabe23" }
-aether-link = { git = "https://github.com/KK4ODA/aether-hf", rev = "a43246b6dc9d17d9f41bdd4f8482f8f420fabe23" }
+aether-phy-fm = { git = "https://github.com/KK4ODA/aether-hf", rev = "25a0ce19136deaad0c1a928fb20409fe737321a1" }
+aether-link = { git = "https://github.com/KK4ODA/aether-hf", rev = "25a0ce19136deaad0c1a928fb20409fe737321a1" }
+aetherd = { git = "https://github.com/KK4ODA/aether-hf", rev = "25a0ce19136deaad0c1a928fb20409fe737321a1" }
 radiopost-client = { path = "../../client" }
 radiopost = { path = "../../../core/radiopost" }
 radiopost-api = { path = "../../../core/api" }

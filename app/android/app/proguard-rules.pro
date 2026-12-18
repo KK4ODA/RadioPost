@@ -4,3 +4,4 @@
 -keep class * extends com.sun.jna.** { *; }
 -keep class uniffi.** { *; }
 -dontwarn java.awt.**
+-keep class org.radiopost.radio.** { *; }

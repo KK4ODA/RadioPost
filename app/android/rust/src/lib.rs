@@ -27,6 +27,7 @@ use aether_phy_fm::{
 uniffi::setup_scaffolding!();
 
 pub mod phone;
+pub mod radio;
 
 /// The audio rate every function takes and gives, samples a second.
 pub const RATE: u32 = 48_000;
@@ -122,6 +123,7 @@ impl Modem {
             answers: Some(false),
             position: None,
             levels: None,
+            chat: false,
         };
         let header = DataHeader {
             kind: DataKind::Beacon,
