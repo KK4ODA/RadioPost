@@ -222,6 +222,11 @@ pub trait System: Send + Sync {
     ///
     /// It could not be arranged.
     fn eject_after_exit(&self, root: &Path) -> Result<(), String>;
+    /// What went wrong the last time this computer was asked something (PowerShell refused or
+    /// gave no answer in time), for the page to say; none once an answer came again.
+    fn trouble(&self) -> Option<String> {
+        None
+    }
 }
 
 /// A computer described in JSON: for the tests, and for showing the panel on another system.

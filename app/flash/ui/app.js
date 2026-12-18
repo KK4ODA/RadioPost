@@ -273,8 +273,11 @@ async function refresh() {
     return;
   }
   said.hidden = true;
+  const trouble = $("trouble");
+  trouble.hidden = !state.trouble;
+  trouble.textContent = state.trouble ? `Windows did not answer: ${state.trouble}` : "";
   $("version").textContent = state.version;
-  $("who").textContent = `${state.computer} · ${state.edition}`;
+  $("who").textContent = `${state.computer} · ${state.edition}${state.runs_from ? ` · from ${state.runs_from}` : ""}`;
   renderStick(state.stick);
   renderJob(state.job);
 }

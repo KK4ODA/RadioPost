@@ -170,6 +170,19 @@ fn powershell_command(script: &str) -> Command {
 
 static ASKED: AtomicU32 = AtomicU32::new(0);
 
+/// The longest a question to PowerShell may take: on a managed laptop endpoint security may
+/// hold it, and a request waiting on it had left the page with nothing to show.
+const ASK_LIMIT: Duration = Duration::from_secs(20);
+
+/// What went wrong with the last question, said on the page.
+static TROUBLE: Mutex<Option<String>> = Mutex::new(None);
+
+fn say_trouble(what: Option<String>) {
+    *TROUBLE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = what;
+}
+
 /// Runs a script whose answer it writes with `Set-Content -LiteralPath $env:FLASH_OUT`, and reads
 /// that answer back. `env` are variables for the script (paths go this way, never in its text).
 fn ask(script: &str, env: &[(&str, &str)]) -> Option<String> {
@@ -183,10 +196,42 @@ fn ask(script: &str, env: &[(&str, &str)]) -> Option<String> {
     for (k, v) in env {
         command.env(k, v);
     }
-    let status = command.status();
+    let finished = match command.spawn() {
+        Ok(mut child) => {
+            let began = Instant::now();
+            loop {
+                match child.try_wait() {
+                    Ok(Some(_)) => break Ok(()),
+                    Ok(None) if began.elapsed() < ASK_LIMIT => {
+                        std::thread::sleep(Duration::from_millis(50));
+                    }
+                    Ok(None) => {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        break Err(format!(
+                            "PowerShell gave no answer in {} s (security software on this computer may be holding it)",
+                            ASK_LIMIT.as_secs()
+                        ));
+                    }
+                    Err(e) => break Err(format!("PowerShell could not be watched: {e}")),
+                }
+            }
+        }
+        Err(e) => Err(format!("Windows did not start PowerShell: {e}")),
+    };
     let text = std::fs::read(&out).ok();
     let _ = std::fs::remove_file(&out);
-    status.ok()?;
+    if let Err(e) = finished {
+        say_trouble(Some(e));
+        return None;
+    }
+    if text.is_none() {
+        say_trouble(Some(
+            "PowerShell ran but wrote no answer (it may be blocked or restricted here)".into(),
+        ));
+        return None;
+    }
+    say_trouble(None);
     let text = String::from_utf8_lossy(&text?).into_owned();
     Some(text.trim_start_matches('\u{feff}').trim().to_owned())
 }
@@ -603,6 +648,13 @@ impl System for Windows {
             .spawn()
             .map(drop)
             .map_err(|e| format!("could not open Manage BitLocker: {e}"))
+    }
+
+    fn trouble(&self) -> Option<String> {
+        TROUBLE
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
     }
 
     fn eject_after_exit(&self, root: &Path) -> Result<(), String> {
