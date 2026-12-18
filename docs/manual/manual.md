@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.106.0 |
+| **Version** | 1.107.0 |
 | **Updated** | 2026-12-18 |
 | **Describes** | RadioPost 0.1.0-beta.65 |
 | **Licence** | CC BY 4.0 |
@@ -898,7 +898,9 @@ computer: RadioPost fetches it only when you ask, since a tile of a degree squar
 1 map tile, about 5 MB*.
 Paths over 150 km are not worked out.
 
-Click **Terrain** on the line to see the path. The drawing shows the ground between you, with the
+Click **Terrain** on the line to see the path. The card opens at once, and a running bar with
+*Working out the path…* shows while RadioPost reads the terrain; it shows again when you try
+another height. The drawing shows the ground between you, with the
 Earth's bulge added, the straight line between the two antennas, and below it the dashed line of
 60 % of the first Fresnel zone, which a path wants clear. A dot marks where the ground comes
 closest, or stands highest above the line. The table gives the link budget each way: what reaches
@@ -926,7 +928,9 @@ one as a measurement.
 **The terrain map.** Under the world map, **Terrain map** shows you and the VHF gateways of the
 view whose records say where their antennas are, over the ground as the terrain on this computer
 shows it: hills lit from the north-west, drawn twice as steep as they are so that gentle country
-still shows, and the sea pale blue. Where no terrain is held it is left empty. A line runs from you
+still shows, and the sea pale blue. Drawing it takes a few seconds over a large area: a running bar
+with *Drawing the terrain…* shows over the map until the shading is in. Where no terrain is held it
+is left empty. A line runs from you
 to each gateway, in the colour of its chance: green *likely to work*, amber *may work*, red
 *unlikely to work*, grey dashes where the path is not worked out yet. A triangle marks where a path
 is obstructed, amber where the ground is inside the Fresnel zone and red where it rises above the
@@ -4164,3 +4168,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.104.0 | 2026-12-16 | [Section 6](#6-the-radiopost-window), [section 8](#8-calling-a-gateway): **Radio** lists the Aether radios on this computer by name and air, with **Other modem…** for the **Modem** box, in place of the **Modem** box alone; picking a gateway's channel picks the radio that runs it. Figure 9 and the Station box retaken. |
 | 1.105.0 | 2026-12-17 | [Section 14](#14-when-the-internet-is-down), [section 19](#the-gateway-on-its-own-and-beside-the-client), [section 21](#your-own-mail-at-your-gateway): the gateway listens on a local link (127.0.0.1:8622) and the client on the same computer calls it there with no radio, so its operator collects the mail held for them while the Internet is down. |
 | 1.106.0 | 2026-12-18 | [Section 4.1](#41-running-from-a-usb-stick), [section 12](#updates): RadioPost runs from a USB stick: a file named `portable` beside the program keeps everything in a `data` folder beside it, and updates are off there. |
+| 1.107.0 | 2026-12-18 | [Section 8.1](#81-choose-a-gateway): a running bar while the terrain map is drawn (*Drawing the terrain…*) and while a path is worked out (*Working out the path…*). |

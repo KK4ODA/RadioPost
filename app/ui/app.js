@@ -2567,7 +2567,10 @@ function showArea(rows) {
   const vhf = rows.filter((gw) => gw.site && gw.terrain && gw.terrain.state !== "far");
   $("area-card").hidden = !here || !vhf.length;
   if ($("area-card").hidden) return;
-  if (!areaMap) areaMap = new AreaMap($("area-map"), {onPick: (c) => pickGateway(c, "area")});
+  if (!areaMap) {
+    areaMap = new AreaMap($("area-map"), {onPick: (c) => pickGateway(c, "area"),
+                                          onLoading: (on) => waiting("area-loading", on)});
+  }
   areaMap.picked = pickedGateway;
   areaMap.show({here, gateways: vhf});
   // the notice the licence of the data held asks for, under the picture drawn from it
@@ -2952,21 +2955,46 @@ function terrainLine(gw, t) {
       + `answering ${pct(l.there)} of calls at this hour: ${pct(l.chance)} in all`}));
 }
 
+// a bar that runs while the panel works, shown only when the wait passes a quarter of a second
+const waitTimers = new Map();
+function waiting(id, on) {
+  clearTimeout(waitTimers.get(id));
+  waitTimers.delete(id);
+  if (on) waitTimers.set(id, setTimeout(() => { $(id).hidden = false; }, 250));
+  else $(id).hidden = true;
+}
+
+let terrainAsked = 0;  // the latest path asked for: a slider moved twice answers once
 async function openTerrain(callsign, dial) {
+  const card = $("terrain-card");
+  const another = !terrainShown || terrainShown.callsign !== callsign || terrainShown.dial !== dial;
   terrainShown = {callsign, dial};
   const agl = terrainAgl == null ? "" : `&agl=${terrainAgl}`;
+  const asked = ++terrainAsked;
+  // the card opens at once, the path to come under its bar; a height tried keeps the last drawing
+  if (card.hidden || another) {
+    $("terrain-title").textContent = `Terrain to ${callsign} on ${mhzOf(dial)} MHz`;
+    for (const id of ["terrain-words", "terrain-notice"]) $(id).textContent = "";
+    $("terrain-judged").hidden = true;
+    $("terrain-fetch").hidden = true;
+  }
+  const opening = card.hidden;
+  card.hidden = false;
+  if (opening) card.scrollIntoView({block: "nearest"});
+  waiting("terrain-loading", true);
   let t;
   try {
     t = await api(`terrain/path?callsign=${encodeURIComponent(callsign)}&dial=${dial}${agl}`);
   } catch (e) {
-    toast(e.message, true);
+    if (asked === terrainAsked) {
+      waiting("terrain-loading", false);
+      toast(e.message, true);
+    }
     return;
   }
+  if (asked !== terrainAsked) return;
+  waiting("terrain-loading", false);
   renderTerrain(t);
-  const card = $("terrain-card");
-  const opening = card.hidden;
-  card.hidden = false;
-  if (opening) card.scrollIntoView({block: "nearest"});
 }
 
 function renderTerrain(t) {
@@ -3121,6 +3149,8 @@ function wireTerrain() {
   $("terrain-close").addEventListener("click", () => {
     $("terrain-card").hidden = true;
     terrainShown = null;
+    terrainAsked++;
+    waiting("terrain-loading", false);
   });
   // worked out again as the slider moves, once it rests a moment
   const agl = $("terrain-agl");

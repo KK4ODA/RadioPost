@@ -761,6 +761,20 @@ li.forgotten, tr.forgotten td { text-decoration: line-through; color: var(--mute
 #learning-card h2 { margin: 0 0 6px; }
 #learning-card label.check { margin: 6px 0 10px; }
 
+/* a wait with no measure of its own: a bar that runs while the panel works (the terrain map, a path) */
+.loading { display: flex; align-items: center; gap: 10px; margin: 8px 0; font-size: 13px; color: var(--muted); }
+.loading .bar { position: relative; flex: none; width: 160px; height: 6px; border-radius: 3px; overflow: hidden;
+                background: var(--line); }
+.loading .bar::after { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 40%; border-radius: 3px;
+                       background: var(--accent); animation: loading-run 1.2s ease-in-out infinite; }
+@keyframes loading-run { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+.loading.over { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); margin: 0;
+                padding: 10px 14px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
+.area-wrap { position: relative; }
+@media (prefers-reduced-motion: reduce) {
+  .loading .bar::after { animation: none; width: 100%; opacity: .5; }
+}
+
 /* the terrain map (choosing a gateway, §16.2) */
 #area-map { display: block; width: 100%; max-height: 62vh; aspect-ratio: 1; margin-top: 8px;
             border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
