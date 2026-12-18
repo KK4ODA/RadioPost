@@ -10,31 +10,31 @@ checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
 name = "aether-chat"
-version = "0.3.0-beta.11"
-source = "git+https://github.com/KK4ODA/aether-hf?rev=25a0ce19136deaad0c1a928fb20409fe737321a1#25a0ce19136deaad0c1a928fb20409fe737321a1"
+version = "0.3.0-beta.12"
+source = "git+https://github.com/KK4ODA/aether-hf?rev=b95836ccd15f4876e230ba263bad84697e4701cd#b95836ccd15f4876e230ba263bad84697e4701cd"
 
 [[package]]
 name = "aether-fec"
-version = "0.3.0-beta.11"
-source = "git+https://github.com/KK4ODA/aether-hf?rev=25a0ce19136deaad0c1a928fb20409fe737321a1#25a0ce19136deaad0c1a928fb20409fe737321a1"
+version = "0.3.0-beta.12"
+source = "git+https://github.com/KK4ODA/aether-hf?rev=b95836ccd15f4876e230ba263bad84697e4701cd#b95836ccd15f4876e230ba263bad84697e4701cd"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "aether-link"
-version = "0.3.0-beta.11"
-source = "git+https://github.com/KK4ODA/aether-hf?rev=25a0ce19136deaad0c1a928fb20409fe737321a1#25a0ce19136deaad0c1a928fb20409fe737321a1"
+version = "0.3.0-beta.12"
+source = "git+https://github.com/KK4ODA/aether-hf?rev=b95836ccd15f4876e230ba263bad84697e4701cd#b95836ccd15f4876e230ba263bad84697e4701cd"
 
 [[package]]
 name = "aether-packet"
-version = "0.3.0-beta.11"
-source = "git+https://github.com/KK4ODA/aether-hf?rev=25a0ce19136deaad0c1a928fb20409fe737321a1#25a0ce19136deaad0c1a928fb20409fe737321a1"
+version = "0.3.0-beta.12"
+source = "git+https://github.com/KK4ODA/aether-hf?rev=b95836ccd15f4876e230ba263bad84697e4701cd#b95836ccd15f4876e230ba263bad84697e4701cd"
 
 [[package]]
 name = "aether-phy"
-version = "0.3.0-beta.11"
-source = "git+https://github.com/KK4ODA/aether-hf?rev=25a0ce19136deaad0c1a928fb20409fe737321a1#25a0ce19136deaad0c1a928fb20409fe737321a1"
+version = "0.3.0-beta.12"
+source = "git+https://github.com/KK4ODA/aether-hf?rev=b95836ccd15f4876e230ba263bad84697e4701cd#b95836ccd15f4876e230ba263bad84697e4701cd"
 dependencies = [
  "aether-fec",
  "rustfft",
@@ -43,8 +43,8 @@ dependencies = [
 
 [[package]]
 name = "aether-phy-fm"
-version = "0.3.0-beta.11"
-source = "git+https://github.com/KK4ODA/aether-hf?rev=25a0ce19136deaad0c1a928fb20409fe737321a1#25a0ce19136deaad0c1a928fb20409fe737321a1"
+version = "0.3.0-beta.12"
+source = "git+https://github.com/KK4ODA/aether-hf?rev=b95836ccd15f4876e230ba263bad84697e4701cd#b95836ccd15f4876e230ba263bad84697e4701cd"
 dependencies = [
  "aether-fec",
  "aether-phy",
@@ -53,8 +53,8 @@ dependencies = [
 
 [[package]]
 name = "aetherd"
-version = "0.3.0-beta.11"
-source = "git+https://github.com/KK4ODA/aether-hf?rev=25a0ce19136deaad0c1a928fb20409fe737321a1#25a0ce19136deaad0c1a928fb20409fe737321a1"
+version = "0.3.0-beta.12"
+source = "git+https://github.com/KK4ODA/aether-hf?rev=b95836ccd15f4876e230ba263bad84697e4701cd#b95836ccd15f4876e230ba263bad84697e4701cd"
 dependencies = [
  "aether-chat",
  "aether-fec",
