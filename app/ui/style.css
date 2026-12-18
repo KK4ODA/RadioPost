@@ -835,3 +835,6 @@ ul.checks li[data-state="warn"]::before { content: "!"; color: var(--busy); }
 ul.checks li[data-state="bad"]::before { content: "\2717"; color: var(--bad); }
 ul.checks li .fix { display: block; color: var(--muted); font-size: 13px; }
 #sm-radios .row { align-items: center; }
+
+/* the device grant's QR code: its own pixels, never smoothed, at most a phone's reach across */
+.grant-qr { display: block; width: 216px; height: auto; image-rendering: pixelated; margin: 0.5rem 0; }

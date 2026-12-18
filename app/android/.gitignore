@@ -1,0 +1,7 @@
+/rust/target/
+/app/build/
+/build/
+/.gradle/
+/local.properties
+/app/src/main/jniLibs/
+/app/src/main/java/uniffi/

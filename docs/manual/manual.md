@@ -5,9 +5,9 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.108.0 |
+| **Version** | 1.109.0 |
 | **Updated** | 2026-12-18 |
-| **Describes** | RadioPost 0.1.0-beta.67 |
+| **Describes** | RadioPost 0.1.0-beta.68 |
 | **Licence** | CC BY 4.0 |
 
 This manual shows you how to send and receive email by radio with RadioPost, how to run a
@@ -490,12 +490,14 @@ with no code from the operator. The enrolled one makes a **grant**: a long text,
 device and for 10 minutes. Each device gets its own key and its own credential.
 
 1. On the enrolled computer, in **Setup**, click **Add a device**. The grant appears with the time
-   it runs out. Click **Copy**.
-2. Bring the text to the new device: paste it into a message to yourself, a note shared between
-   your devices, or a file. Never send it by radio: anyone who has it before it is used can add a
-   device to your account.
-3. On the new device, open RadioPost. On **Setup**, under *Enroll with your post office*, choose
-   **Another of my devices**, paste the grant into **Grant**, and click **Enroll**.
+   it runs out, as a QR code and as text.
+2. On a phone with RadioPost for Android, tap **Join my account**, then **Scan the QR code**,
+   and point the camera at the code. The phone joins the account there and then.
+3. On another computer, click **Copy** and bring the text to it: paste it into a message to
+   yourself, a note shared between your devices, or a file. Never send it by radio: anyone who
+   has it before it is used can add a device to your account. Open RadioPost there. On **Setup**,
+   under *Enroll with your post office*, choose **Another of my devices**, paste the grant into
+   **Grant**, and click **Enroll**.
 
 The new device takes the address, callsign and rights of the one that made the grant. It finds
 the post office from the grant itself. Setup says *… added at … by another of its devices*.
@@ -4177,3 +4179,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.106.0 | 2026-12-18 | [Section 4.1](#41-running-from-a-usb-stick), [section 12](#updates): RadioPost runs from a USB stick: a file named `portable` beside the program keeps everything in a `data` folder beside it, and updates are off there. |
 | 1.107.0 | 2026-12-18 | [Section 9](#9-reading-your-mail): a held attachment too large for radio even alone says *too large to send by radio: read it by email* in place of **Ask on the next call**; what a gateway says during a call shows on screen as *The gateway says: …*. |
 | 1.108.0 | 2026-12-18 | [Section 8.1](#81-choose-a-gateway): a running bar while the terrain map is drawn (*Drawing the terrain…*) and while a path is worked out (*Working out the path…*). |
+| 1.109.0 | 2026-12-18 | Section 5.5: **Add a device** shows the grant as a QR code too, for RadioPost for Android to scan. |
