@@ -521,6 +521,9 @@ def to_message(raw: bytes, ctx: dict[str, Any]) -> tuple[dict[str, Any], bool]:
     else:
         for (n, t, d), ref in zip(found, ctx.get("held_refs", []), strict=False):
             held.append({"name": n, "type": t, "size": len(d), "ref": ref})
+            # no message can bring it by radio (§2.5): marked so a client does not offer it
+            if len(d) > ctx["max_air_bytes"]:
+                held[-1]["too_large"] = True
     if files:
         fields["files"] = files
     flags = (1 if trimmed else 0) | (2 if held else 0)
@@ -536,7 +539,7 @@ def to_message(raw: bytes, ctx: dict[str, Any]) -> tuple[dict[str, Any], bool]:
 
 
 def file_map(f: dict[str, Any]) -> dict[int, Any]:
-    keys = {"name": 1, "type": 2, "data": 3, "size": 3, "ref": 4}
+    keys = {"name": 1, "type": 2, "data": 3, "size": 3, "ref": 4, "too_large": 5}
     return {keys[k]: v for k, v in f.items()}
 
 

@@ -17,6 +17,7 @@ const ALONE = new URLSearchParams(location.search).has("compose");
 
 let folder = "inbox";
 let logNext = 0;
+let logRead = false;
 let meAddress = "";
 let lastState = "idle";
 let myDevice = "";  // this device's public key, base64url, as the post office writes keys
@@ -2285,8 +2286,26 @@ function showTransfer(a, p) {
   mini.title = [head, $("t-out").textContent, $("t-in").textContent, left].filter(Boolean).join("\n");
 }
 
+// A held attachment the post office marked too large for radio (RP-6 §2.4 step 5): no message
+// can bring it, so there is nothing to ask for.
+function tooLargeNote() {
+  const note = el("span", {class: "note warn",
+    title: "The post office cannot send this attachment by radio, even in a message of its own: "
+      + "it is over the largest message the radio path carries. Read it in your email."});
+  note.textContent = "too large to send by radio: read it by email";
+  return note;
+}
+
 async function readLog() {
   const {lines, next} = await api(`log?since=${logNext}`);
+  // what a gateway said in a NOTICE during a call (RP-3 §5.7) shows on screen too, not only in
+  // the log; the log read when the page opens is history, so it is not shown again
+  if (logRead) {
+    for (const l of lines) {
+      if (l.startsWith("notice: ")) toast(`The gateway says: ${l.slice(8)}`, true);
+    }
+  }
+  logRead = true;
   logNext = next;
   if (!lines.length) return;
   const log = $("log");
@@ -4509,7 +4528,9 @@ async function answer(how, id = reading.id) {
   $("c-held").replaceChildren(...a.held.map((f) => {
     const li = document.createElement("li");
     li.textContent = `Not included: ${f.name} (${f.type}, ${f.size} bytes), held at the post office`;
-    if (a.can_ask) {
+    if (f.too_large) {
+      li.append(", ", tooLargeNote());
+    } else if (a.can_ask) {
       const ask = document.createElement("button");
       ask.type = "button";
       ask.textContent = f.asked ? "Asked for" : "Ask on the next call";
@@ -4610,6 +4631,10 @@ async function openMessage(id, from = {folder}) {
   $("r-held").replaceChildren(...m.held.map((f) => {
     const li = document.createElement("li");
     li.textContent = `${f.name} (${f.type}, ${f.size} bytes), held at the post office `;
+    if (f.too_large) {
+      li.append(tooLargeNote());
+      return li;
+    }
     const ask = document.createElement("button");
     ask.type = "button";
     ask.textContent = f.asked ? "Asked for" : "Ask on the next call";

@@ -950,6 +950,16 @@ pub fn to_message(raw: &[u8], ctx: &Arrival<'_>) -> Result<Converted, String> {
             held.push((*r, f.name.clone(), f.kind.clone(), f.data.clone()));
         }
     }
+    // Step 5: a held attachment that no message can bring by radio (§2.5), its data alone over
+    // `max_air_bytes` in the form air forms are served in, is marked so (RP-2 key 5).
+    let too_large = |data: &[u8]| {
+        let alone = if ctx.compress {
+            data.len().min(radiopost::message::deflated_len(data))
+        } else {
+            data.len()
+        };
+        alone as u64 > ctx.max_air_bytes
+    };
     let replied = email.in_reply_to().as_text().map(bracketed);
     if let Some(original) = replied.and_then(|r| (ctx.sent)(&r)) {
         entries.push((key::REPLY_TO, Value::bytes(&original)));
@@ -964,12 +974,16 @@ pub fn to_message(raw: &[u8], ctx: &Arrival<'_>) -> Result<Converted, String> {
             Value::Array(
                 held.iter()
                     .map(|(r, name, k, data)| {
-                        Value::int_map(vec![
+                        let mut file = vec![
                             (1, Value::text(name)),
                             (2, Value::text(k)),
                             (3, Value::Uint(data.len() as u64)),
                             (4, Value::bytes(r)),
-                        ])
+                        ];
+                        if too_large(data) {
+                            file.push((5, Value::Bool(true)));
+                        }
+                        Value::int_map(file)
                     })
                     .collect(),
             ),

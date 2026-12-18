@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.106.0 |
+| **Version** | 1.107.0 |
 | **Updated** | 2026-12-18 |
 | **Describes** | RadioPost 0.1.0-beta.65 |
 | **Licence** | CC BY 4.0 |
@@ -1173,6 +1173,13 @@ message. Under it you see *held at the post office* and the button **Ask on the 
 1. Click **Ask on the next call**.
 2. Call a gateway. It answers that your files are coming in a new message.
 3. Call again. The files come in a message from `postmaster@` your post office.
+
+A file larger than the largest message the radio path carries (64 kB at radiopost.org) cannot come
+by radio at all, even in a message of its own. In its place the reader says *too large to send by
+radio: read it by email*, and there is no button. A message held before RadioPost 0.1.0-beta.66
+has no such mark and still shows the button; if you ask, the gateway answers that the attachment
+is too large, and nothing comes. What a gateway says during a call, such as this, shows at the
+bottom right of the window as *The gateway says: …*, and in the log.
 
 **The Waiting folder** shows what waited at your post office at your last call to a gateway.
 Tick a message to fetch it on the next call, whatever **Fetch** says. A message a cut-off gateway
@@ -4164,3 +4171,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.104.0 | 2026-12-16 | [Section 6](#6-the-radiopost-window), [section 8](#8-calling-a-gateway): **Radio** lists the Aether radios on this computer by name and air, with **Other modem…** for the **Modem** box, in place of the **Modem** box alone; picking a gateway's channel picks the radio that runs it. Figure 9 and the Station box retaken. |
 | 1.105.0 | 2026-12-17 | [Section 14](#14-when-the-internet-is-down), [section 19](#the-gateway-on-its-own-and-beside-the-client), [section 21](#your-own-mail-at-your-gateway): the gateway listens on a local link (127.0.0.1:8622) and the client on the same computer calls it there with no radio, so its operator collects the mail held for them while the Internet is down. |
 | 1.106.0 | 2026-12-18 | [Section 4.1](#41-running-from-a-usb-stick), [section 12](#updates): RadioPost runs from a USB stick: a file named `portable` beside the program keeps everything in a `data` folder beside it, and updates are off there. |
+| 1.107.0 | 2026-12-18 | [Section 9](#9-reading-your-mail): a held attachment too large for radio even alone says *too large to send by radio: read it by email* in place of **Ask on the next call**; what a gateway says during a call shows on screen as *The gateway says: …*. |

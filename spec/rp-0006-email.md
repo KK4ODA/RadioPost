@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | **Status** | Stable |
-| **Version** | 1.5.0 |
-| **Updated** | 2026-11-30 |
+| **Version** | 1.6.0 |
+| **Updated** | 2026-12-18 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | **Depends on** | RP-0, RP-1, RP-2, RP-5 |
@@ -138,7 +138,9 @@ message (RP-2) for the radio, once, and gives it the account's next **serial** (
 5. **Attachments.** All are carried in `files` if the message's air form, with them, stays within
    the account's `attach_bytes` (RP-5 §6.3), and never more than the post office's `max_air_bytes`
    (RP-5 §4.1). Otherwise each is listed under `held` with its name, its type, its decoded size and
-   the post office's `ref`, and `held` is set in `flags`. Photos (`image/jpeg`, `image/png`,
+   the post office's `ref`, and `held` is set in `flags`. A held attachment whose data alone, in the
+   form the post office serves air forms (compressed or not, RP-5 §5.3), is larger than
+   `max_air_bytes` is marked `too_large` (RP-2 §2, key 5): no message can bring it (§2.5). Photos (`image/jpeg`, `image/png`,
    `image/heic`, `image/webp`) SHOULD first be re-encoded as JPEG at most 640 pixels on the long
    side.
 6. **Priority.** 0. Only a RadioPost sender can mark a message priority or emergency (§4).
@@ -540,3 +542,4 @@ and the session files.
 | 1.3.0 | 2026-11-24 | §3.1: a form's positions get a map link each in the email, an OpenStreetMap link and a `geo:` URI (RFC 5870) under `Maps:` after the form's lines ([the forms design](../docs/design/06-forms.md), step 3; the author's choice of both links). Test vectors: `shelter3-storm` and `shelter3-206` and the zooms (`map_zooms`) in `email-out.json`. MINOR, announced (RP-0 §8.4): a SHOULD; a post office that writes no maps still sends the form's text. Post offices should add them. |
 | 1.4.0 | 2026-11-26 | §2.6: mail a user submits from a mail program is refused at `DATA` (`554 5.7.1`) when a recipient is an account here and §2.1 finds it encrypted or carrying an executable attachment; a submission with no recipient here is the mail server's alone. §5.2 names both places. Such mail had become a RadioPost message unjudged, so a user could put encrypted mail on the air, against §97.113(a)(4). Test vectors: `submissions` in `email-door.json`. MINOR, announced (RP-0 §8.4): nothing another program sends or reads changes; a post office that makes messages of submitted mail should add the refusal. |
 | 1.5.0 | 2026-11-30 | §2.7, email to a list ([lists](../docs/design/08-lists.md) §9, D55): a list has an address at the mail server, which keeps nothing; the door takes a list's mail from its senders alone, shown by DMARC or DKIM for the `From:` domain, and a submission from a sender signed in as its `From:` address; the post office makes one RadioPost message for every account here and delivers it as list mail by radio; each member who did not have the email gets the list's copy, from the list's address with the sender in `Reply-To:` and a `List-Id:`. §2.1, §2.6 and §5.2 name lists. Email to a list had been refused at the mail server, so a coordinator with the Internet and no radio could not write to one, and a member's reply to all by email lost the list. Test vectors: `email-door.json`'s `lists` and `list_submissions`, `lists.json`'s `email`. MINOR, announced (RP-0 §8.4): a post office that holds no lists does nothing new; one that holds them should take their email. |
+| 1.6.0 | 2026-12-18 | §2.4 step 5: a held attachment that cannot travel by radio even alone is marked `too_large` (RP-2 1.6.0). A user had asked for a 450 kB PDF on the air, and §2.5 refused it, as it must, with nothing in the message to warn them. Test vectors: `maria-too-large` in `email-in.json`. MINOR, announced (RP-0 §8.4): a post office should mark such attachments; what §2.5 refuses is unchanged. |
