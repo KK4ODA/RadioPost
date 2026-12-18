@@ -5,8 +5,9 @@
 
 The programs are built from a few hundred crates, and most of their licences (MIT, BSD, ISC,
 Apache 2.0) ask that their notice travel with a binary made from them. This reads `cargo
-metadata` for the three workspaces that ship (`core/`, every member: the tools and the
-adapters; `app/src-tauri/`, RadioPost; `app/gateway/src-tauri/`, RadioPost Gateway), follows
+metadata` for the four workspaces that ship (`core/`, every member: the tools and the
+adapters; `app/src-tauri/`, RadioPost; `app/gateway/src-tauri/`, RadioPost Gateway;
+`app/flash/src-tauri/`, RadioPost Flash), follows
 the shipped packages' dependencies (normal and build, not dev; every platform, so one file
 serves every installer and archive), and writes each crate's own licence and notice files as
 the crate ships them. Crates that ship the same text share one copy. The release puts the file
@@ -35,6 +36,7 @@ SHIPPED: list[tuple[Path, set[str] | None]] = [
     (ROOT / "core" / "Cargo.toml", None),
     (ROOT / "app" / "src-tauri" / "Cargo.toml", {"radiopost-app"}),
     (ROOT / "app" / "gateway" / "src-tauri" / "Cargo.toml", {"radiopost-gateway-app"}),
+    (ROOT / "app" / "flash" / "src-tauri" / "Cargo.toml", {"radiopost-flash-app"}),
 ]
 PRODUCT = "RadioPost"
 OWN = (

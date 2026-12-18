@@ -192,6 +192,14 @@ jobs:
         shell: bash
         run: npx --yes @tauri-apps/cli@2 build --bundles ${{ matrix.bundles }} --config "$GATEWAY"
 
+      # RadioPost Flash: one program file, no installer, Windows only. It copies itself to the
+      # stick it makes and runs from there, so it is the file itself that is released
+      - name: RadioPost Flash
+        if: runner.os == 'Windows'
+        working-directory: app/flash/src-tauri
+        shell: bash
+        run: npx --yes @tauri-apps/cli@2 build --no-bundle
+
       - name: The command-line tools
         working-directory: core
         run: >
@@ -246,6 +254,9 @@ jobs:
               cp "$f.sig" "out/${name}_${VERSION}_aarch64.app.tar.gz.sig"
             done
           done
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            cp app/flash/src-tauri/target/release/radiopost-flash-app.exe "out/RadioPost-Flash-${VERSION}.exe"
+          fi
           # as GitHub would publish them: no spaces in a file's name
           for f in out/*\ *; do [ -e "$f" ] && mv "$f" "${f// /.}"; done
           ls -l out
@@ -332,7 +343,9 @@ jobs:
           Anyway in System Settings, Privacy & Security. The tools archive holds radiopost, radiopost-aether,
           radiopost-tcp, radiopost-mercury, radiopost-vara, radiopost-packet, radiopost-ardop, rpmi-loopback, radiopost-issue, radiopost-tester,
           radiopost-gateway, radiopost-po and radiopost-test-service; radiopost-tools-linux-arm64.zip is
-          that archive for a Raspberry Pi or another 64-bit ARM Linux. RadioPost-Manual-<version>.pdf is the user's manual
+          that archive for a Raspberry Pi or another 64-bit ARM Linux. RadioPost-Flash-<version>.exe
+          makes a USB stick of an operator's ham programs, set up, for a Windows laptop without
+          admin rights (Windows only; one file, nothing to install). RadioPost-Manual-<version>.pdf is the user's manual
           for this release, and RadioPost-Server-Guide-<version>.pdf the guide to running a post
           office. SHA256SUMS lists every file's checksum."
           # RP-0 §8.4: each change to a Stable specification since the previous release, named

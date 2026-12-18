@@ -2,9 +2,10 @@
 """The applications' icons: an envelope under radio arcs, on a tile.
 
 The client's is graphite with two arcs; the gateway's is blue with three, a station that answers.
-Writes each desktop application's icons (`app/src-tauri/icons/`, `app/gateway/src-tauri/icons/`:
-PNGs, a Windows ICO and a macOS ICNS) and its panel's favicon (`app/ui/icon.svg`,
-`app/gateway/ui/icon.svg`) from one geometry. Standard library only. The PNGs are drawn at 512
+RadioPost Flash's is the gateway's blue with a USB stick that carries the envelope. Writes each
+desktop application's icons (`app/src-tauri/icons/`, `app/gateway/src-tauri/icons/`,
+`app/flash/src-tauri/icons/`: PNGs, a Windows ICO and a macOS ICNS) and its panel's favicon
+(`icon.svg` in each `ui` folder) from one geometry. Standard library only. The PNGs are drawn at 512
 pixels, two samples a side, and the smaller ones averaged down from it.
 
     python tools/figures/icons.py           # write them
@@ -34,6 +35,7 @@ class Variant:
     tile: tuple[int, int, int]
     ink: tuple[int, int, int]
     arcs: tuple[float, ...]  # radii
+    stick: bool = False  # Flash's stick in place of the envelope under arcs
 
 
 INK = (0xE3, 0xE6, 0xE9)  # the panels' light text on dark
@@ -50,6 +52,14 @@ GATEWAY = Variant(
     tile=(0x1D, 0x5F, 0xA8),  # the panels' accent blue
     ink=(0xFF, 0xFF, 0xFF),
     arcs=(0.12, 0.22, 0.32),
+)
+FLASH = Variant(
+    icons=ROOT / "app" / "flash" / "src-tauri" / "icons",
+    favicon=ROOT / "app" / "flash" / "ui" / "icon.svg",
+    tile=GATEWAY.tile,
+    ink=GATEWAY.ink,
+    arcs=(),
+    stick=True,
 )
 
 # The geometry, in a unit square, y down.
@@ -81,11 +91,55 @@ SEGMENTS = [
 ]
 
 
+# Flash's stick: its plug, its body (rounded), and a small envelope on the body
+PLUG = (0.375, 0.133, 0.625, 0.289)
+BODY = (0.266, 0.289, 0.734, 0.867)
+BODY_RADIUS = 0.0625
+LETTER = (0.359, 0.484, 0.641, 0.688)
+LETTER_TIP = (0.5, 0.602)
+
+
+def box_segments(box: tuple[float, float, float, float]) -> list:
+    left, top, right, bottom = box
+    return [
+        ((left, top), (right, top)),
+        ((right, top), (right, bottom)),
+        ((right, bottom), (left, bottom)),
+        ((left, bottom), (left, top)),
+    ]
+
+
+STICK_SEGMENTS = [
+    *box_segments(PLUG),
+    *box_segments(LETTER),
+    ((LETTER[0], LETTER[1]), LETTER_TIP),
+    (LETTER_TIP, (LETTER[2], LETTER[1])),
+]
+
+
+def rounded_outline_distance(x: float, y: float, box: tuple, radius: float) -> float:
+    """Distance from a point to the outline of a box with rounded corners."""
+    left, top, right, bottom = box
+    cx, cy = (left + right) / 2, (top + bottom) / 2
+    hx, hy = (right - left) / 2 - radius, (bottom - top) / 2 - radius
+    qx, qy = abs(x - cx) - hx, abs(y - cy) - hy
+    outside = math.hypot(max(qx, 0.0), max(qy, 0.0))
+    inside = min(max(qx, qy), 0.0)
+    return abs(outside + inside - radius)
+
+
 def in_tile(x: float, y: float) -> bool:
     lo, hi = TILE_BOX
     cx = min(max(x, lo + TILE_RADIUS), hi - TILE_RADIUS)
     cy = min(max(y, lo + TILE_RADIUS), hi - TILE_RADIUS)
     return math.hypot(x - cx, y - cy) <= TILE_RADIUS
+
+
+def stick_inked(x: float, y: float) -> bool:
+    half = STROKE / 2
+    if rounded_outline_distance(x, y, BODY, BODY_RADIUS) <= half:
+        return True
+    return any(segment_distance(x, y, a, b) <= half for a, b in STICK_SEGMENTS)
 
 
 def inked(x: float, y: float, arcs: tuple[float, ...]) -> bool:
@@ -112,7 +166,7 @@ def render(size: int, samples: int, v: Variant) -> bytes:
                     y = (row + (i + 0.5) / samples) / size
                     if in_tile(x, y):
                         tile += 1
-                        ink += inked(x, y, v.arcs)
+                        ink += stick_inked(x, y) if v.stick else inked(x, y, v.arcs)
             if tile == 0:
                 out += b"\0\0\0\0"
                 continue
@@ -217,6 +271,26 @@ def icns_pixels(data: bytes) -> list[bytes]:
     return out
 
 
+def stick_svg() -> list[str]:
+    def p(v: float) -> str:
+        return f"{v * 64:g}"
+
+    def rect(box: tuple, radius: float = 0.0) -> str:
+        left, top, right, bottom = box
+        rx = f' rx="{p(radius)}"' if radius else ""
+        return (
+            f'<rect x="{p(left)}" y="{p(top)}" width="{p(right - left)}" '
+            f'height="{p(bottom - top)}"{rx}/>'
+        )
+
+    tip = (
+        f"M{p(LETTER[0])} {p(LETTER[1])}"
+        f"L{p(LETTER_TIP[0])} {p(LETTER_TIP[1])}"
+        f"L{p(LETTER[2])} {p(LETTER[1])}"
+    )
+    return [rect(PLUG), rect(BODY, BODY_RADIUS), rect(LETTER), f'<path d="{tip}"/>']
+
+
 def svg(v: Variant) -> str:
     def p(v: float) -> str:
         return f"{v * 64:g}"
@@ -233,15 +307,23 @@ def svg(v: Variant) -> str:
         )
     ink = "#{:02x}{:02x}{:02x}".format(*v.ink)
     tile = "#{:02x}{:02x}{:02x}".format(*v.tile)
+    drawing = (
+        stick_svg()
+        if v.stick
+        else [
+            f'<rect x="{p(LEFT)}" y="{p(TOP)}" width="{p(RIGHT - LEFT)}" '
+            f'height="{p(BOTTOM - TOP)}"/>',
+            f'<path d="{flap}"/>',
+            *arcs,
+        ]
+    )
     return (
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">\n'
         "<!-- SPDX-License-Identifier: CC-BY-4.0. Drawn by tools/figures/icons.py. -->\n"
         f'<rect x="{p(lo)}" y="{p(lo)}" width="{p(side)}" height="{p(side)}" '
         f'rx="{p(TILE_RADIUS)}" fill="{tile}"/>\n'
         f'<g fill="none" stroke="{ink}" stroke-width="{p(STROKE)}" stroke-linecap="round" '
-        'stroke-linejoin="round">\n'
-        f'<rect x="{p(LEFT)}" y="{p(TOP)}" width="{p(RIGHT - LEFT)}" height="{p(BOTTOM - TOP)}"/>\n'
-        f'<path d="{flap}"/>\n' + "\n".join(arcs) + "\n</g>\n</svg>\n"
+        'stroke-linejoin="round">\n' + "\n".join(drawing) + "\n</g>\n</svg>\n"
     )
 
 
@@ -289,7 +371,7 @@ def write(v: Variant, check: bool) -> list[Path]:
 
 def main() -> int:
     check = "--check" in sys.argv[1:]
-    wrong = [path for v in (CLIENT, GATEWAY) for path in write(v, check)]
+    wrong = [path for v in (CLIENT, GATEWAY, FLASH) for path in write(v, check)]
     for path in wrong:
         print(f"{path.relative_to(ROOT)} is not what icons.py draws", file=sys.stderr)
     return 1 if wrong else 0

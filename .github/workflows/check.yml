@@ -100,6 +100,14 @@ jobs:
         working-directory: core
         run: cargo clippy --all-targets --all-features -- -D warnings
 
+      # RadioPost Flash's Windows side (the registry, PowerShell) compiles only for Windows:
+      # checked here for that target, since no job runs on Windows
+      - name: Lint Flash for Windows
+        working-directory: core
+        run: |
+          rustup target add x86_64-pc-windows-gnu
+          cargo clippy -p radiopost-flash --all-targets --target x86_64-pc-windows-gnu -- -D warnings
+
       - name: The library, the adapters and the client against the vectors
         working-directory: core
         run: cargo test --locked
@@ -129,6 +137,8 @@ jobs:
           node --check "$RUNNER_TEMP/map.mjs"
           cp app/ui/terrain.js "$RUNNER_TEMP/terrain.mjs"
           node --check "$RUNNER_TEMP/terrain.mjs"
+          cp app/flash/ui/app.js "$RUNNER_TEMP/flash.mjs"
+          node --check "$RUNNER_TEMP/flash.mjs"
 
       - name: The client's world map against cases worked by hand
         run: node tools/map/check.mjs
@@ -143,6 +153,7 @@ jobs:
         include:
           - { name: desktop, dir: app/src-tauri }
           - { name: gateway, dir: app/gateway/src-tauri }
+          - { name: flash, dir: app/flash/src-tauri }
     steps:
       - uses: actions/checkout@v7
 

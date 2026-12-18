@@ -1,3 +1,6 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 # Names the documentation uses as words, not code.
-doc-valid-idents = ["RadioPost", "Data2G", "COSE_Sign1", "Sig_structure", ".."]
+doc-valid-idents = [
+    "RadioPost", "Data2G", "COSE_Sign1", "Sig_structure", "BitLocker", "DigiRig", "VarAC", "JS8Call",
+    "ActiveX", "ProgID", "..",
+]

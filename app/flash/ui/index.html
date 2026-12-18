@@ -1,0 +1,63 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MIT OR Apache-2.0 -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RadioPost Flash</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header class="top">
+    <div class="brand" title="RadioPost Flash: your ham programs on a USB stick, set up, for another Windows laptop">RadioPost Flash <span class="version" id="version"></span></div>
+    <div class="who" id="who" title="This computer, and its Windows"></div>
+  </header>
+
+  <main>
+    <section id="stick-view" hidden>
+      <div class="interface" id="interface" title="The radio interface plugged into this laptop. Each program is set to its COM port and sound card as it starts">
+        <span id="interface-line"></span>
+        <select id="interface-pick" class="narrow" title="Several interfaces are plugged in: pick the one on the radio. Flash remembers it for this laptop" hidden></select>
+      </div>
+      <p class="card notice" id="stale" hidden></p>
+      <div class="tiles" id="tiles"></div>
+      <div class="row end">
+        <span class="note" id="eject-note"></span>
+        <button id="eject" title="Asks every program on the stick to close, then lets the stick go: nothing of them stays on this laptop">Eject</button>
+      </div>
+    </section>
+
+    <section id="make-view">
+      <h1 id="make-title">Make a stick</h1>
+      <div class="card">
+        <h2 title="The programs on this computer that Flash can copy, set up as they are here">Programs on this computer</h2>
+        <div class="row"><button id="scan" title="Looks again for the programs on this computer">Look again</button></div>
+        <ul class="picks" id="picks"></ul>
+        <p class="note" id="not-yet" title="Ham programs Flash recognises but cannot copy yet: a program goes on the list once it ran from a stick on a laptop without admin rights" hidden></p>
+      </div>
+      <div class="card">
+        <h2 title="The USB stick to copy to. BitLocker To Go protects it if it is lost">Stick</h2>
+        <div class="row">
+          <select id="drive" class="narrow" title="The removable drives plugged in"></select>
+          <button class="quiet" id="drives" title="Looks again for removable drives">Look again</button>
+        </div>
+        <p class="note" id="drive-line"></p>
+        <div class="row" id="bitlocker-row" hidden>
+          <button id="bitlocker" title="Opens Windows' own Turn on BitLocker for this drive. Come back here once it says the drive is encrypting">Turn on BitLocker…</button>
+        </div>
+        <label class="check" id="unencrypted-row" title="This Windows cannot turn BitLocker on. Without it, anyone who finds the stick can read your settings and your programs' registrations" hidden>
+          <input type="checkbox" id="unencrypted"> Copy without encryption (this Windows cannot encrypt)
+        </label>
+        <div class="row">
+          <button class="primary" id="copy" title="Copies the programs ticked to the stick, set up as they are here. A stick that has them already is brought up to date">Copy to the stick</button>
+          <button id="cancel" title="Stops the copy" hidden>Stop</button>
+        </div>
+        <div class="bar" id="bar" hidden><div id="bar-fill"></div></div>
+        <p class="note" id="job-line"></p>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

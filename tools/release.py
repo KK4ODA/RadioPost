@@ -2,7 +2,7 @@
 """RadioPost's one version number, in every place it is written.
 
 Every program of a release carries the release's version (`0.1.0-beta.5`): the core workspace, the
-two desktop applications, their lockfiles, the server guide's download link, and the release the
+three desktop applications, their lockfiles, the server guide's download link, and the release the
 user's manual and the server guide describe (their headers' **Describes** row). The apps compare
 it with the update channel's to say when a newer release is out.
 
@@ -30,15 +30,18 @@ MANIFESTS = [
     ROOT / "core" / "Cargo.toml",  # [workspace.package]: every member inherits it
     ROOT / "app" / "src-tauri" / "Cargo.toml",
     ROOT / "app" / "gateway" / "src-tauri" / "Cargo.toml",
+    ROOT / "app" / "flash" / "src-tauri" / "Cargo.toml",
 ]
 LOCKFILES = [
     ROOT / "core" / "Cargo.lock",
     ROOT / "app" / "src-tauri" / "Cargo.lock",
     ROOT / "app" / "gateway" / "src-tauri" / "Cargo.lock",
+    ROOT / "app" / "flash" / "src-tauri" / "Cargo.lock",
 ]
 TAURI_CONFIGS = [
     ROOT / "app" / "src-tauri" / "tauri.conf.json",
     ROOT / "app" / "gateway" / "src-tauri" / "tauri.conf.json",
+    ROOT / "app" / "flash" / "src-tauri" / "tauri.conf.json",
 ]
 GUIDE = ROOT / "docs" / "user" / "post-office.md"
 GUIDE_LINK = re.compile(r"(releases/download/v)([^/]+)(/radiopost-tools-linux-x64\.zip)")

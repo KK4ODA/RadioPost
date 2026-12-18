@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+[package]
+name = "radiopost-flash"
+description = "RadioPost Flash: copies an operator's ham programs to a USB stick and starts them from it on a laptop without admin rights."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "radiopost-flash"
+path = "src/main.rs"
+
+[dependencies]
+semver = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+tiny_http = "0.12"
+
+# the registry (the uninstall list, the classes a VB6 program's controls registered), read through
+# a safe API: the workspace forbids unsafe code
+[target.'cfg(windows)'.dependencies]
+winreg = "0.55"
+
+[lints]
+workspace = true

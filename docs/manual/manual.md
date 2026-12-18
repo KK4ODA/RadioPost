@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.109.0 |
+| **Version** | 1.110.0 |
 | **Updated** | 2026-12-18 |
 | **Describes** | RadioPost 0.1.0-beta.68 |
 | **Licence** | CC BY 4.0 |
@@ -347,6 +347,57 @@ home in `data\home`, and `radiopost.exe update` refuses there. A home given with
 
 Aether runs from the same stick in the same way: see Aether's manual,
 [Running from a USB stick](https://github.com/KK4ODA/aether-hf/blob/master/docs/manual/manual.md#running-from-a-usb-stick).
+
+### 4.2 A stick of your ham programs: RadioPost Flash
+
+RadioPost Flash copies the ham programs on your Windows computer to a USB stick, set up as you use
+them, so that they run on another Windows laptop without administrator rights and leave nothing
+on it. It copies RadioPost, Aether, Winlink Express, VARA HF, VARA FM and VarAC. Other ham programs
+it finds are listed as *not supported yet*. It copies programs and their settings only: the
+mailboxes on the stick start empty.
+
+Flash is one file, `RadioPost-Flash-<version>.exe`, on the release page beside the installers.
+It installs nothing. Windows may ask once: click **More info**, then **Run anyway**.
+
+To make a stick, on the computer where the programs are set up:
+
+1. Plug in the stick and start `RadioPost-Flash-<version>.exe`. **Programs on this computer**
+   lists what it found, with versions and sizes. Untick a program to leave it off. Aether must be
+   0.3.0-beta.9 or later and RadioPost 0.1.0-beta.65 or later: earlier copies cannot run from a
+   stick.
+2. Under **Stick**, pick the stick. Flash asks for BitLocker on the stick first, so that a lost
+   stick gives away no settings or registrations: **Turn on BitLocker…** opens Windows' BitLocker
+   settings, where the stick is under *BitLocker To Go*. Windows Home cannot encrypt a stick; there
+   Flash offers **Copy without encryption** instead.
+3. Click **Copy to the stick**. Flash puts the programs in `Programs`, its own program file at the
+   stick's top as `RadioPost Flash.exe`, and its notes in `Settings\flash.json`. VARA's controls,
+   which an installer registers in Windows, go beside VARA with a file that tells Windows where
+   they are, so VARA needs nothing registered on the laptop.
+
+On the laptop:
+
+1. Plug in the stick (a stick with BitLocker asks for its password), open it in File Explorer and
+   start `RadioPost Flash.exe`. The window shows a tile for each program.
+2. The line at the top names the radio interface plugged in, with its COM port and sound card.
+   With several plugged in, pick the one on the radio. With none, the programs keep the COM port
+   and sound card they used last.
+3. **Start** on a tile writes that interface's COM port and sound card into the program's settings,
+   and the stick's drive letter into its paths, then starts the program.
+4. When you are done, click **Eject**. Flash asks each program to close, as you would, and once
+   they have closed it closes itself and asks Windows to eject the stick. Pull the stick when
+   Windows says it is safe.
+
+The stick is a RadioPost device of its own: enroll it the first time, as in [4.1](#41-running-from-a-usb-stick).
+Windows may ask to let VARA on the network: **Cancel** is right, since the programs on the laptop
+reach VARA at 127.0.0.1 all the same.
+
+To bring the stick up to date, plug it into the computer that made it and start
+`RadioPost Flash.exe` from the stick: **Refresh this stick from this computer** copies the
+programs again. A stick not refreshed for 90 days says so on the laptop.
+
+A laptop that an employer or an agency manages may refuse a program started from a stick, or stop
+it as suspicious. Flash does not get around that: ask whoever manages the laptop to allow the
+programs.
 
 ## 5. Getting an account
 
@@ -4180,3 +4231,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.107.0 | 2026-12-18 | [Section 9](#9-reading-your-mail): a held attachment too large for radio even alone says *too large to send by radio: read it by email* in place of **Ask on the next call**; what a gateway says during a call shows on screen as *The gateway says: …*. |
 | 1.108.0 | 2026-12-18 | [Section 8.1](#81-choose-a-gateway): a running bar while the terrain map is drawn (*Drawing the terrain…*) and while a path is worked out (*Working out the path…*). |
 | 1.109.0 | 2026-12-18 | Section 5.5: **Add a device** shows the grant as a QR code too, for RadioPost for Android to scan. |
+| 1.110.0 | 2026-12-18 | [Section 4.2](#42-a-stick-of-your-ham-programs-radiopost-flash): RadioPost Flash, one program file that copies RadioPost, Aether, Winlink Express, VARA HF, VARA FM and VarAC to a USB stick, set up, and starts them on another Windows laptop without administrator rights, with the radio interface's COM port and sound card written in. |

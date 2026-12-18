@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+<!-- SPDX-License-Identifier: CC-BY-4.0. Drawn by tools/figures/icons.py. -->
+<rect x="3.84" y="3.84" width="56.32" height="56.32" rx="12.8" fill="#1d5fa8"/>
+<g fill="none" stroke="#ffffff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">
+<rect x="24" y="8.512" width="16" height="9.984"/>
+<rect x="17.024" y="18.496" width="29.952" height="36.992" rx="4"/>
+<rect x="22.976" y="30.976" width="18.048" height="13.056"/>
+<path d="M22.976 30.976L32 38.528L41.024 30.976"/>
+</g>
+</svg>
