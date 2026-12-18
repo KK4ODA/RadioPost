@@ -1494,12 +1494,13 @@ function showVersion(u, name) {
   if (!u) return;
   const at = u.checked
     ? new Date(u.checked * 1000).toLocaleString([], {dateStyle: "medium", timeStyle: "short"}) : "";
-  said.textContent = `This is ${name} ${u.current}. ` + (u.checking ? "Checking…"
+  said.textContent = `This is ${name} ${u.current}. ` + (u.off ? u.off
+    : u.checking ? "Checking…"
     : !u.checked ? "Not checked yet."
     : u.error ? `Checked ${at}, but the update channel could not be reached: ${u.error}`
     : u.offer ? `Checked ${at}: ${u.offer.version} is out, at the top of the window.`
     : `Checked ${at}: this is the newest.`);
-  $("updates-check").disabled = Boolean(u.checking);
+  $("updates-check").disabled = Boolean(u.checking || u.off);
 }
 
 // what the station's state says to the ear: a session up or ended, a call failed, a message

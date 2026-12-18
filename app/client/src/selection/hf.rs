@@ -519,7 +519,8 @@ impl Default for Hf {
 }
 
 impl Hf {
-    /// With the engine found by [`engine_dir`], its runs in the computer's temporary folder.
+    /// With the engine found by [`engine_dir`], its runs in the computer's temporary folder (in
+    /// `data/voacap` in portable mode).
     #[must_use]
     pub fn new() -> Self {
         Self::bundled(None)
@@ -529,7 +530,9 @@ impl Hf {
     /// one beside the program ([`engine_dir`]).
     #[must_use]
     pub fn bundled(bundled: Option<&Path>) -> Self {
-        let runs = std::env::temp_dir().join("radiopost-voacap");
+        // on a stick, the runs stay on it too
+        let runs = crate::portable::folder("voacap")
+            .unwrap_or_else(|| std::env::temp_dir().join("radiopost-voacap"));
         let engine = engine_dir(bundled).and_then(|dir| {
             VoacaplEngine::new(&dir, &runs)
                 .map(|e| Box::new(e) as Box<dyn PropagationEngine + Send + Sync>)

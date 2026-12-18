@@ -36,9 +36,13 @@ pub const KEEP: usize = 10;
 const LIMIT: u64 = 1 << 30;
 
 /// The usual folder for backups: `RadioPost backups` in the user's home folder, where one
-/// downloaded from the desk goes too (or in `fallback` when there is no home folder).
+/// downloaded from the desk goes too (or in `fallback` when there is no home folder);
+/// `data/RadioPost backups` beside the program in portable mode.
 #[must_use]
 pub fn folder(fallback: &Path) -> PathBuf {
+    if let Some(dir) = crate::portable::folder("RadioPost backups") {
+        return dir;
+    }
     std::env::var_os("HOME")
         .or_else(|| std::env::var_os("USERPROFILE"))
         .map_or_else(|| fallback.to_owned(), PathBuf::from)

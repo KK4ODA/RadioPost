@@ -5,8 +5,8 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.105.0 |
-| **Updated** | 2026-12-17 |
+| **Version** | 1.106.0 |
+| **Updated** | 2026-12-18 |
 | **Describes** | RadioPost 0.1.0-beta.64 |
 | **Licence** | CC BY 4.0 |
 
@@ -306,6 +306,47 @@ addresses or subjects of your mail.
 
 > **Note.** Each computer needs its own enrollment. Do not copy the `.radiopost` folder to a
 > second computer: two computers would then share one key.
+
+### 4.1 Running from a USB stick
+
+RadioPost can run from a USB stick on a Windows computer where it is not installed, without
+administrator rights, and leave nothing on that computer. A file named `portable` beside the
+program turns this on: RadioPost then keeps everything in a folder named `data` beside itself.
+
+1. On a Windows computer where RadioPost is installed, copy the folder `%LOCALAPPDATA%\RadioPost`
+   (paste that name into Explorer's address bar) to the stick.
+2. In the copy on the stick, make an empty file named `portable`, with no extension. In Notepad,
+   save an empty file as `"portable"`, with the quotes, so that Notepad adds no `.txt`.
+3. Start the RadioPost program in the copy on the stick: the `.exe` file that is not
+   `uninstall.exe`. Windows may ask once, as it does for the installer: click **More info**, then
+   **Run anyway**.
+
+The stick is a device of its own. The first time, RadioPost opens on **Getting started** with
+nothing in it. Enroll the stick as another of your devices
+([5.5](#55-adding-another-of-your-devices)), so that it has its own key and credential. Do not copy
+your `.radiopost` folder onto the stick: the stick and the computer would then share one key.
+
+In `data` on the stick, RadioPost keeps:
+
+- `home`: what `.radiopost` holds on an installed copy (your key, your credential, your mail, the
+  log `radiopost.log` and `aether-tokens.json`);
+- `Downloads`: the attachments you save;
+- `RadioPost backups`: the post office's backups, for an operator;
+- `terrain`: the terrain tiles;
+- `voacap`: the working files of the HF predictions;
+- `webview`: the window's own browser data.
+
+A copy on a stick does not update itself. **Setup**, **Updates** says so, and **Check for updates**
+is greyed. Refresh the stick from the computer it was made on: copy the program folder again over
+the old copy, and leave `data` as it is. Windows are not kept where you left them: each opens at
+its usual size.
+
+The command-line programs work the same way: `radiopost.exe` beside a `portable` file keeps its
+home in `data\home`, and `radiopost.exe update` refuses there. A home given with `--home` or
+`RADIOPOST_HOME` still wins.
+
+Aether runs from the same stick in the same way: see Aether's manual,
+[Running from a USB stick](https://github.com/KK4ODA/aether-hf/blob/master/docs/manual/manual.md#running-from-a-usb-stick).
 
 ## 5. Getting an account
 
@@ -1928,7 +1969,9 @@ enrolling fills them in.
 
 The version of RadioPost you are running, when it last asked for a newer release, and what it
 found. It asks when it opens and every six hours. **Check for updates** asks now. When a newer
-release is out, the line at the top of the window offers **Update and restart**.
+release is out, the line at the top of the window offers **Update and restart**. A copy run from a
+USB stick says that it is not updated by itself, and **Check for updates** is greyed
+([4.1](#41-running-from-a-usb-stick)).
 
 ### Manual and licences
 
@@ -4120,3 +4163,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.103.0 | 2026-12-16 | [Section 8](#8-calling-a-gateway): with an HF and an FM Aether radio on one computer, the channels of both are offered whatever **Modem** names, and a channel of the other air is tuned, keyed and called through the radio that runs it: *Worked through Aether HF at ws://127.0.0.1:8515/v1.* An Aether's air is read from its status, so an FM radio in **Modem** is Aether FM (it had been taken for Aether HF, and an HF channel's tune and tuner tone went to it). |
 | 1.104.0 | 2026-12-16 | [Section 6](#6-the-radiopost-window), [section 8](#8-calling-a-gateway): **Radio** lists the Aether radios on this computer by name and air, with **Other modem…** for the **Modem** box, in place of the **Modem** box alone; picking a gateway's channel picks the radio that runs it. Figure 9 and the Station box retaken. |
 | 1.105.0 | 2026-12-17 | [Section 14](#14-when-the-internet-is-down), [section 19](#the-gateway-on-its-own-and-beside-the-client), [section 21](#your-own-mail-at-your-gateway): the gateway listens on a local link (127.0.0.1:8622) and the client on the same computer calls it there with no radio, so its operator collects the mail held for them while the Internet is down. |
+| 1.106.0 | 2026-12-18 | [Section 4.1](#41-running-from-a-usb-stick), [section 12](#updates): RadioPost runs from a USB stick: a file named `portable` beside the program keeps everything in a `data` folder beside it, and updates are off there. |

@@ -57,8 +57,9 @@ pub(crate) fn write(path: &Path, bytes: &[u8]) -> Result<(), Error> {
     fs::rename(&tmp, path).map_err(|e| format!("cannot write {}: {e}", path.display()))
 }
 
-/// The client's home: the one given, else `$RADIOPOST_HOME`, else `.radiopost` in the user's home
-/// directory. The `radiopost` program and the desktop application share it.
+/// The client's home: the one given, else `$RADIOPOST_HOME`, else `data/home` beside the program
+/// in portable mode ([`crate::portable`]), else `.radiopost` in the user's home directory. The
+/// `radiopost` program and the desktop application share it.
 #[must_use]
 pub fn home(given: Option<&str>) -> PathBuf {
     if let Some(h) = given
@@ -66,6 +67,9 @@ pub fn home(given: Option<&str>) -> PathBuf {
         .or_else(|| std::env::var("RADIOPOST_HOME").ok())
     {
         return PathBuf::from(h);
+    }
+    if let Some(home) = crate::portable::folder("home") {
+        return home;
     }
     let base = std::env::var("HOME")
         .or_else(|_| std::env::var("USERPROFILE"))

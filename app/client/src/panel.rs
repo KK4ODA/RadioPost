@@ -417,7 +417,7 @@ impl Panel {
     /// given.
     #[must_use]
     pub fn new(home: &Path, ui: Option<PathBuf>) -> Panel {
-        Panel {
+        let panel = Panel {
             base: home.to_owned(),
             ui,
             activity: Arc::new(Mutex::new(Activity {
@@ -452,7 +452,12 @@ impl Panel {
             modem_named: Arc::default(),
             docs: radiopost_update::docs::beside_program(),
             asked: Arc::new(AtomicBool::new(false)),
+        };
+        // a copy run from a USB stick is refreshed from the computer it was made on
+        if crate::portable::is_portable() {
+            panel.updates.turn_off(crate::portable::NO_UPDATES);
         }
+        panel
     }
 
     /// The same panel, opening the manual and the licences from `dir`: the desktop application's
@@ -510,9 +515,13 @@ impl Panel {
         self
     }
 
-    /// The same panel, showing `updates` (the desktop application's own, which installs).
+    /// The same panel, showing `updates` (the desktop application's own, which installs); off,
+    /// as the panel's own, in a copy run from a USB stick.
     #[must_use]
     pub fn with_updates(mut self, updates: Arc<Watch>) -> Panel {
+        if crate::portable::is_portable() {
+            updates.turn_off(crate::portable::NO_UPDATES);
+        }
         self.updates = updates;
         self
     }

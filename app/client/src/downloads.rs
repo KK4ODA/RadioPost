@@ -25,9 +25,13 @@ const DEVICES: &[&str] = &[
 ];
 
 /// The usual folder for saved attachments: `Downloads` in the user's home folder (or in
-/// `fallback` when there is no home folder).
+/// `fallback` when there is no home folder); `data/Downloads` beside the program in portable
+/// mode, so a saved file stays on the stick.
 #[must_use]
 pub fn folder(fallback: &Path) -> PathBuf {
+    if let Some(dir) = crate::portable::folder("Downloads") {
+        return dir;
+    }
     std::env::var_os("HOME")
         .or_else(|| std::env::var_os("USERPROFILE"))
         .map_or_else(|| fallback.to_owned(), PathBuf::from)

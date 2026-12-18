@@ -753,6 +753,9 @@ fn run(words: &[String]) -> Result<(), Error> {
     };
     let args = Args::parse(rest)?;
     if command == "update" {
+        if radiopost_client::portable::is_portable() {
+            return Err(radiopost_client::portable::NO_UPDATES.into());
+        }
         // the programs beside this one, not the home: it opens none
         let exe = std::env::current_exe().map_err(|e| format!("where is this program: {e}"))?;
         let at = exe.parent().ok_or("this program is in no directory")?;
