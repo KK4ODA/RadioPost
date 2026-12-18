@@ -161,9 +161,24 @@ impl Panel {
         let mut body = String::new();
         let _ = request.as_reader().take(1 << 20).read_to_string(&mut body);
         let body: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
-        let (code, value) = match self.api(&method, path, &body) {
-            Ok(v) => (200, v),
-            Err(e) => (400, json!({"error": e})),
+        // a fault in one request is said on the page, not left as an empty answer
+        let answered = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            self.api(&method, path, &body)
+        }));
+        let (code, value) = match answered {
+            Ok(Ok(v)) => (200, v),
+            Ok(Err(e)) => (400, json!({"error": e})),
+            Err(fault) => {
+                let said = fault
+                    .downcast_ref::<String>()
+                    .map(String::as_str)
+                    .or_else(|| fault.downcast_ref::<&str>().copied())
+                    .unwrap_or("no message");
+                (
+                    500,
+                    json!({"error": format!("RadioPost Flash hit a fault ({path}): {said}")}),
+                )
+            }
         };
         let response = Response::from_string(value.to_string())
             .with_status_code(code)

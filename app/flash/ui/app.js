@@ -10,7 +10,13 @@ async function api(path, body) {
     : { method: "POST", headers: { "Content-Type": "application/json", "X-RadioPost": "1" },
         body: JSON.stringify(body) };
   const response = await fetch(`/api/${path}`, options);
-  const value = await response.json();
+  const text = await response.text();
+  let value = null;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    throw new Error(`no answer from RadioPost Flash for ${path} (HTTP ${response.status})`);
+  }
   if (!response.ok) throw new Error(value.error || response.statusText);
   return value;
 }

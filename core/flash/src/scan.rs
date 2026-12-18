@@ -128,7 +128,9 @@ pub fn scan(system: &dyn System) -> Scan {
 }
 
 fn starts_with(name: &str, start: &str) -> bool {
-    name.len() >= start.len() && name[..start.len()].eq_ignore_ascii_case(start)
+    // by bytes, but only where a character ends: "Intel® …" cut inside its ® had panicked
+    name.get(..start.len())
+        .is_some_and(|head| head.eq_ignore_ascii_case(start))
 }
 
 fn listed_as(r: &Recipe, name: &str) -> bool {
@@ -250,6 +252,11 @@ mod tests {
             },
             Installed {
                 name: "RadioPost Gateway".into(),
+                ..Installed::default()
+            },
+            // ® takes bytes 5 and 6: cut at "fldigi"'s six, a byte slice panicked
+            Installed {
+                name: "Intel® Graphics Command Center".into(),
                 ..Installed::default()
             },
         ];
