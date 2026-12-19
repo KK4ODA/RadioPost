@@ -8,16 +8,24 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -25,22 +33,26 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import kotlin.math.pow
 import kotlinx.coroutines.Dispatchers
@@ -48,145 +60,176 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import org.radiopost.ui.Banner
+import org.radiopost.ui.Dot
+import org.radiopost.ui.Ink
+import org.radiopost.ui.Label
+import org.radiopost.ui.Mono
+import org.radiopost.ui.Panel
+import org.radiopost.ui.Pill
+import org.radiopost.ui.Tag
 import uniffi.radiopost_android.FmChannel
-import uniffi.radiopost_android.RadioFolder
-import uniffi.radiopost_android.RadioMessage
-import uniffi.radiopost_android.RadioState
 
 private const val PREFS = "radio"
 
-/** The Radio tab: Aether FM on the DigiRig, gateway and P2P calls, Listen, the radio's mail. */
+/**
+ * The strip at the top of every tab: the station's state in one line, a dot in its colour, and
+ * the grid square. A tap opens the Radio tab.
+ */
 @Composable
-fun RadioScreen() {
+fun RadioStrip(onClick: () -> Unit) {
+    val context = LocalContext.current
+    val s = Live.state
+    val (colour, words) = when {
+        Live.keyed -> Ink.bad to "Transmitting"
+        s?.calling != null -> Ink.warn to "In a call with ${s.calling}"
+        s?.running == true && s.listening -> Ink.good to "Listening for calls"
+        s?.running == true -> Ink.good to "Station on"
+        else -> Ink.line to "Station off"
+    }
+    Row(
+        Modifier.fillMaxWidth().background(Ink.panel).clickable(onClick = onClick).padding(16.dp, 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Dot(colour)
+        Text(words, style = MaterialTheme.typography.titleSmall, color = Ink.text)
+        Text(
+            if (s?.running == true) Station.interfaceLine.substringBefore(',') else "Radio tab to start",
+            Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = Ink.third,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+        if (s?.running == true && !Live.keyed) MiniMeter(Live.reading)
+        Text(Where.grid(context).ifEmpty { "no grid" }, fontFamily = Mono, fontSize = 13.sp, color = Ink.second)
+    }
+    HorizontalDivider(color = Ink.line)
+}
+
+@Composable
+private fun MiniMeter(r: AudioWatch.Reading) {
+    val inRange = r.squelch == AudioWatch.Squelch.SIGNAL && r.rmsDb in AudioWatch.SIGNAL_LOW_DB..AudioWatch.SIGNAL_HIGH_DB
+    Canvas(Modifier.width(40.dp).height(8.dp)) {
+        drawRect(Ink.hairline, size = size)
+        if (r.squelch != AudioWatch.Squelch.CLOSED) {
+            val w = (((r.rmsDb + 60.0) / 60.0).coerceIn(0.0, 1.0) * size.width).toFloat()
+            drawRect(if (r.clipped > 0) Ink.bad else if (inRange) Ink.good else Ink.warn, size = Size(w, size.height))
+        }
+    }
+}
+
+/** The Radio tab: Aether FM on the interface, gateway and P2P calls, Listen, APRS. */
+@Composable
+fun RadioScreen(message: (String) -> Unit) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
     val radio = remember { Station.radioOf(context) }
     val scope = rememberCoroutineScope()
-    var grid by remember { mutableStateOf(prefs.getString("grid", "") ?: "") }
-    var said by remember { mutableStateOf<String?>(null) }
-    var state by remember { mutableStateOf<RadioState?>(null) }
-    var lines by remember { mutableStateOf<List<String>>(emptyList()) }
     var channels by remember { mutableStateOf<List<FmChannel>>(emptyList()) }
-    var folder by remember { mutableStateOf(RadioFolder.INBOX) }
-    var messages by remember { mutableStateOf<List<RadioMessage>>(emptyList()) }
-    var opened by remember { mutableStateOf<RadioMessage?>(null) }
-    var peer by remember { mutableStateOf(prefs.getString("peer", "") ?: "") }
-    var p2pMhz by remember { mutableStateOf(prefs.getString("p2p_mhz", "") ?: "") }
-    var via by remember { mutableStateOf(prefs.getString("via", "") ?: "") }
-    var level by remember { mutableFloatStateOf(prefs.getFloat("tx_db", -20f)) }
-    var tick by remember { mutableStateOf(0) }
-    var reading by remember { mutableStateOf(AudioWatch.last) }
-    var guiding by remember { mutableStateOf(false) }
-    var guideLoud by remember {
-        mutableStateOf(context.getSharedPreferences("radio", 0).getFloat("guide_loudness", 0.6f).also { LevelByEar.loudness = it })
-    }
-    var knob by remember { mutableStateOf<String?>(null) }
-    var exchangeNote by remember { mutableStateOf<String?>(null) }
-    var exchangeBad by remember { mutableStateOf(false) }
-    var wasCalling by remember { mutableStateOf(false) }
+    var nearestNote by remember { mutableStateOf<String?>(null) }
 
     fun work(what: () -> String?) {
         scope.launch {
-            said = withContext(Dispatchers.IO) {
+            Live.said = withContext(Dispatchers.IO) {
                 try { what() } catch (e: Exception) { e.message ?: e.toString() }
             }
         }
     }
 
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { got ->
-        if (got.values.all { it } || got[Manifest.permission.RECORD_AUDIO] == true) {
-            said = startStation(context, grid)
-        } else {
-            said = "the radio needs the microphone permission: it is how Android names the USB sound card's input"
+        Live.said = if (got[Manifest.permission.RECORD_AUDIO] == true) startStation(context)
+        else "the radio needs the microphone permission: it is how Android names the USB sound card's input"
+    }
+
+    LaunchedEffect(Where.fix) {
+        val f = Where.fresh()
+        channels = withContext(Dispatchers.IO) { runCatching { radio.fmChannels(f?.lat, f?.lon) }.getOrDefault(emptyList()) }
+        val first = channels.firstOrNull()
+        if (first != null && first.km != null) {
+            val before = prefs.getString("nearest", null)
+            if (before != null && before != first.callsign) {
+                nearestNote = "The nearest gateway is now ${first.callsign}, %.0f km away.".format(first.km)
+            }
+            prefs.edit().putString("nearest", first.callsign).apply()
         }
     }
 
-    LaunchedEffect(Unit) {
-        channels = withContext(Dispatchers.IO) { runCatching { radio.fmChannels() }.getOrDefault(emptyList()) }
-        while (true) {
-            state = radio.state()
-            reading = AudioWatch.last
-            guiding = LevelByEar.running
-            AudioWatch.knobMoved?.let {
-                AudioWatch.knobMoved = null
-                knob = "The volume knob moved: the hiss is now %.0f dBFS.".format(it)
-            }
-            val callingNow = state?.calling != null
-            if (callingNow && !wasCalling) AudioWatch.exchangeBegins()
-            if (!callingNow && wasCalling) {
-                val got = AudioWatch.exchangeEnds()
-                val hiss = LevelByEar.hissDb?.let { ", hiss set at %.0f".format(it) } ?: ""
-                if (got == null) {
-                    exchangeNote = null
+    val s = Live.state
+    if (s?.calling != null) {
+        CallScreen(s.calling!!) { now -> radio.hangUp(now) }
+        return
+    }
+    val running = Live.running
+    Column(
+        Modifier.fillMaxSize().background(Ink.page).verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Panel("Station") {
+            Text(Station.interfaceLine, style = MaterialTheme.typography.bodyMedium, color = Ink.second)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (!running) {
+                    Button(onClick = {
+                        val wanted = buildList {
+                            add(Manifest.permission.RECORD_AUDIO)
+                            if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
+                        }.filter { ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED }
+                        if (wanted.isEmpty()) Live.said = startStation(context) else ask.launch(wanted.toTypedArray())
+                    }) { Text("Start station") }
                 } else {
-                    exchangeBad = got < AudioWatch.SIGNAL_LOW_DB || got > AudioWatch.SIGNAL_HIGH_DB
-                    exchangeNote = when {
-                        got < AudioWatch.SIGNAL_LOW_DB ->
-                            "The last exchange's frames came in too quiet (%.0f dBFS%s): turn the HT's volume up a little.".format(got, hiss)
-                        got > AudioWatch.SIGNAL_HIGH_DB ->
-                            "The last exchange's frames came in too loud (%.0f dBFS%s): turn the HT's volume down a little.".format(got, hiss)
-                        else -> "Last exchange: frames at %.0f dBFS%s, in range.".format(got, hiss)
-                    }
-                    if (exchangeBad) LevelByEar.chime(context)
+                    OutlinedButton(onClick = { LevelByEar.stop(); RadioService.stop(context); Station.stop() }) { Text("Stop station") }
                 }
+                Text("Radio: ${AudioWatch.radioName}", style = MaterialTheme.typography.bodySmall, color = Ink.third)
             }
-            wasCalling = callingNow
-            lines = radio.lines().takeLast(40)
-            if (tick % 5 == 0) {
-                messages = withContext(Dispatchers.IO) { runCatching { radio.folder(folder) }.getOrDefault(emptyList()) }
-            }
-            tick++
-            delay(400)
+            s?.stoppedBecause?.let { if (!running) Text("Stopped: $it", color = Ink.bad, style = MaterialTheme.typography.bodyMedium) }
+            Live.said?.let { Text(it, color = Ink.action, style = MaterialTheme.typography.bodyMedium) }
         }
+        if (running) AudioPanel(work = ::work)
+        GatewaysPanel(channels, nearestNote, running) { c -> work { radio.callGateway(c.callsign, c.dialHz, c.scanS) } }
+        StationToStation(running) { peer, hz, via -> work { radio.callStation(peer, hz, via) } }
+        AprsPanel(running)
+        AprsHeard(running, call = { st -> work { radio.callStation(st.callsign, st.p2pHz, null) } }, message = message)
+        LogPanel()
     }
+}
 
-    val s = state
-    val running = s?.running == true
-    Column(Modifier.padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Aether FM", style = MaterialTheme.typography.headlineSmall)
+@Composable
+private fun AudioPanel(work: (() -> String?) -> Unit) {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
+    val radio = remember { Station.radioOf(context) }
+    var level by remember { mutableFloatStateOf(prefs.getFloat("tx_db", -20f)) }
+    var guideLoud by remember { mutableFloatStateOf(prefs.getFloat("guide_loudness", 0.6f).also { LevelByEar.loudness = it }) }
+    val guiding = Live.guiding
+    val r = Live.reading
+    Panel("Receive audio") {
+        AudioState(r, guiding)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(grid, { grid = it.trim(); prefs.edit().putString("grid", grid).apply() },
-                Modifier.weight(1f), label = { Text("Grid square") }, singleLine = true, enabled = !running)
-            if (!running) {
-                Button(onClick = {
-                    val wanted = buildList {
-                        add(Manifest.permission.RECORD_AUDIO)
-                        if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
-                    }.filter { ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED }
-                    if (wanted.isEmpty()) said = startStation(context, grid) else ask.launch(wanted.toTypedArray())
-                }) { Text("Start") }
+            if (guiding) {
+                Button(onClick = { LevelByEar.stop() }) { Text("Done") }
+                Text(LevelByEar.said(r), style = MaterialTheme.typography.titleSmall)
             } else {
-                OutlinedButton(onClick = { LevelByEar.stop(); RadioService.stop(context); Station.stop() }) { Text("Stop") }
+                OutlinedButton(onClick = {
+                    Live.knob = null
+                    Live.said = LevelByEar.start(context)
+                        ?: "Hold the radio's monitor key and turn its volume until the tone is steady. Then close the squelch again."
+                }, enabled = Live.state?.calling == null && !Live.keyed) { Text("Level by ear") }
+                Text(
+                    "Hiss range %.0f to %.0f dBFS%s".format(
+                        AudioWatch.hissLow, AudioWatch.hissHigh,
+                        if (AudioWatch.learnedFrom > 0) ", learned" else ", first guess",
+                    ),
+                    style = MaterialTheme.typography.bodySmall, color = Ink.third,
+                )
             }
         }
-        Text("Interface: ${Station.interfaceLine}")
-        if (running) {
-            AudioState(reading, guiding, knob, exchangeNote, exchangeBad)
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (guiding) {
-                    Button(onClick = { LevelByEar.stop() }) { Text("Stop level by ear") }
-                    Text("Hiss: ${LevelByEar.said(reading)}")
-                } else {
-                    OutlinedButton(onClick = {
-                        knob = null
-                        said = LevelByEar.start(context)
-                            ?: "Hold the HT's monitor key and turn its volume until the tone is steady."
-                    }, enabled = s?.calling == null && !Station.keyed) { Text("Level by ear") }
-                }
-            }
-        }
-        if (running && guiding) {
-            Text("Guide loudness")
+        if (guiding) {
+            Text("Guide loudness", style = MaterialTheme.typography.bodySmall, color = Ink.third)
             Slider(guideLoud, { guideLoud = it; LevelByEar.loudness = it }, valueRange = 0.1f..1f, onValueChangeFinished = {
-                context.getSharedPreferences("radio", 0).edit().putFloat("guide_loudness", guideLoud).apply()
+                prefs.edit().putFloat("guide_loudness", guideLoud).apply()
             })
         }
-        s?.stoppedBecause?.let { if (!running) Text("Stopped: $it", color = MaterialTheme.colorScheme.error) }
-        s?.calling?.let { Text(it, style = MaterialTheme.typography.titleMedium) }
-        said?.let { Text(it, color = MaterialTheme.colorScheme.tertiary) }
-
-        Text("Transmit level %.0f dB".format(level))
-        Slider(level, { level = it }, valueRange = -40f..0f, steps = 39, enabled = running, onValueChangeFinished = {
+        HorizontalDivider(color = Ink.hairline)
+        Text("Drive ceiling %.0f dB".format(level), style = MaterialTheme.typography.titleSmall)
+        Slider(level, { level = it }, valueRange = -40f..0f, steps = 39, onValueChangeFinished = {
             prefs.edit().putFloat("tx_db", level).apply()
             val amp = 10.0.pow(level / 20.0)
             work {
@@ -195,75 +238,10 @@ fun RadioScreen() {
             }
         })
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { work { radio.ask("tune", """{"duration_s":10}"""); "tone for 10 s" } }, enabled = running) { Text("Tone 10 s") }
-            OutlinedButton(onClick = { work { radio.ask("tune", """{"duration_s":0}"""); null } }, enabled = running) { Text("Stop tone") }
-            OutlinedButton(onClick = { work { radio.ask("beacon", "{}"); "beacon queued" } }, enabled = running) { Text("Beacon") }
+            OutlinedButton(onClick = { work { radio.ask("tune", """{"duration_s":10}"""); "tone for 10 s" } }) { Text("Tone 10 s") }
+            OutlinedButton(onClick = { work { radio.ask("tune", """{"duration_s":0}"""); null } }) { Text("Stop tone") }
+            OutlinedButton(onClick = { work { radio.ask("beacon", "{}"); "Aether beacon queued" } }) { Text("Beacon") }
         }
-        HorizontalDivider()
-
-        Text("Gateways on FM", style = MaterialTheme.typography.titleMedium)
-        if (channels.isEmpty()) Text("No FM gateway in the list. Refresh gateways on the Account tab.")
-        for (c in channels) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "${c.callsign}  %.3f MHz%s".format(c.dialHz.toDouble() / 1e6, c.km?.let { ", $it km" } ?: ""),
-                    Modifier.weight(1f),
-                )
-                Button(onClick = { work { radio.callGateway(c.callsign, c.dialHz, c.scanS) } },
-                    enabled = running && s?.calling == null) { Text("Call") }
-            }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { radio.hangUp(false) }, enabled = s?.calling != null) { Text("Hang up") }
-            OutlinedButton(onClick = { radio.hangUp(true) }, enabled = s?.calling != null) { Text("Abort") }
-        }
-        HorizontalDivider()
-
-        Text("Station to station", style = MaterialTheme.typography.titleMedium)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(peer, { peer = it.trim().uppercase(); prefs.edit().putString("peer", peer).apply() },
-                Modifier.weight(1f), label = { Text("Callsign") }, singleLine = true)
-            OutlinedTextField(p2pMhz, { p2pMhz = it.trim(); prefs.edit().putString("p2p_mhz", p2pMhz).apply() },
-                Modifier.weight(1f), label = { Text("MHz (optional)") }, singleLine = true)
-        }
-        OutlinedTextField(via, { via = it.trim().uppercase(); prefs.edit().putString("via", via).apply() },
-            Modifier.fillMaxWidth(), label = { Text("Via digipeater (optional)") }, singleLine = true)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = {
-                val hz = p2pMhz.toDoubleOrNull()?.let { (it * 1e6).toULong() }
-                work { radio.callStation(peer, hz, via.ifEmpty { null }) }
-            }, enabled = running && peer.isNotEmpty() && s?.calling == null) { Text("Call") }
-            Text("Listen for P2P")
-            Switch(s?.listening == true, { on -> radio.listen(on) }, enabled = running)
-        }
-        s?.listenNote?.let { Text(it) }
-        HorizontalDivider()
-
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Radio mail", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            for ((f, name) in listOf(RadioFolder.INBOX to "In", RadioFolder.OUTBOX to "Out", RadioFolder.SENT to "Sent")) {
-                if (folder == f) Button(onClick = {}) { Text(name) }
-                else OutlinedButton(onClick = { folder = f; opened = null; tick = 0 }) { Text(name) }
-            }
-        }
-        val o = opened
-        if (o != null) {
-            Text("From ${o.from}\nTo ${o.to}\n${o.subject}", style = MaterialTheme.typography.titleSmall)
-            Text(o.text)
-            OutlinedButton(onClick = { opened = null }) { Text("Close") }
-        } else {
-            if (messages.isEmpty()) Text("Nothing here.")
-            for (m in messages) {
-                Text(
-                    "${if (folder == RadioFolder.INBOX) m.from else m.to}: ${m.subject}",
-                    Modifier.fillMaxWidth().clickable { opened = m }.padding(vertical = 4.dp),
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        HorizontalDivider()
-        Text("Log", style = MaterialTheme.typography.titleMedium)
-        Text(lines.joinToString("\n"), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
     }
 }
 
@@ -272,40 +250,262 @@ fun RadioScreen() {
  * marked, the squelch, transmit or receive, and a warning in plain words when one is due.
  */
 @Composable
-private fun AudioState(r: AudioWatch.Reading, guiding: Boolean, knob: String?, exchange: String?, exchangeBad: Boolean) {
-    val keyed = Station.keyed
-    val good = MaterialTheme.colorScheme.primary
-    val bad = MaterialTheme.colorScheme.error
-    val track = MaterialTheme.colorScheme.surfaceVariant
-    val low = if (guiding) AudioWatch.HISS_LOW_DB else AudioWatch.SIGNAL_LOW_DB
-    val high = if (guiding) AudioWatch.HISS_HIGH_DB else AudioWatch.SIGNAL_HIGH_DB
+private fun AudioState(r: AudioWatch.Reading, guiding: Boolean) {
+    val keyed = Live.keyed
+    val low = if (guiding) AudioWatch.hissLow else AudioWatch.SIGNAL_LOW_DB
+    val high = if (guiding) AudioWatch.hissHigh else AudioWatch.SIGNAL_HIGH_DB
     val squelch = when (r.squelch) {
         AudioWatch.Squelch.CLOSED -> "squelch closed"
         AudioWatch.Squelch.OPEN -> "squelch open"
         AudioWatch.Squelch.SIGNAL -> "audio"
     }
-    Text(
-        if (keyed) "TRANSMITTING" else "Receive %.0f dBFS, peaks %.0f, %s".format(r.rmsDb, r.peakDb, squelch),
-        color = if (keyed) bad else MaterialTheme.colorScheme.onSurface,
-    )
-    Canvas(Modifier.fillMaxWidth().height(14.dp)) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Dot(if (keyed) Ink.bad else if (r.squelch == AudioWatch.Squelch.CLOSED) Ink.line else Ink.good)
+        Text(
+            if (keyed) "Transmitting" else "%.0f dBFS, peaks %.0f, %s".format(r.rmsDb, r.peakDb, squelch),
+            style = MaterialTheme.typography.titleSmall, color = if (keyed) Ink.bad else Ink.text,
+        )
+    }
+    Canvas(Modifier.fillMaxWidth().height(16.dp).clip(RoundedCornerShape(4.dp))) {
         fun x(db: Double) = (((db + 60.0) / 60.0).coerceIn(0.0, 1.0) * size.width).toFloat()
-        drawRect(track, size = size)
-        drawRect(good.copy(alpha = 0.25f), topLeft = Offset(x(low), 0f), size = Size(x(high) - x(low), size.height))
+        drawRect(Ink.hairline, size = size)
+        drawRect(Ink.goodBack, topLeft = Offset(x(low), 0f), size = Size(x(high) - x(low), size.height))
         if (!keyed && r.squelch != AudioWatch.Squelch.CLOSED) {
             val inRange = r.rmsDb in low..high && r.clipped == 0
-            drawRect(if (inRange) good else bad, size = Size(x(r.rmsDb), size.height * 0.6f), topLeft = Offset(0f, size.height * 0.2f))
-            drawLine(bad, Offset(x(r.peakDb), 0f), Offset(x(r.peakDb), size.height), strokeWidth = 3f)
+            drawRect(if (inRange) Ink.good else Ink.bad, size = Size(x(r.rmsDb), size.height * 0.5f), topLeft = Offset(0f, size.height * 0.25f))
+            drawLine(Ink.text, Offset(x(r.peakDb), 0f), Offset(x(r.peakDb), size.height), strokeWidth = 3f)
         }
     }
-    if (!keyed) AudioWatch.warning(r, guiding)?.let { Text(it, color = bad) }
-    knob?.let { Text(it, color = MaterialTheme.colorScheme.tertiary) }
-    exchange?.let { Text(it, color = if (exchangeBad) bad else MaterialTheme.colorScheme.onSurface) }
+    if (!keyed) AudioWatch.warning(r, guiding)?.let { Banner(it, Ink.bad, Ink.badBack) }
+    Live.knob?.let { Banner(it, Ink.warn, Ink.warnBack) }
+    Live.exchangeNote?.let { if (Live.exchangeBad) Banner(it, Ink.bad, Ink.badBack) else Text(it, style = MaterialTheme.typography.bodySmall, color = Ink.second) }
+}
+
+@Composable
+private fun GatewaysPanel(channels: List<FmChannel>, note: String?, running: Boolean, call: (FmChannel) -> Unit) {
+    Panel("Gateways on FM", trailing = {
+        Text(if (Where.fresh() != null) "by distance from GPS" else "by distance from grid", style = MaterialTheme.typography.labelSmall, color = Ink.third)
+    }) {
+        note?.let { Banner(it, Ink.action, Ink.actionBack) }
+        if (channels.isEmpty()) Text("No FM gateway in the list. Refresh it on the Account tab.", color = Ink.second)
+        for ((i, c) in channels.withIndex()) {
+            if (i > 0) HorizontalDivider(color = Ink.hairline)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(c.callsign, fontFamily = Mono, fontWeight = FontWeight.Medium, fontSize = 16.sp)
+                    Text(
+                        "%.3f MHz%s%s".format(
+                            c.dialHz.toDouble() / 1e6,
+                            c.km?.let { ", %.0f km".format(it) } ?: "",
+                            if (c.scanS != null) ", scans" else "",
+                        ),
+                        style = MaterialTheme.typography.bodySmall, color = Ink.third,
+                    )
+                }
+                Button(onClick = { call(c) }, enabled = running) { Text("Call") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StationToStation(running: Boolean, call: (String, ULong?, String?) -> Unit) {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
+    val radio = remember { Station.radioOf(context) }
+    var peer by remember { mutableStateOf(prefs.getString("peer", "") ?: "") }
+    var p2pMhz by remember { mutableStateOf(prefs.getString("p2p_mhz", "") ?: "") }
+    var via by remember { mutableStateOf(prefs.getString("via", "") ?: "") }
+    val s = Live.state
+    Panel("Station to station", trailing = {
+        Text("Listen", style = MaterialTheme.typography.titleSmall)
+        Spacer(Modifier.width(8.dp))
+        Switch(s?.listening == true, { on -> radio.listen(on) }, enabled = running)
+    }) {
+        s?.listenNote?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Ink.good) }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(peer, { peer = it.trim().uppercase(); prefs.edit().putString("peer", peer).apply() },
+                Modifier.weight(1f), label = { Text("Callsign") }, singleLine = true,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = Mono))
+            OutlinedTextField(p2pMhz, { p2pMhz = it.trim(); prefs.edit().putString("p2p_mhz", p2pMhz).apply() },
+                Modifier.weight(1f), label = { Text("MHz (optional)") }, singleLine = true)
+        }
+        OutlinedTextField(via, { via = it.trim().uppercase(); prefs.edit().putString("via", via).apply() },
+            Modifier.fillMaxWidth(), label = { Text("Via digipeater (optional)") }, singleLine = true)
+        Button(onClick = {
+            val hz = p2pMhz.toDoubleOrNull()?.let { (it * 1e6).toLong().toULong() }
+            call(peer, hz, via.ifEmpty { null })
+        }, enabled = running && peer.isNotEmpty()) { Text("Call $peer".trim()) }
+    }
+}
+
+@Composable
+private fun AprsPanel(running: Boolean) {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
+    var onFreq by remember { mutableStateOf(prefs.getBoolean("aprs_freq", false)) }
+    var every by remember { mutableIntStateOf(prefs.getInt("aprs_every_min", 0)) }
+    var precision by remember { mutableStateOf(prefs.getString("aprs_precision", "grid6") ?: "grid6") }
+    var tag by remember { mutableStateOf(prefs.getBoolean("aprs_tag", false)) }
+    var said by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    Panel("APRS", trailing = {
+        Text("Radio on ${AprsBeacons.APRS_MHZ}", style = MaterialTheme.typography.titleSmall)
+        Spacer(Modifier.width(8.dp))
+        Switch(onFreq, { onFreq = it; prefs.edit().putBoolean("aprs_freq", it).apply() })
+    }) {
+        Text(
+            "APRS shares one channel, ${AprsBeacons.APRS_MHZ} MHz. Turn the switch on only while the radio is tuned there: " +
+                "the app cannot tune an HT, and a beacon elsewhere lands on someone's channel.",
+            style = MaterialTheme.typography.bodySmall, color = Ink.second,
+        )
+        if (AudioWatch.radioName == "FT5D" || AudioWatch.radioName == "ID-52") Text(
+            "Your ${AudioWatch.radioName} has APRS of its own on its second receiver; you may prefer it for beacons and keep this radio on RadioPost's channel.",
+            style = MaterialTheme.typography.bodySmall, color = Ink.third,
+        )
+        Label("Beacon every")
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for ((m, name) in listOf(0 to "Off", 10 to "10 min", 20 to "20 min", 30 to "30 min")) {
+                Pill(name, every == m, { every = m; prefs.edit().putInt("aprs_every_min", m).apply() })
+            }
+        }
+        Label("Position sent")
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for ((p, name) in listOf("exact" to "Exact", "grid6" to "Grid, 6", "grid4" to "Grid, 4")) {
+                Pill(name, precision == p, { precision = p; prefs.edit().putString("aprs_precision", p).apply() })
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Say my P2P channel in the comment, while I listen", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+            Switch(tag, { tag = it; prefs.edit().putBoolean("aprs_tag", it).apply() })
+        }
+        val fix = Where.fix
+        Text(
+            if (fix == null) "No position yet: press Use GPS on the Account tab."
+            else "Position from the GPS fix of %s.".format(ago(fix.at)),
+            style = MaterialTheme.typography.bodySmall, color = Ink.third,
+        )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = {
+                scope.launch { said = withContext(Dispatchers.IO) { AprsBeacons.sendNow(context) } ?: "position sent" }
+            }, enabled = running && onFreq && fix != null) { Text("Send position now") }
+            if (AprsBeacons.lastSent > 0) Text("last sent ${ago(AprsBeacons.lastSent)}", style = MaterialTheme.typography.bodySmall, color = Ink.third)
+        }
+        said?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Ink.action) }
+    }
+}
+
+@Composable
+private fun AprsHeard(running: Boolean, call: (uniffi.radiopost_android.AprsStation) -> Unit, message: (String) -> Unit) {
+    val heard = Live.heard
+    Panel("APRS heard", trailing = { Text("${heard.size}", style = MaterialTheme.typography.labelSmall, color = Ink.third) }) {
+        if (heard.isEmpty()) Text("Nothing heard yet. The station hears APRS whenever the radio is on ${AprsBeacons.APRS_MHZ} MHz.", style = MaterialTheme.typography.bodySmall, color = Ink.second)
+        for ((i, st) in heard.take(30).withIndex()) {
+            if (i > 0) HorizontalDivider(color = Ink.hairline)
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(st.callsign, fontFamily = Mono, fontWeight = FontWeight.Medium, fontSize = 16.sp)
+                    if (st.direct) Tag("direct", Ink.good, Ink.goodBack) else Tag("via digi", Ink.third, Ink.panel)
+                    if (st.p2pHz != null) Tag("RadioPost", Ink.action, Ink.actionBack)
+                    Spacer(Modifier.weight(1f))
+                    Text(ago(st.heardAt.toLong() * 1000), style = MaterialTheme.typography.labelSmall, color = Ink.third)
+                }
+                val where = listOfNotNull(
+                    st.km?.let { "%.0f km".format(it) },
+                    st.bearing?.let { AprsBeacons.compass(it) },
+                ).joinToString(" ")
+                val line = listOf(where, st.comment).filter { it.isNotBlank() }.joinToString(" · ")
+                if (line.isNotEmpty()) Text(line, style = MaterialTheme.typography.bodySmall, color = Ink.second, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (st.p2pHz != null) OutlinedButton(onClick = { call(st) }, enabled = running) {
+                        Text("Call for P2P on %.3f".format(st.p2pHz!!.toDouble() / 1e6))
+                    }
+                    TextButton(onClick = { message(st.callsign) }) { Text("Message") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LogPanel() {
+    var all by remember { mutableStateOf(false) }
+    val lines = Live.lines
+    Panel("Log", trailing = { TextButton(onClick = { all = !all }) { Text(if (all) "Less" else "All") } }) {
+        Text(
+            (if (all) lines else lines.takeLast(10)).joinToString("\n").ifEmpty { "Nothing yet." },
+            fontFamily = Mono, fontSize = 12.sp, lineHeight = 16.sp, color = Ink.second,
+        )
+    }
+}
+
+/** The call in progress, over the whole tab: who, how long, the audio, the latest lines. */
+@Composable
+private fun CallScreen(who: String, hangUp: (Boolean) -> Unit) {
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(500) } }
+    val since = Live.callingSince.takeIf { it > 0 } ?: now
+    val secs = ((now - since) / 1000).coerceAtLeast(0)
+    val r = Live.reading
+    Column(
+        Modifier.fillMaxSize().background(Ink.page).verticalScroll(rememberScrollState()).padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Label("In a call")
+        Text(who, fontFamily = Mono, fontWeight = FontWeight.Medium, fontSize = 40.sp, color = Ink.text)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Tile("Time", "%d:%02d".format(secs / 60, secs % 60), Modifier.weight(1f))
+            Tile(
+                if (Live.keyed) "Now" else "Receive",
+                if (Live.keyed) "Transmitting" else if (r.squelch == AudioWatch.Squelch.SIGNAL) "%.0f dBFS".format(r.rmsDb) else "quiet",
+                Modifier.weight(1f), if (Live.keyed) Ink.bad else Ink.text,
+            )
+        }
+        Panel("Latest") {
+            Text(Live.lines.takeLast(8).joinToString("\n"), fontFamily = Mono, fontSize = 12.sp, lineHeight = 17.sp, color = Ink.second)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedButton(onClick = { hangUp(false) }, Modifier.weight(1f).height(52.dp)) { Text("Hang up") }
+            Button(
+                onClick = { hangUp(true) }, Modifier.weight(1f).height(52.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Ink.bad),
+            ) { Text("Abort now") }
+        }
+        Text(
+            "Hang up finishes what is under way and says goodbye. Abort now stops at once; the other station gives up after a while.",
+            style = MaterialTheme.typography.bodySmall, color = Ink.third,
+        )
+    }
+}
+
+@Composable
+private fun Tile(name: String, value: String, modifier: Modifier = Modifier, colour: androidx.compose.ui.graphics.Color = Ink.text) {
+    Column(
+        modifier.clip(RoundedCornerShape(10.dp)).background(Ink.white).border(1.dp, Ink.line, RoundedCornerShape(10.dp)).padding(12.dp),
+    ) {
+        Label(name)
+        Text(value, style = MaterialTheme.typography.titleLarge, color = colour)
+    }
+}
+
+/** How long ago, in words: "just now", "4 min ago", "2 h ago". */
+internal fun ago(ms: Long): String {
+    val s = (System.currentTimeMillis() - ms) / 1000
+    return when {
+        s < 60 -> "just now"
+        s < 3600 -> "${s / 60} min ago"
+        s < 86400 -> "${s / 3600} h ago"
+        else -> "${s / 86400} d ago"
+    }
 }
 
 /** Starts the station and the foreground service that keeps it running; what to tell the user. */
-private fun startStation(context: Context, grid: String): String? {
-    if (!Regex("^[A-Ra-r]{2}[0-9]{2}([A-Xa-x]{2})?$").matches(grid)) return "type your grid square first, as EM73 or EM73uv"
+private fun startStation(context: Context): String? {
+    val grid = Where.grid(context)
+    if (!Regex("^[A-Ra-r]{2}[0-9]{2}([A-Xa-x]{2})?$").matches(grid)) {
+        return "set your grid square first: Use GPS or type it on the Account tab"
+    }
+    AudioWatch.loadRange(context)
     val why = Station.start(context, grid) ?: run { RadioService.start(context); return null }
     return why
 }

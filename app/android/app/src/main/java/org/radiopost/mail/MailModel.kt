@@ -17,7 +17,14 @@ import uniffi.radiopost_android.Folder
 import uniffi.radiopost_android.Opened
 import uniffi.radiopost_android.Phone
 import uniffi.radiopost_android.PhoneException
+import uniffi.radiopost_android.RadioFolder
+import uniffi.radiopost_android.RadioMessage
 import uniffi.radiopost_android.Summary
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import kotlinx.coroutines.delay
+import org.radiopost.radio.Station
 
 /** What the screens show, and every call into the Rust core, run off the main thread. */
 class MailModel(app: Application) : AndroidViewModel(app) {
@@ -36,8 +43,30 @@ class MailModel(app: Application) : AndroidViewModel(app) {
     var said by mutableStateOf<String?>(null)
     /** When the lists were last fetched from the mail server (seconds), 0 never. */
     var checked by mutableStateOf(0UL); private set
+    /** The radio's own folders: mail carried over FM. */
+    var radioInbox by mutableStateOf<List<RadioMessage>>(emptyList()); private set
+    var radioOutbox by mutableStateOf<List<RadioMessage>>(emptyList()); private set
+    var radioSent by mutableStateOf<List<RadioMessage>>(emptyList()); private set
+    /** A radio message opened. */
+    var openedRadio by mutableStateOf<Pair<RadioFolder, RadioMessage>?>(null)
+    /** Whether the tablet reaches the Internet now (a network Android has checked). */
+    var online by mutableStateOf(true); private set
+    /** The operator chose to go on without the mail password: the radio's mail only. */
+    var radioOnly by mutableStateOf(false)
 
     init {
+        val cm = app.getSystemService(ConnectivityManager::class.java)
+        online = cm.getNetworkCapabilities(cm.activeNetwork)
+            ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+        cm.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                online = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            }
+            override fun onLost(network: Network) { online = false }
+        })
+        viewModelScope.launch {
+            while (true) { refreshRadio(); delay(5_000) }
+        }
         refreshLocal()
         launchWork(quiet = true) {
             phone.renewIfDue()?.let { said = it }
@@ -93,6 +122,21 @@ class MailModel(app: Application) : AndroidViewModel(app) {
 
     fun close() {
         opened = null
+        openedRadio = null
+    }
+
+    suspend fun refreshRadio() {
+        val radio = Station.radioOf(getApplication())
+        radioInbox = io { runCatching { radio.folder(RadioFolder.INBOX) }.getOrDefault(emptyList()) }
+        radioOutbox = io { runCatching { radio.folder(RadioFolder.OUTBOX) }.getOrDefault(emptyList()) }
+        radioSent = io { runCatching { radio.folder(RadioFolder.SENT) }.getOrDefault(emptyList()) }
+    }
+
+    /** Sends an APRS message over the radio (which must be on 144.390 MHz). */
+    fun aprsSend(to: String, text: String, done: () -> Unit) = launchWork {
+        Station.radioOf(getApplication()).aprsSend(to, text)
+        said = "APRS message to ${to.uppercase()} sent: it goes again until acknowledged"
+        withContext(Dispatchers.Main) { done() }
     }
 
     /** An attachment's bytes, handed to [then] on the main thread. */
@@ -118,6 +162,7 @@ class MailModel(app: Application) : AndroidViewModel(app) {
         org.radiopost.radio.Station.radioOf(getApplication()).queue(draft)
         said = "in the radio's outbox: it goes at the next call on the Radio tab"
         addresses = phone.addresses()
+        refreshRadio()
         withContext(Dispatchers.Main) { done() }
     }
 

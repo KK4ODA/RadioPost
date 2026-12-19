@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | **Status** | Accepted; built |
-| **Version** | 0.6.2 |
-| **Updated** | 2026-11-29 |
+| **Version** | 0.7.0 |
+| **Updated** | 2026-12-19 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | **Follows** | [The wishlist](02-wishlist.md), W59; [RP-4](../../spec/rp-0004-modem-interface.md) §5, §8; D51 |
@@ -504,6 +504,40 @@ at 380 px; the P2P and gateway tests unchanged.
 The work needs no change to RadioPost's own protocols. Phase 1 starts without a transmission or an
 Aether release; Phase 2 is one Aether beta with four ADRs.
 
+## 12. A station's tag in APRS (draft)
+
+This section is a draft, written for the Android app's phase 3 (2026-12-19). It is not part of
+RP-0 to RP-8, and nothing outside the app reads it yet.
+
+An FM station that runs RadioPost can say so in the comment of its APRS position beacon, so that a
+station that hears the beacon knows it takes P2P calls and where. The tag is one word and one
+channel, separated by a space, anywhere in the comment:
+
+```
+RP1 145.530
+RP1 145.530/12.5
+RP1 145.530/25
+```
+
+- `RP1` names the tag and its version. A reader ignores any other `RP<n>`.
+- `145.530` is the FM channel in megahertz, with three decimals. The station listens there for
+  P2P calls while the tag is sent.
+- `/12.5` or `/25`, optional, is the channel's width in kilohertz. Left out, it is not said.
+
+A station sends the tag only while it listens for P2P calls. A reader that hears a tagged beacon
+lists the station among the stations heard with **Call** for P2P on that channel. The beacon's
+path says whether a direct call can work: a beacon heard with no digipeater marked as having
+repeated it (no `*` in the path) came straight from the station, so the station hears this one,
+probably; a beacon heard through a digipeater says nothing about the direct path.
+
+The app's beacon is a position report with messaging (`=`), the person symbol (`/[`), the
+destination `APZRPA` (APRS's experimental block) and the path `WIDE1-1,WIDE2-1`. Its position is
+exact, or blanked by APRS's position ambiguity to the minute (about a six-character grid square)
+or to the degree (about a four-character one), as the operator chooses for Aether's beacon (§7).
+
+Open, for the author: whether the tag goes into RP-4 or RP-8 once it has been used on the air, and
+whether a station without APRS should be told of the tag at all.
+
 ---
 
 ## Change log
@@ -518,3 +552,4 @@ Aether release; Phase 2 is one Aether beta with four ADRs.
 | 0.6.0 | 2026-11-28 | Phase 5 built: a station call predicted where the station's beacon said it is when no gateway is listed (`Stations::position_of`, `/api/p2p-chance`'s `station`); a station's details from a right click or Shift+F10 (readings, other bands, position and distance, P2P sessions, **Call on**, **Pin to the top**); favourites first in their group, kept in `stations.json`, and *A favourite station heard again after three hours* among the sounds, none by default (`heard_again` in `/api/state`); **Show on the map**, the stations heard on the client's world map; a gateway heard says when in the gateway list (manual 1.66.0). Not built: feeding the gateways heard to W57's learning, which learns from call records; a sighting says nothing of how the gateway hears this station. |
 | 0.6.1 | 2026-11-28 | §5.2: a station heard shows in the list within a second (`stations_changed` in `/api/state`, `Stations::changes`); the page had read the list every 15 s only. A new station in the open list joins its group, a group not shown yet coming in the groups' order, and **Show on the map** counts it (manual 1.70.1). |
 | 0.6.2 | 2026-11-29 | §5.2: a station heard under one of the client's own callsigns is listed (D53); only listed gateways are left out. The home station's client beaconed as KK4ODA, the mobile's first callsign too, and the mobile's list never showed it (manual 1.72.1). |
+| 0.7.0 | 2026-12-19 | §12, a draft: RadioPost's tag in an APRS beacon's comment (`RP1 145.530/12.5`), for the Android app's phase 3: the station takes P2P calls on that FM channel while it sends the tag. |

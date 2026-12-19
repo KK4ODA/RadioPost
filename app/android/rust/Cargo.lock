@@ -1733,6 +1733,7 @@ name = "radiopost-android"
 version = "0.0.1"
 dependencies = [
  "aether-link",
+ "aether-packet",
  "aether-phy-fm",
  "aetherd",
  "base64 0.22.1",
@@ -1742,6 +1743,7 @@ dependencies = [
  "radiopost-client",
  "serde",
  "serde_json",
+ "tungstenite",
  "uniffi",
  "ureq",
 ]

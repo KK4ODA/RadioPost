@@ -27,6 +27,7 @@ use radiopost_client::session::{self, HangUp, Kind, Listening, Options, Stop};
 use radiopost_client::store::Store;
 use serde_json::{Value, json};
 
+use crate::aprs::{self, AprsMessage, AprsStation, Book, Precision};
 use crate::phone::{Draft, PhoneError};
 
 /// The station's control port on the phone's loopback.
@@ -168,6 +169,8 @@ pub struct Radio {
     shared: Arc<Mutex<Shared>>,
     /// Held while a call runs or the mailbox is changed: the client's home is written by both.
     mailbox: Mutex<()>,
+    /// APRS heard and sent (phase 3).
+    aprs: Arc<Mutex<Book>>,
 }
 
 fn station_dir(home: &Path) -> PathBuf {
@@ -278,7 +281,7 @@ impl Radio {
     #[uniffi::constructor]
     pub fn new(home: String) -> Arc<Self> {
         Arc::new(Self {
-            home: PathBuf::from(home),
+            home: PathBuf::from(&home),
             feed: Arc::new(Mutex::new(None)),
             stop: Mutex::new(None),
             station: Mutex::new(None),
@@ -286,6 +289,7 @@ impl Radio {
             hang_up: HangUp::new(),
             shared: Arc::new(Mutex::new(Shared::default())),
             mailbox: Mutex::new(()),
+            aprs: Arc::new(Mutex::new(Book::open(Path::new(&home)))),
         })
     }
 
@@ -307,6 +311,7 @@ impl Radio {
         *self.stop.lock().map_err(failed)? = Some(Arc::clone(&stop));
         let shared = Arc::clone(&self.shared);
         let feeds = Arc::clone(&self.feed);
+        let aprs_stop = Arc::clone(&stop);
         if let Ok(mut s) = shared.lock() {
             s.stopped_because = None;
             s.say(&format!("station starting as {callsign}"));
@@ -350,6 +355,10 @@ impl Radio {
             })
             .map_err(failed)?;
         *self.station.lock().map_err(failed)? = Some(thread);
+        let (book, shared, me) = (Arc::clone(&self.aprs), Arc::clone(&self.shared), callsign);
+        let _ = std::thread::Builder::new()
+            .name("aprs".into())
+            .spawn(move || hear_aprs(&aprs_stop, &book, &shared, &me));
         Ok(())
     }
 
@@ -418,27 +427,9 @@ impl Radio {
         } else {
             serde_json::from_str(&params).map_err(failed)?
         };
-        let url = format!("http://127.0.0.1:{CONTROL_PORT}/v1/{method}");
-        let agent: ureq::Agent = ureq::Agent::config_builder()
-            .timeout_global(Some(Duration::from_secs(15)))
-            .http_status_as_error(false)
-            .build()
-            .into();
-        let mut answer = agent
-            .post(&url)
-            .send_json(&body)
-            .map_err(|e| failed(format!("the station does not answer: {e}")))?;
-        let text = answer.body_mut().read_to_string().map_err(failed)?;
-        let v: Value = serde_json::from_str(&text).map_err(failed)?;
-        if v["ok"] == true {
-            Ok(v["result"].to_string())
-        } else {
-            Err(failed(
-                v["error"]["message"]
-                    .as_str()
-                    .map_or_else(|| v["error"].to_string(), str::to_owned),
-            ))
-        }
+        ask_station(&method, &body)
+            .map(|v| v.to_string())
+            .map_err(failed)
     }
 
     /// What the station and the mailbox have said, oldest first.
@@ -471,11 +462,16 @@ impl Radio {
         }
     }
 
-    /// The gateways' FM channels, nearest first.
-    pub fn fm_channels(&self) -> Result<Vec<FmChannel>, PhoneError> {
+    /// The gateways' FM channels, nearest first: from `lat`, `lon` when given (the phone's
+    /// position), else from the grid square kept.
+    pub fn fm_channels(
+        &self,
+        lat: Option<f64>,
+        lon: Option<f64>,
+    ) -> Result<Vec<FmChannel>, PhoneError> {
         let store = Store::open(&self.home).map_err(failed)?;
         let mut out = Vec::new();
-        for g in store.gateways_ranked() {
+        for g in store.gateways_ranked_from(lat.zip(lon)) {
             let Some(callsign) = g["callsign"].as_str() else {
                 continue;
             };
@@ -603,6 +599,79 @@ impl Radio {
             .ask(if now { Stop::Abort } else { Stop::Disconnect });
     }
 
+    /// Keeps the operator's grid square (four or six characters, or empty to clear it), for
+    /// ranking gateways and for the station's beacons; tells a running station at once.
+    pub fn set_grid(&self, grid: String) -> Result<(), PhoneError> {
+        {
+            let _g = self.mailbox.lock().map_err(failed)?;
+            let mut store = Store::open(&self.home).map_err(failed)?;
+            store
+                .set_grid(Some(grid.as_str()).filter(|g| !g.trim().is_empty()))
+                .map_err(failed)?;
+        }
+        if self.running() {
+            ask_station(
+                "config.set",
+                &json!({"operator.grid": grid.trim()}),
+            )
+            .map_err(failed)?;
+        }
+        Ok(())
+    }
+
+    /// Sends an APRS position beacon now, on the radio's frequency (which must be 144.390 MHz):
+    /// `precision` is `exact`, `grid6` or `grid4`; `comment` follows the position.
+    pub fn aprs_beacon(
+        &self,
+        lat: f64,
+        lon: f64,
+        precision: String,
+        comment: String,
+    ) -> Result<(), PhoneError> {
+        let precision =
+            Precision::of(&precision).ok_or_else(|| failed("precision is exact, grid6 or grid4"))?;
+        let me = self.callsign()?;
+        send_aprs(&me, &aprs::position_info(lat, lon, precision, &comment)).map_err(failed)?;
+        if let Ok(mut s) = self.shared.lock() {
+            s.say("APRS position sent");
+        }
+        Ok(())
+    }
+
+    /// Sends an APRS message to `to`; it goes again until acknowledged, four times in all.
+    pub fn aprs_send(&self, to: String, text: String) -> Result<(), PhoneError> {
+        let to = to.trim().to_ascii_uppercase();
+        if to.is_empty() || to.len() > 9 {
+            return Err(failed("an APRS callsign is 1 to 9 characters"));
+        }
+        if text.trim().is_empty() {
+            return Err(failed("say something"));
+        }
+        let me = self.callsign()?;
+        let (_, info) = self
+            .aprs
+            .lock()
+            .map_err(failed)?
+            .outgoing(&me, &to, text.trim(), now());
+        send_aprs(&me, &info).map_err(failed)
+    }
+
+    /// The APRS stations heard, newest first, with distance and bearing from `lat`, `lon`.
+    pub fn aprs_heard(&self, lat: Option<f64>, lon: Option<f64>) -> Vec<AprsStation> {
+        self.aprs
+            .lock()
+            .map(|b| aprs::heard_from(&b.heard, lat.zip(lon)))
+            .unwrap_or_default()
+    }
+
+    /// The APRS messages, oldest first.
+    pub fn aprs_messages(&self) -> Vec<AprsMessage> {
+        self.aprs
+            .lock()
+            .map(|b| b.messages.iter().cloned().collect())
+            .unwrap_or_default()
+    }
+
     /// Turns P2P listening on or off: while on, calls to this callsign are answered, one after
     /// another, until it is turned off.
     pub fn listen(&self, on: bool) {
@@ -672,6 +741,14 @@ impl Radio {
 }
 
 impl Radio {
+    fn callsign(&self) -> Result<String, PhoneError> {
+        let store = Store::open(&self.home).map_err(failed)?;
+        Ok(store
+            .me()
+            .map_err(|_| failed("enroll the phone first"))?
+            .operator)
+    }
+
     fn call(
         &self,
         remote: &str,
@@ -729,6 +806,121 @@ impl Radio {
         }
         result.map(|_| words).map_err(failed)
     }
+}
+
+/// Asks the station `method` with `body` through its control API, and answers its result.
+fn ask_station(method: &str, body: &Value) -> Result<Value, String> {
+    let url = format!("http://127.0.0.1:{CONTROL_PORT}/v1/{method}");
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs(15)))
+        .http_status_as_error(false)
+        .build()
+        .into();
+    let mut answer = agent
+        .post(&url)
+        .send_json(body)
+        .map_err(|e| format!("the station does not answer: {e}"))?;
+    let text = answer
+        .body_mut()
+        .read_to_string()
+        .map_err(|e| e.to_string())?;
+    let v: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    if v["ok"] == true {
+        Ok(v["result"].clone())
+    } else {
+        Err(v["error"]["message"]
+            .as_str()
+            .map_or_else(|| v["error"].to_string(), str::to_owned))
+    }
+}
+
+/// Puts an APRS frame with `info` on the air as `me`: plain AX.25 as 1200 Bd packet.
+fn send_aprs(me: &str, info: &str) -> Result<(), String> {
+    let frame = aether_packet::ax25::ui_frame(me, aprs::TOCALL, info.as_bytes(), &aprs::PATH)
+        .map_err(|e| format!("{me} cannot be an APRS source: {e:?}"))?;
+    use base64::Engine as _;
+    let data = base64::engine::general_purpose::STANDARD.encode(&frame);
+    ask_station("datagram.send", &json!({"data": data, "frame_type": 0})).map(|_| ())
+}
+
+/// Hears the station's `packet` events while it runs: APRS frames into the book, an
+/// acknowledgement for each message to `me`, and messages not yet acknowledged sent again.
+fn hear_aprs(stop: &AtomicBool, book: &Mutex<Book>, shared: &Mutex<Shared>, me: &str) {
+    use base64::Engine as _;
+    use std::net::TcpStream;
+    let say = |line: &str| {
+        if let Ok(mut s) = shared.lock() {
+            s.say(line);
+        }
+    };
+    while !stop.load(Ordering::SeqCst) {
+        let Ok(tcp) = TcpStream::connect(("127.0.0.1", CONTROL_PORT)) else {
+            std::thread::sleep(Duration::from_secs(1));
+            continue;
+        };
+        let _ = tcp.set_read_timeout(Some(Duration::from_millis(500)));
+        let url = format!("ws://127.0.0.1:{CONTROL_PORT}/v1");
+        let Ok((mut ws, _)) = tungstenite::client(url.as_str(), tcp) else {
+            std::thread::sleep(Duration::from_secs(1));
+            continue;
+        };
+        while !stop.load(Ordering::SeqCst) {
+            let due = book.lock().map(|mut b| b.due(now())).unwrap_or_default();
+            for info in due {
+                if let Err(e) = send_aprs(me, &info) {
+                    say(&format!("APRS message not sent again: {e}"));
+                }
+            }
+            let text = match ws.read() {
+                Ok(tungstenite::Message::Text(t)) => t.to_string(),
+                Ok(_) => continue,
+                Err(tungstenite::Error::Io(e))
+                    if matches!(
+                        e.kind(),
+                        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                    ) =>
+                {
+                    continue;
+                }
+                Err(_) => break,
+            };
+            let Ok(v) = serde_json::from_str::<Value>(&text) else {
+                continue;
+            };
+            if v["event"] != "packet" {
+                continue;
+            }
+            let Some(frame) = v["data"]
+                .as_str()
+                .and_then(|d| base64::engine::general_purpose::STANDARD.decode(d).ok())
+            else {
+                continue;
+            };
+            let reply = book.lock().ok().and_then(|mut b| b.take(&frame, me, now()));
+            if let Some(m) = v["monitor"].as_str() {
+                say(&format!("APRS heard {m}"));
+            }
+            if let Some((to, ack)) = reply {
+                let info = format!(":{:<9}:{ack}", to.to_ascii_uppercase());
+                if let Err(e) = send_aprs(me, &info) {
+                    say(&format!("APRS acknowledgement not sent: {e}"));
+                }
+            }
+        }
+    }
+}
+
+/// The Maidenhead grid square of a position, `chars` 4 or 6 characters.
+#[uniffi::export]
+pub fn grid_square(lat: f64, lon: f64, chars: u32) -> String {
+    aprs::grid_of(lat, lon, chars as usize)
+}
+
+/// RadioPost's tag for an APRS comment: the FM channel this station takes P2P calls on, as
+/// `RP1 145.530`, with `/12.5` or `/25` when the channel's width is known.
+#[uniffi::export]
+pub fn aprs_tag(dial_hz: u64, width_hz: Option<u64>) -> String {
+    aprs::tag(dial_hz, width_hz)
 }
 
 fn mhz(hz: u64) -> String {

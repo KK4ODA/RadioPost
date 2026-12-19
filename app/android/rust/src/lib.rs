@@ -27,6 +27,7 @@ use aether_phy_fm::{
 uniffi::setup_scaffolding!();
 
 pub mod phone;
+pub mod aprs;
 pub mod radio;
 
 /// The audio rate every function takes and gives, samples a second.

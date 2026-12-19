@@ -17,14 +17,31 @@ import kotlin.math.sqrt
  * A radio whose speaker audio is cut above the voice band never reads as noise; for it a long
  * stretch of audio with no break is what says the squelch may be open.
  *
- * The good ranges are first guesses, to be measured on the FT5D (the design's open item): the
- * hiss is read while the operator holds the HT's monitor key, and the frames of each exchange are
- * measured so the two can be compared.
+ * The hiss is read while the operator holds the HT's monitor key, and the frames of each exchange
+ * are measured so the two can be compared: the hiss range is learned per radio from that gap.
  */
 object AudioWatch {
-    /** The hiss's good range, dBFS RMS. */
-    const val HISS_LOW_DB = -28.0
-    const val HISS_HIGH_DB = -16.0
+    /** The hiss's good range before anything is learned of a radio, dBFS RMS. */
+    const val HISS_LOW_DEFAULT = -28.0
+    const val HISS_HIGH_DEFAULT = -16.0
+    /** The loudest hiss allowed whatever is learned: louder risks clipping on a strong signal. */
+    private const val HISS_CEILING_DB = -13.0
+    /** Gaps kept per radio; the range comes from their median. */
+    private const val GAPS_KEPT = 5
+    /**
+     * The hiss's good range for the radio in use, dBFS RMS. A radio's frames come in a fixed
+     * number of decibels above or below its open-squelch hiss at the same volume (the gap: about
+     * 0 dB on the AR-5RM), so once that gap is measured the hiss range is the signal's good range
+     * moved by it, 3 dB in from each end.
+     */
+    @Volatile var hissLow = HISS_LOW_DEFAULT; private set
+    @Volatile var hissHigh = HISS_HIGH_DEFAULT; private set
+    /** The radio the range is for, as chosen on the Account tab. */
+    @Volatile var radioName = "FT5D"; private set
+    /** How many exchanges the range was learned from, 0 for the first guess. */
+    @Volatile var learnedFrom = 0; private set
+    /** The gap the range rests on, dB (frames minus hiss), or null. */
+    @Volatile var gapDb: Double? = null; private set
     /** A received signal's good range, dBFS RMS (the Phase A bench's plateau, -36 to -10.5). */
     const val SIGNAL_LOW_DB = -36.0
     const val SIGNAL_HIGH_DB = -10.0
@@ -145,6 +162,50 @@ object AudioWatch {
         inExchange = false
         val levels = synchronized(exchange) { exchange.sorted() }
         return if (levels.size < 3) null else levels[levels.size / 2]
+    }
+
+    /** Reads the radio in use and its learned gaps from the settings. */
+    fun loadRange(context: android.content.Context) {
+        val prefs = context.getSharedPreferences("radio", android.content.Context.MODE_PRIVATE)
+        radioName = prefs.getString("radio_name", "FT5D") ?: "FT5D"
+        setRange(gaps(prefs))
+    }
+
+    /**
+     * Learns from one exchange: its frames' median level and the hiss set by ear before it, on
+     * this radio. What to tell the operator when the range moved, else null.
+     */
+    fun learn(context: android.content.Context, framesDb: Double, hiss: Double): String? {
+        val prefs = context.getSharedPreferences("radio", android.content.Context.MODE_PRIVATE)
+        val kept = (gaps(prefs) + (framesDb - hiss)).takeLast(GAPS_KEPT)
+        prefs.edit().putString("gap_$radioName", kept.joinToString(",") { "%.1f".format(java.util.Locale.ROOT, it) }).apply()
+        val before = hissLow to hissHigh
+        setRange(kept)
+        return if (before == (hissLow to hissHigh)) null
+        else "The hiss range for the %s is now %.0f to %.0f dBFS, learned from %d exchange%s.".format(
+            radioName, hissLow, hissHigh, learnedFrom, if (learnedFrom == 1) "" else "s",
+        )
+    }
+
+    /** Forgets what was learned of the radio in use. */
+    fun forget(context: android.content.Context) {
+        context.getSharedPreferences("radio", android.content.Context.MODE_PRIVATE).edit().remove("gap_$radioName").apply()
+        setRange(emptyList())
+    }
+
+    private fun gaps(prefs: android.content.SharedPreferences): List<Double> =
+        (prefs.getString("gap_$radioName", "") ?: "").split(',').mapNotNull { it.trim().toDoubleOrNull() }
+
+    private fun setRange(gaps: List<Double>) {
+        learnedFrom = gaps.size
+        if (gaps.isEmpty()) {
+            gapDb = null; hissLow = HISS_LOW_DEFAULT; hissHigh = HISS_HIGH_DEFAULT; return
+        }
+        val g = gaps.sorted()[gaps.size / 2]
+        val low = (SIGNAL_LOW_DB - g + 3).coerceAtLeast(-45.0)
+        val high = minOf(SIGNAL_HIGH_DB - g - 3, HISS_CEILING_DB)
+        if (high - low < 6) { gapDb = null; hissLow = HISS_LOW_DEFAULT; hissHigh = HISS_HIGH_DEFAULT; return }
+        gapDb = g; hissLow = low; hissHigh = high
     }
 
     /** What the receive audio's state says to the operator, or null when all is well. */

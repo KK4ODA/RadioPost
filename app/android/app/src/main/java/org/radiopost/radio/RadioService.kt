@@ -43,10 +43,12 @@ class RadioService : Service() {
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "radiopost:radio")
                 .also { it.acquire() }
         }
+        AprsBeacons.start(this)
         return START_NOT_STICKY
     }
 
     override fun onDestroy() {
+        AprsBeacons.stop()
         Station.stop()
         wake?.let { if (it.isHeld) it.release() }
         wake = null

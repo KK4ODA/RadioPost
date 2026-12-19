@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 package org.radiopost.mail
 
+import android.Manifest
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
@@ -12,19 +15,29 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -33,15 +46,14 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Inbox
+import androidx.compose.material.icons.filled.Mail
 import androidx.compose.material.icons.filled.Radio
-import androidx.compose.material.icons.filled.Outbox
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -56,13 +68,11 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -70,99 +80,172 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import java.text.DateFormat
 import java.util.Date
+import org.radiopost.radio.AudioWatch
+import org.radiopost.radio.Live
+import org.radiopost.radio.RadioScreen
+import org.radiopost.radio.RadioStrip
+import org.radiopost.radio.Station
+import org.radiopost.radio.Where
+import org.radiopost.radio.ago
 import org.radiopost.spike.RadioTestActivity
+import org.radiopost.ui.Banner
+import org.radiopost.ui.Ink
+import org.radiopost.ui.Label
+import org.radiopost.ui.Line
+import org.radiopost.ui.Mono
+import org.radiopost.ui.Panel
+import org.radiopost.ui.Pill
+import org.radiopost.ui.RadioPostTheme
+import org.radiopost.ui.Tag
 import uniffi.radiopost_android.Attachment
 import uniffi.radiopost_android.Draft
+import uniffi.radiopost_android.RadioFolder
+import uniffi.radiopost_android.RadioMessage
 import uniffi.radiopost_android.Summary
 
-/** RadioPost on the phone: join the account, then read and write mail over the Internet. */
+/** RadioPost on the phone: mail by Internet and by radio, the radio, the account. */
 class MailActivity : ComponentActivity() {
     private val model: MailModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        setContent {
-            val dark = isSystemInDarkTheme()
-            val colours = when {
-                dark -> dynamicDarkColorScheme(this)
-                else -> dynamicLightColorScheme(this)
-            }
-            MaterialTheme(colorScheme = colours) { App(model) }
-        }
+        setContent { RadioPostTheme { App(model) } }
     }
 }
 
-private enum class Tab { INBOX, SENT, WRITE, RADIO, ACCOUNT }
+private enum class Tab { MAIL, RADIO, ACCOUNT }
+private enum class Box { INBOX, OUTBOX, SENT, APRS }
 
 /** A reply or forward to start the composer from. */
 private data class Start(val to: String = "", val subject: String = "", val text: String = "")
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** One line of a mail list, whichever way the message travelled. */
+private data class Item(
+    val key: String,
+    val radio: Boolean,
+    val from: String,
+    val to: String,
+    val subject: String,
+    val preview: String,
+    val date: Long,
+    val seen: Boolean,
+    val attachment: Boolean,
+    val open: () -> Unit,
+)
+
 @Composable
 private fun App(model: MailModel) {
+    val context = LocalContext.current
     val snack = remember { SnackbarHostState() }
-    LaunchedEffect(model.said) {
-        model.said?.let { snack.showSnackbar(it); model.said = null }
-    }
-    var tab by rememberSaveable { mutableStateOf(Tab.INBOX) }
-    var start by remember { mutableStateOf(Start()) }
+    LaunchedEffect(model.said) { model.said?.let { snack.showSnackbar(it); model.said = null } }
+    LaunchedEffect(Unit) { Live.run(context) }
+    var tab by rememberSaveable { mutableStateOf(Tab.MAIL) }
+    var box by rememberSaveable { mutableStateOf(Box.INBOX) }
+    var writing by remember { mutableStateOf<Start?>(null) }
+    var aprsTo by remember { mutableStateOf("") }
+    val tablet = LocalConfiguration.current.screenWidthDp >= 840
     val account = model.account
-    val opened = model.opened
+    val ready = account?.enrolled == true && (model.hasPassword || model.radioOnly)
+    val reading = model.opened != null || model.openedRadio != null
 
     Scaffold(
+        containerColor = Ink.page,
         topBar = {
-            TopAppBar(
-                title = { Text(if (opened != null) opened.summary.subject.ifEmpty { "(no subject)" } else "RadioPost") },
-                navigationIcon = {
-                    if (opened != null) IconButton(onClick = { model.close() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
-                    }
-                },
-                actions = {
-                    if (account?.enrolled == true && model.hasPassword && opened == null &&
-                        (tab == Tab.INBOX || tab == Tab.SENT)
-                    ) IconButton(onClick = { model.check() }) { Icon(Icons.Filled.Refresh, "Check for mail") }
-                },
-            )
+            Column(Modifier.background(Ink.white).windowInsetsPadding(WindowInsets.statusBars)) {
+                TopBar(
+                    title = when {
+                        writing != null && !tablet -> "Write"
+                        reading && !tablet && tab == Tab.MAIL -> "Message"
+                        tab == Tab.RADIO -> "Radio"
+                        tab == Tab.ACCOUNT -> "Account"
+                        else -> "RadioPost"
+                    },
+                    back = if ((writing != null || reading) && !tablet && tab == Tab.MAIL) ({ writing = null; model.close() }) else null,
+                    refresh = if (ready && tab == Tab.MAIL && model.hasPassword) ({ model.check() }) else null,
+                )
+                if (ready) RadioStrip { tab = Tab.RADIO; writing = null; model.close() }
+                if (model.busy) LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp)) else HorizontalDivider(color = Ink.line)
+            }
         },
         bottomBar = {
-            if (account?.enrolled == true && model.hasPassword && opened == null) NavigationBar {
-                NavigationBarItem(tab == Tab.INBOX, { tab = Tab.INBOX }, { Icon(Icons.Filled.Inbox, null) }, label = { Text("Inbox") })
-                NavigationBarItem(tab == Tab.SENT, { tab = Tab.SENT }, { Icon(Icons.Filled.Outbox, null) }, label = { Text("Sent") })
-                NavigationBarItem(tab == Tab.WRITE, { start = Start(); tab = Tab.WRITE }, { Icon(Icons.Filled.Edit, null) }, label = { Text("Write") })
+            if (ready && (writing == null || tablet)) NavigationBar(containerColor = Ink.white) {
+                NavigationBarItem(tab == Tab.MAIL, { tab = Tab.MAIL }, { Icon(Icons.Filled.Mail, null) }, label = { Text("Mail") })
                 NavigationBarItem(tab == Tab.RADIO, { tab = Tab.RADIO }, { Icon(Icons.Filled.Radio, null) }, label = { Text("Radio") })
                 NavigationBarItem(tab == Tab.ACCOUNT, { tab = Tab.ACCOUNT }, { Icon(Icons.Filled.AccountCircle, null) }, label = { Text("Account") })
             }
         },
+        floatingActionButton = {
+            if (ready && tab == Tab.MAIL && writing == null && box != Box.APRS && (!reading || tablet)) {
+                ExtendedFloatingActionButton(
+                    onClick = { model.close(); writing = Start() },
+                    containerColor = Ink.action, contentColor = Ink.white,
+                    icon = { Icon(Icons.Filled.Edit, null) }, text = { Text("Write") },
+                )
+            }
+        },
         snackbarHost = { SnackbarHost(snack) },
     ) { pad ->
-        Column(Modifier.padding(pad).fillMaxSize()) {
-            if (model.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        Box(Modifier.padding(pad).fillMaxSize()) {
+            val answer: (Start) -> Unit = { s -> model.close(); writing = s }
+            val message: (String) -> Unit = { to -> aprsTo = to; box = Box.APRS; tab = Tab.MAIL; model.close() }
             when {
                 account == null -> {}
                 !account.enrolled -> Join(model)
-                !model.hasPassword -> MailPassword(model)
-                opened != null -> Read(model) { s -> start = s; model.close(); tab = Tab.WRITE }
-                tab == Tab.INBOX -> Folder(model, model.inbox, inbox = true)
-                tab == Tab.SENT -> Folder(model, model.sent, inbox = false)
-                tab == Tab.WRITE -> Write(model, start) { tab = Tab.INBOX }
-                tab == Tab.RADIO -> org.radiopost.radio.RadioScreen()
+                !model.hasPassword && !model.radioOnly -> MailPassword(model)
+                tab == Tab.RADIO -> RadioScreen(message)
                 tab == Tab.ACCOUNT -> AccountScreen(model)
+                tablet -> Row(Modifier.fillMaxSize()) {
+                    Box(Modifier.width(440.dp).fillMaxHeight()) { MailList(model, box, { box = it }, aprsTo) }
+                    VerticalDivider(color = Ink.line)
+                    Box(Modifier.weight(1f).fillMaxHeight().background(Ink.white)) {
+                        val w = writing
+                        when {
+                            w != null -> Write(model, w) { writing = null }
+                            reading -> Read(model, answer)
+                            else -> Text("Choose a message, or Write.", Modifier.align(Alignment.Center), color = Ink.third)
+                        }
+                    }
+                    VerticalDivider(color = Ink.line)
+                    Box(Modifier.width(400.dp).fillMaxHeight()) { RadioScreen(message) }
+                }
+                writing != null -> Write(model, writing!!) { writing = null }
+                reading -> Read(model, answer)
+                else -> MailList(model, box, { box = it }, aprsTo)
             }
         }
     }
-    BackHandler(enabled = opened != null) { model.close() }
+    BackHandler(enabled = writing != null || reading || tab != Tab.MAIL) {
+        when {
+            writing != null -> writing = null
+            reading -> model.close()
+            else -> tab = Tab.MAIL
+        }
+    }
+}
+
+@Composable
+private fun TopBar(title: String, back: (() -> Unit)?, refresh: (() -> Unit)?) {
+    Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (back != null) IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+        else Spacer(Modifier.width(12.dp))
+        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, color = Ink.text)
+        if (refresh != null) IconButton(onClick = refresh) { Icon(Icons.Filled.Refresh, "Check for mail") }
+    }
 }
 
 @Composable
@@ -172,19 +255,21 @@ private fun Join(model: MailModel) {
         result.contents?.let { grant = it.trim(); model.enroll(grant) }
     }
     Column(Modifier.padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Join my account", style = MaterialTheme.typography.headlineSmall)
-        Text(
-            "On the computer where RadioPost has your account, open Setup and click Add a device. " +
-                "Then scan the QR code it shows, or paste its text here. The code works once, for an hour.",
-        )
-        Button(onClick = {
-            scan.launch(
-                ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-                    .setPrompt("The QR code under Add a device").setBeepEnabled(false).setOrientationLocked(false),
+        Panel("Join my account") {
+            Text(
+                "On the computer where RadioPost has your account, open Setup and click Add a device. " +
+                    "Then scan the QR code it shows, or paste its text here. The code works once, for an hour.",
+                style = MaterialTheme.typography.bodyMedium,
             )
-        }, enabled = !model.busy) { Text("Scan the QR code") }
-        OutlinedTextField(grant, { grant = it }, Modifier.fillMaxWidth(), label = { Text("Or paste the code") }, minLines = 3)
-        OutlinedButton(onClick = { model.enroll(grant) }, enabled = grant.isNotBlank() && !model.busy) { Text("Join") }
+            Button(onClick = {
+                scan.launch(
+                    ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                        .setPrompt("The QR code under Add a device").setBeepEnabled(false).setOrientationLocked(false),
+                )
+            }, enabled = !model.busy) { Text("Scan the QR code") }
+            OutlinedTextField(grant, { grant = it }, Modifier.fillMaxWidth(), label = { Text("Or paste the code") }, minLines = 3)
+            OutlinedButton(onClick = { model.enroll(grant) }, enabled = grant.isNotBlank() && !model.busy) { Text("Join") }
+        }
     }
 }
 
@@ -192,66 +277,154 @@ private fun Join(model: MailModel) {
 private fun MailPassword(model: MailModel) {
     var password by rememberSaveable { mutableStateOf("") }
     Column(Modifier.padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Your mail", style = MaterialTheme.typography.headlineSmall)
-        Text("Joined as ${model.account?.address}.")
-        Text(
-            "Type the password of your mailbox: the one your mail program uses, which came in the " +
-                "post office's welcome email. The phone keeps it encrypted and sends it only to your post office's mail server.",
-        )
-        OutlinedTextField(
-            password, { password = it }, Modifier.fillMaxWidth(), label = { Text("Mail password") },
-            singleLine = true, visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-        )
-        Button(onClick = { model.setUpMail(password) }, enabled = password.isNotEmpty() && !model.busy) { Text("Sign in") }
+        Panel("Your mail") {
+            Text("Joined as ${model.account?.address}.", style = MaterialTheme.typography.titleSmall)
+            Text(
+                "Type the password of your mailbox: the one your mail program uses, which came in the " +
+                    "post office's welcome email. The tablet keeps it encrypted and sends it only to your post office's mail server.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            OutlinedTextField(
+                password, { password = it }, Modifier.fillMaxWidth(), label = { Text("Mail password") },
+                singleLine = true, visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { model.setUpMail(password) }, enabled = password.isNotEmpty() && !model.busy) { Text("Sign in") }
+                TextButton(onClick = { model.radioOnly = true }) { Text("Later: radio mail only") }
+            }
+        }
     }
 }
 
-private fun stamp(seconds: ULong): String =
-    if (seconds == 0UL) "" else DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(seconds.toLong() * 1000))
+private fun stamp(seconds: Long): String =
+    if (seconds == 0L) "" else DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(seconds * 1000))
+
+private fun Summary.item(model: MailModel) = Item(
+    "i$id", false, from, to, subject, preview, received.toLong(), seen, hasAttachment,
+) { model.open(id) }
+
+private fun RadioMessage.item(model: MailModel, folder: RadioFolder) = Item(
+    "r$folder$id", true, from, to, subject, text.take(160).replace('\n', ' '), date.toLong(), true, false,
+) { model.openedRadio = folder to this }
 
 @Composable
-private fun Folder(model: MailModel, list: List<Summary>, inbox: Boolean) {
-    LazyColumn(Modifier.fillMaxSize()) {
-        item {
-            val waiting = model.waiting
-            if (inbox && waiting.isNotEmpty()) {
-                Text(
-                    "${waiting.size} message(s) wait to go: they go at the next check.",
-                    Modifier.padding(16.dp, 8.dp), style = MaterialTheme.typography.bodySmall,
-                )
-            }
-            Text(
-                if (model.checked == 0UL) "Not checked yet" else "Checked ${stamp(model.checked)}",
-                Modifier.padding(16.dp, 4.dp), style = MaterialTheme.typography.labelSmall,
-            )
+private fun MailList(model: MailModel, box: Box, choose: (Box) -> Unit, aprsTo: String) {
+    val items: List<Item> = when (box) {
+        Box.INBOX -> model.inbox.map { it.item(model) } + model.radioInbox.map { it.item(model, RadioFolder.INBOX) }
+        Box.OUTBOX -> model.waiting.mapIndexed { i, d ->
+            Item("w$i", false, "", d.to, d.subject, d.text.take(160), 0L, true, d.attachments.isNotEmpty()) {}
+        } + model.radioOutbox.map { it.item(model, RadioFolder.OUTBOX) }
+        Box.SENT -> model.sent.map { it.item(model) } + model.radioSent.map { it.item(model, RadioFolder.SENT) }
+        Box.APRS -> emptyList()
+    }.sortedByDescending { it.date }
+    val outCount = model.waiting.size + model.radioOutbox.size
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(12.dp, 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Pill("Inbox", box == Box.INBOX, { choose(Box.INBOX); model.close() }, model.inbox.count { !it.seen })
+            Pill("Outbox", box == Box.OUTBOX, { choose(Box.OUTBOX); model.close() }, outCount)
+            Pill("Sent", box == Box.SENT, { choose(Box.SENT); model.close() })
+            Pill("APRS", box == Box.APRS, { choose(Box.APRS); model.close() })
         }
-        if (list.isEmpty()) item { Text("Nothing here.", Modifier.padding(16.dp)) }
-        items(list, key = { it.id }) { m ->
-            Column(Modifier.fillMaxWidth().clickable { model.open(m.id) }.padding(16.dp, 10.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        if (inbox) m.from else "To ${m.to}", Modifier.weight(1f),
-                        fontWeight = if (inbox && !m.seen) FontWeight.Bold else FontWeight.Normal,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    )
-                    if (m.hasAttachment) Icon(Icons.Filled.AttachFile, "Attachment", Modifier.size(16.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(stamp(m.received), style = MaterialTheme.typography.labelSmall)
-                }
+        if (!model.online && outCount > 0) Banner(
+            "No Internet. $outCount message${if (outCount == 1) "" else "s"} wait${if (outCount == 1) "s" else ""} to go by radio.",
+            Ink.warn, Ink.warnBack, Modifier.padding(12.dp, 0.dp, 12.dp, 8.dp),
+        ) else if (!model.online) Banner("No Internet: mail comes and goes by radio.", Ink.warn, Ink.warnBack, Modifier.padding(12.dp, 0.dp, 12.dp, 8.dp))
+        if (box == Box.APRS) { AprsMessages(model, aprsTo); return@Column }
+        LazyColumn(Modifier.fillMaxSize()) {
+            item {
                 Text(
-                    m.subject.ifEmpty { "(no subject)" }, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    fontWeight = if (inbox && !m.seen) FontWeight.Bold else FontWeight.Normal,
+                    if (model.checked == 0UL) "Not checked over the Internet yet" else "Checked ${stamp(model.checked.toLong())}",
+                    Modifier.padding(16.dp, 2.dp), style = MaterialTheme.typography.labelSmall, color = Ink.third,
                 )
-                Text(m.preview, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
             }
-            HorizontalDivider()
+            if (items.isEmpty()) item { Text("Nothing here.", Modifier.padding(16.dp), color = Ink.second) }
+            items(items, key = { it.key }) { m -> MailRow(m, box == Box.INBOX) }
+            item { Spacer(Modifier.height(88.dp)) }
+        }
+    }
+}
+
+@Composable
+private fun MailRow(m: Item, inbox: Boolean) {
+    val bold = inbox && !m.seen
+    Column(Modifier.fillMaxWidth().background(Ink.white).clickable(onClick = m.open).padding(16.dp, 12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                if (inbox) m.from else "To ${m.to}", Modifier.weight(1f),
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal),
+                maxLines = 1, overflow = TextOverflow.Ellipsis, color = Ink.text,
+            )
+            if (m.attachment) Icon(Icons.Filled.AttachFile, "Attachment", Modifier.size(16.dp), tint = Ink.third)
+            if (m.radio) Tag("radio", Ink.good, Ink.goodBack) else Tag("internet", Ink.action, Ink.actionBack)
+            Text(if (m.date == 0L) "waiting" else stamp(m.date), style = MaterialTheme.typography.labelSmall, color = Ink.third)
+        }
+        Text(
+            m.subject.ifEmpty { "(no subject)" }, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal),
+        )
+        Text(m.preview, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = Ink.third)
+    }
+    HorizontalDivider(color = Ink.hairline)
+}
+
+@Composable
+private fun AprsMessages(model: MailModel, startTo: String) {
+    var to by remember(startTo) { mutableStateOf(startTo) }
+    var text by remember { mutableStateOf("") }
+    val messages = Live.aprs
+    Column(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+            if (messages.isEmpty()) item {
+                Text(
+                    "No APRS messages yet. They come and go on ${org.radiopost.radio.AprsBeacons.APRS_MHZ} MHz while the station runs; " +
+                        "say the radio is there on the Radio tab.",
+                    Modifier.padding(16.dp), color = Ink.second, style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+            items(messages.asReversed(), key = { "${it.from}>${it.to}#${it.id}#${it.at}" }) { m ->
+                Column(
+                    Modifier.fillMaxWidth().background(Ink.white).clickable { to = if (m.outgoing) m.to else m.from }.padding(16.dp, 10.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            if (m.outgoing) "To ${m.to}" else m.from, Modifier.weight(1f),
+                            fontFamily = Mono, fontWeight = FontWeight.Medium, fontSize = 15.sp,
+                        )
+                        if (m.outgoing) {
+                            if (m.acked) Tag("received", Ink.good, Ink.goodBack)
+                            else Tag("sent ${m.tries}×", Ink.warn, Ink.warnBack)
+                        }
+                        Text(ago(m.at.toLong() * 1000), style = MaterialTheme.typography.labelSmall, color = Ink.third)
+                    }
+                    Text(m.text, style = MaterialTheme.typography.bodyMedium)
+                }
+                HorizontalDivider(color = Ink.hairline)
+            }
+        }
+        HorizontalDivider(color = Ink.line)
+        Row(
+            Modifier.fillMaxWidth().background(Ink.white).padding(12.dp, 8.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            OutlinedTextField(to, { to = it.trim().uppercase().take(9) }, Modifier.width(120.dp), label = { Text("To") }, singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = Mono))
+            OutlinedTextField(text, { text = it.take(67) }, Modifier.weight(1f), label = { Text("Message, 67 at most") }, singleLine = true)
+            IconButton(
+                onClick = { model.aprsSend(to, text) { text = "" } },
+                enabled = Live.running && to.isNotBlank() && text.isNotBlank(),
+            ) { Icon(Icons.AutoMirrored.Filled.Send, "Send") }
         }
     }
 }
 
 @Composable
 private fun Read(model: MailModel, answer: (Start) -> Unit) {
+    val r = model.openedRadio
+    if (r != null) { ReadRadio(r.first, r.second, answer); return }
     val m = model.opened ?: return
     val context = LocalContext.current
     var saving by remember { mutableStateOf<Pair<String, ByteArray>?>(null) }
@@ -263,32 +436,53 @@ private fun Read(model: MailModel, answer: (Start) -> Unit) {
         }
         saving = null
     }
-    Column(Modifier.padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("From ${m.summary.from}", style = MaterialTheme.typography.bodyMedium)
-        Text("To ${m.summary.to}", style = MaterialTheme.typography.bodySmall)
-        if (m.cc.isNotEmpty()) Text("Cc ${m.cc}", style = MaterialTheme.typography.bodySmall)
-        Text(stamp(m.summary.received), style = MaterialTheme.typography.labelSmall)
+    Column(Modifier.fillMaxSize().background(Ink.white).padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(m.summary.subject.ifEmpty { "(no subject)" }, style = MaterialTheme.typography.headlineSmall)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(m.summary.from, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+            Tag("internet", Ink.action, Ink.actionBack)
+        }
+        Text("To ${m.summary.to}" + if (m.cc.isNotEmpty()) "\nCc ${m.cc}" else "", style = MaterialTheme.typography.bodySmall, color = Ink.third)
+        Text(stamp(m.summary.received.toLong()), style = MaterialTheme.typography.labelSmall, color = Ink.third)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = {
                 answer(Start(firstAddress(m.summary.from), re(m.summary.subject), quoted(m.summary.from, m.text)))
             }) { Text("Reply") }
             OutlinedButton(onClick = {
-                answer(Start("", fwd(m.summary.subject), "\n\n---------- Forwarded message ----------\nFrom: ${m.summary.from}\nSubject: ${m.summary.subject}\n\n${m.text}"))
+                answer(Start("", fwd(m.summary.subject), forwarded(m.summary.from, m.summary.subject, m.text)))
             }) { Text("Forward") }
         }
-        HorizontalDivider()
+        HorizontalDivider(color = Ink.hairline)
         for (a in m.attachments) {
             TextButton(onClick = {
-                model.attachment(a.blob, a.name, a.mime) { bytes ->
-                    saving = a.name to bytes
-                    save.launch(a.name)
-                }
+                model.attachment(a.blob, a.name, a.mime) { bytes -> saving = a.name to bytes; save.launch(a.name) }
             }) {
                 Icon(Icons.Filled.AttachFile, null, Modifier.size(16.dp))
                 Text(" ${a.name} (${size(a.size)}): save")
             }
         }
-        Text(m.text)
+        Text(m.text, style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
+@Composable
+private fun ReadRadio(folder: RadioFolder, m: RadioMessage, answer: (Start) -> Unit) {
+    Column(Modifier.fillMaxSize().background(Ink.white).padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(m.subject.ifEmpty { "(no subject)" }, style = MaterialTheme.typography.headlineSmall)
+        when (folder) {
+            RadioFolder.INBOX -> Banner("Came by radio, over FM, with no Internet on this side.", Ink.good, Ink.goodBack)
+            RadioFolder.OUTBOX -> Banner("Waits in the radio's outbox: it goes at the next gateway or station call.", Ink.warn, Ink.warnBack)
+            RadioFolder.SENT -> Banner("Went by radio.", Ink.good, Ink.goodBack)
+        }
+        Text("From ${m.from}", style = MaterialTheme.typography.titleSmall)
+        Text("To ${m.to}", style = MaterialTheme.typography.bodySmall, color = Ink.third)
+        if (m.date > 0UL) Text(stamp(m.date.toLong()), style = MaterialTheme.typography.labelSmall, color = Ink.third)
+        if (folder == RadioFolder.INBOX) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { answer(Start(firstAddress(m.from), re(m.subject), quoted(m.from, m.text))) }) { Text("Reply") }
+            OutlinedButton(onClick = { answer(Start("", fwd(m.subject), forwarded(m.from, m.subject, m.text))) }) { Text("Forward") }
+        }
+        HorizontalDivider(color = Ink.hairline)
+        Text(m.text, style = MaterialTheme.typography.bodyLarge)
     }
 }
 
@@ -305,19 +499,25 @@ private fun re(subject: String) = if (subject.startsWith("Re:", true)) subject e
 private fun fwd(subject: String) = if (subject.startsWith("Fwd:", true)) subject else "Fwd: $subject"
 private fun quoted(from: String, text: String) =
     "\n\n$from wrote:\n" + text.lines().joinToString("\n") { "> $it" }
+private fun forwarded(from: String, subject: String, text: String) =
+    "\n\n---------- Forwarded message ----------\nFrom: $from\nSubject: $subject\n\n$text"
 
 @Composable
-private fun Write(model: MailModel, start: Start, sent: () -> Unit) {
+private fun Write(model: MailModel, start: Start, done: () -> Unit) {
     val context = LocalContext.current
     var to by rememberSaveable(start) { mutableStateOf(start.to) }
     var cc by rememberSaveable(start) { mutableStateOf("") }
     var subject by rememberSaveable(start) { mutableStateOf(start.subject) }
     var text by rememberSaveable(start) { mutableStateOf(start.text) }
+    var byRadio by rememberSaveable(start) { mutableStateOf(!model.online || !model.hasPassword) }
     val attached = remember(start) { mutableStateListOf<Attachment>() }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         for (uri in uris) attachmentOf(context, uri)?.let { attached.add(it) } ?: run { model.said = "could not read that file" }
     }
-    Column(Modifier.padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(
+        Modifier.fillMaxSize().background(Ink.white).padding(16.dp).verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
         AddressField("To", to, { to = it }, model)
         AddressField("Cc", cc, { cc = it }, model)
         OutlinedTextField(subject, { subject = it }, Modifier.fillMaxWidth(), label = { Text("Subject") }, singleLine = true)
@@ -329,20 +529,29 @@ private fun Write(model: MailModel, start: Start, sent: () -> Unit) {
                 TextButton(onClick = { attached.removeAt(i) }) { Text("Remove") }
             }
         }
+        TextButton(onClick = { pick.launch(arrayOf("*/*")) }) { Icon(Icons.Filled.AttachFile, null); Text(" Attach") }
+        Label("Send by")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { pick.launch(arrayOf("*/*")) }) {
-                Icon(Icons.Filled.AttachFile, null); Text("Attach")
-            }
+            Pill("Internet", !byRadio, { byRadio = false })
+            Pill("Radio", byRadio, { byRadio = true })
+        }
+        Text(
+            when {
+                byRadio && attached.isNotEmpty() -> "By radio, attachments are slow: about 1 kB a second on FM at best."
+                byRadio -> "It waits in the radio's outbox and goes at the next gateway or station call."
+                !model.online -> "No Internet now: it waits and goes at the next check."
+                else -> "It goes now through your post office."
+            },
+            style = MaterialTheme.typography.bodySmall, color = Ink.third,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = {
-                model.send(Draft(to, cc, subject, text, attached.toList())) { sent() }
-            }, enabled = to.isNotBlank() && !model.busy) {
+                val d = Draft(to, cc, subject, text, attached.toList())
+                if (byRadio) model.sendByRadio(d) { done() } else model.send(d) { done() }
+            }, enabled = to.isNotBlank() && !model.busy && (byRadio || model.hasPassword)) {
                 Icon(Icons.AutoMirrored.Filled.Send, null); Text(" Send")
             }
-            OutlinedButton(onClick = {
-                model.sendByRadio(Draft(to, cc, subject, text, attached.toList())) { sent() }
-            }, enabled = to.isNotBlank() && !model.busy) {
-                Icon(Icons.Filled.Radio, null); Text(" By radio")
-            }
+            TextButton(onClick = done) { Text("Discard") }
         }
     }
 }
@@ -370,7 +579,7 @@ private fun AddressField(label: String, value: String, change: (String) -> Unit,
     }
 }
 
-private fun attachmentOf(context: android.content.Context, uri: Uri): Attachment? = try {
+private fun attachmentOf(context: Context, uri: Uri): Attachment? = try {
     val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
         if (it.moveToFirst()) it.getString(0) else null
     } ?: "attachment"
@@ -381,39 +590,132 @@ private fun attachmentOf(context: android.content.Context, uri: Uri): Attachment
     null
 }
 
+private val RADIOS = listOf("FT5D", "ID-52", "Baofeng (K1)", "Other")
+
 @Composable
 private fun AccountScreen(model: MailModel) {
     val a = model.account ?: return
     val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("radio", Context.MODE_PRIVATE) }
     var forgetting by remember { mutableStateOf(false) }
-    Column(Modifier.padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(a.address ?: "", style = MaterialTheme.typography.headlineSmall)
-        Text("Operator ${a.operator ?: "?"}")
-        Text("Post office ${a.postOffice ?: "?"}")
-        a.expires?.let { Text("Credential ${a.serial ?: ""}, valid to ${stamp(it)} (${a.daysLeft ?: 0UL} days)") }
-        Text("${a.gateways} gateways kept for the radio")
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { model.renew() }, enabled = !model.busy) { Text("Renew") }
-            OutlinedButton(onClick = { model.refreshGateways() }, enabled = !model.busy) { Text("Refresh gateways") }
-        }
-        HorizontalDivider()
-        Text("Waiting to go (${model.waiting.size})", style = MaterialTheme.typography.titleMedium)
-        for ((i, d) in model.waiting.withIndex()) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("To ${d.to}: ${d.subject}", Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                TextButton(onClick = { model.dropWaiting(i) }) { Text("Delete") }
+    var grid by remember { mutableStateOf(Where.grid(context)) }
+    var whereSaid by remember { mutableStateOf<String?>(null) }
+    var radioName by remember { mutableStateOf(AudioWatch.radioName) }
+    var rangeTick by remember { mutableStateOf(0) }
+    val locate = {
+        whereSaid = "asking the GPS…"
+        Where.locate(context) { why -> whereSaid = why; grid = Where.grid(context) }
+    }
+    val askLocation = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { got ->
+        if (got.values.any { it }) locate() else whereSaid = "without the location permission, type your grid square"
+    }
+    LaunchedEffect(Where.fix) { grid = Where.grid(context) }
+    Column(
+        Modifier.fillMaxSize().background(Ink.page).verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Panel("You") {
+            Text(a.address ?: "", style = MaterialTheme.typography.titleMedium)
+            Line("Callsign", a.operator ?: "?", mono = true)
+            Line("Post office", a.postOffice ?: "?")
+            a.expires?.let { Line("Credential", "valid to ${stamp(it.toLong())} (${a.daysLeft ?: 0UL} days)") }
+            Line("Mail password", if (model.hasPassword) "kept, encrypted" else "not given: radio mail only")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { model.renew() }, enabled = !model.busy) { Text("Renew") }
+                if (model.hasPassword) TextButton(onClick = { forgetting = true }) { Text("Forget the mail password") }
+                else TextButton(onClick = { model.radioOnly = false }) { Text("Sign in to mail") }
             }
         }
-        HorizontalDivider()
-        OutlinedButton(onClick = { forgetting = true }) { Text("Forget the mail password") }
-        OutlinedButton(onClick = { context.startActivity(Intent(context, RadioTestActivity::class.java)) }) {
-            Text("Radio test (DigiRig)")
+        Panel("Where you are") {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    grid, { grid = it.trim().take(6) }, Modifier.weight(1f), label = { Text("Grid square") }, singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = Mono),
+                )
+                OutlinedButton(onClick = {
+                    if (Regex("^[A-Ra-r]{2}[0-9]{2}([A-Xa-x]{2})?$").matches(grid)) {
+                        val g = grid.take(2).uppercase() + grid.drop(2).take(2) + grid.drop(4).lowercase()
+                        grid = g; Where.keepGrid(context, g); whereSaid = "kept"
+                    } else whereSaid = "a grid square is like EM73 or EM73ts"
+                }) { Text("Keep") }
+            }
+            Button(onClick = {
+                val fine = Manifest.permission.ACCESS_FINE_LOCATION
+                if (ContextCompat.checkSelfPermission(context, fine) == PackageManager.PERMISSION_GRANTED) locate()
+                else askLocation.launch(arrayOf(fine, Manifest.permission.ACCESS_COARSE_LOCATION))
+            }, enabled = !Where.locating) { Text(if (Where.locating) "Finding you…" else "Use GPS") }
+            Where.fix?.let {
+                Text(
+                    "Fix %s%s. Gateways are ranked from it for 10 minutes, then from the grid square.".format(
+                        ago(it.at), it.metres?.let { m -> ", within %.0f m".format(m) } ?: "",
+                    ),
+                    style = MaterialTheme.typography.bodySmall, color = Ink.third,
+                )
+            }
+            whereSaid?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Ink.action) }
+            Text(
+                "The tablet asks for its position only when you press Use GPS. The grid square goes in the station's beacon; " +
+                    "APRS beacons send what you choose on the Radio tab.",
+                style = MaterialTheme.typography.bodySmall, color = Ink.third,
+            )
+        }
+        Panel("Gateway list") {
+            Line("Gateways kept", "${a.gateways}")
+            OutlinedButton(onClick = { model.refreshGateways() }, enabled = !model.busy && model.online) { Text("Refresh gateways") }
+            if (!model.online) Text("Needs the Internet.", style = MaterialTheme.typography.bodySmall, color = Ink.third)
+        }
+        Panel("Station") {
+            Line("Interface", Station.interfaceLine)
+            Line("Modem", "Aether FM, built in")
+            Label("Radio")
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (r in RADIOS) Pill(r, radioName == r, {
+                    radioName = r
+                    prefs.edit().putString("radio_name", r).apply()
+                    AudioWatch.loadRange(context)
+                    rangeTick++
+                })
+            }
+            key(rangeTick, Live.exchangeNote) {
+                Text(
+                    "Hiss range for the %s: %.0f to %.0f dBFS, %s.".format(
+                        AudioWatch.radioName, AudioWatch.hissLow, AudioWatch.hissHigh,
+                        if (AudioWatch.learnedFrom == 0) "a first guess until an exchange after Level by ear"
+                        else "learned from ${AudioWatch.learnedFrom} exchange${if (AudioWatch.learnedFrom == 1) "" else "s"}" +
+                            (AudioWatch.gapDb?.let { g -> " (frames %+.0f dB from the hiss)".format(g) } ?: ""),
+                    ),
+                    style = MaterialTheme.typography.bodySmall, color = Ink.second,
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (AudioWatch.learnedFrom > 0) TextButton(onClick = { AudioWatch.forget(context); rangeTick++ }) { Text("Forget what was learned") }
+                TextButton(onClick = { context.startActivity(Intent(context, RadioTestActivity::class.java)) }) { Text("Radio test") }
+            }
+        }
+        Panel("Waiting to go by Internet (${model.waiting.size})") {
+            if (model.waiting.isEmpty()) Text("Nothing.", color = Ink.second)
+            for ((i, d) in model.waiting.withIndex()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("To ${d.to}: ${d.subject}", Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    TextButton(onClick = { model.dropWaiting(i) }) { Text("Delete") }
+                }
+            }
+        }
+        Panel("App") {
+            val version = remember {
+                runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "?"
+            }
+            Line("Version", version)
+            Text(
+                "Type: IBM Plex, under the SIL Open Font License 1.1. RadioPost and Aether: MIT or Apache-2.0.",
+                style = MaterialTheme.typography.bodySmall, color = Ink.third,
+            )
         }
     }
     if (forgetting) AlertDialog(
         onDismissRequest = { forgetting = false },
         title = { Text("Forget the mail password?") },
-        text = { Text("The phone forgets the password and the mail it kept. The account stays joined.") },
+        text = { Text("The tablet forgets the password and the mail it kept. The account stays joined, and radio mail goes on.") },
         confirmButton = { TextButton(onClick = { forgetting = false; model.forgetPassword() }) { Text("Forget") } },
         dismissButton = { TextButton(onClick = { forgetting = false }) { Text("Cancel") } },
     )
