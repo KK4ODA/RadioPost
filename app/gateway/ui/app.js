@@ -729,7 +729,7 @@ async function refreshWindows() {
 }
 
 // A session's modem as the list shows it: the modem's own name without its version, then the
-// link's bandwidth; the whole name in the tooltip. A record kept before 0.1.0-beta.75 has none.
+// link's bandwidth; the whole name in the tooltip. A record kept before 0.1.0-beta.76 has none.
 function sessionModem(r) {
   if (!r.modem) return {label: "—", title: "Not recorded: the session was kept by an earlier version"};
   const words = r.modem.replace(/\s*\(version unknown\)$/, "").split(" ");

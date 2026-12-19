@@ -57,7 +57,7 @@ pub struct SessionRecord {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unlinked: bool,
     /// The modem that carried it, as it names itself in `hello` (RP-4 §3): "Aether HF
-    /// 0.2.0-beta.200", "Mercury 1.9.27". `None` in a record kept before 0.1.0-beta.75.
+    /// 0.2.0-beta.200", "Mercury 1.9.27". `None` in a record kept before 0.1.0-beta.76.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub modem: Option<String>,
     /// The radio's dial when the call was heard or placed, as the modem said (RP-4 §4.1); `None`

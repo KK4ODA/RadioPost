@@ -7,7 +7,7 @@
 | **Status** | Current |
 | **Version** | 1.116.0 |
 | **Updated** | 2026-12-19 |
-| **Describes** | RadioPost 0.1.0-beta.75 |
+| **Describes** | RadioPost 0.1.0-beta.76 |
 | **Licence** | CC BY 4.0 |
 
 This manual shows you how to send and receive email by radio with RadioPost, how to run a
@@ -3055,7 +3055,7 @@ Click **Start**, at the top. The gateway claims its callsign at Aether and liste
     bandwidth (the modem's whole name and version in its tooltip), how long, the messages sent
     and picked up, and how it ended (**Result**, in the table below). A gateway with more than
     one modem, or one that scans, tells its channels apart here. A dash means the modem did not
-    say, or the session was kept by a version before 0.1.0-beta.75.
+    say, or the session was kept by a version before 0.1.0-beta.76.
 12. **The log**: what the gateway does, with the time.
 
 | The badge says | Means |
