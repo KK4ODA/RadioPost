@@ -428,7 +428,10 @@ impl Panel {
             Choice::None => None,
             Choice::Ask { .. } => return Err("pick the radio interface first".into()),
         };
-        let prepared = launch::prepare(&root, &mut state, here.as_ref())?;
+        let mut prepared = launch::prepare(&root, &mut state, here.as_ref())?;
+        if let Err(e) = launch::place_window(&root, &state, index) {
+            prepared.problems.push(e);
+        }
         let pid = launch::start(self.system.as_ref(), &root, &state, index)?;
         Ok(json!({ "pid": pid, "prepared": prepared }))
     }
