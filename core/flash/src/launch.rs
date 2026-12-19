@@ -115,6 +115,100 @@ pub fn prepare(
     Ok(done)
 }
 
+/// The window position VARA keeps in its settings (`[Position]`, in twips: 15 to a pixel at
+/// Windows' usual scale) that is on any laptop's screen: its top left corner at least 400 by
+/// 300 pixels inside a 1280 by 720 screen. The home computer's may be on a second monitor, or
+/// past a laptop's edge, and VARA opens there, out of view.
+const ON_SCREEN_TWIPS: (i64, i64) = (15 * (1280 - 400), 15 * (720 - 300));
+
+/// Where a window put back on the screen goes: 40 pixels in from the top left corner.
+const PUT_BACK_TWIPS: i64 = 15 * 40;
+
+/// Puts a VARA window that would open off a laptop's screen back near its top left corner:
+/// `Top Position` and `Left Position` of `[Position]`, both or neither. Returns the values
+/// changed.
+#[must_use]
+pub fn bring_on_screen(text: &mut String) -> usize {
+    // where each line starts, its length, the text before its `=`, its line ending, its value
+    let mut found: Vec<(usize, usize, String, String, Option<i64>)> = Vec::new();
+    let mut section = String::new();
+    let mut at = 0;
+    for line in text.split_inclusive('\n') {
+        let bare = line.trim();
+        if bare.starts_with('[') {
+            section = bare.to_ascii_lowercase();
+        } else if section == "[position]"
+            && let Some((key, value)) = line.split_once('=')
+            && (key.trim().eq_ignore_ascii_case("Top Position")
+                || key.trim().eq_ignore_ascii_case("Left Position"))
+        {
+            let end = line[line.trim_end_matches(['\r', '\n']).len()..].to_owned();
+            found.push((
+                at,
+                line.len(),
+                key.to_owned(),
+                end,
+                value.trim().parse().ok(),
+            ));
+        }
+        at += line.len();
+    }
+    let fits = |key: &str, v: Option<i64>| {
+        let most = if key.trim().to_ascii_lowercase().starts_with("top") {
+            ON_SCREEN_TWIPS.1
+        } else {
+            ON_SCREEN_TWIPS.0
+        };
+        v.is_some_and(|v| (0..=most).contains(&v))
+    };
+    if found.iter().all(|(_, _, key, _, v)| fits(key, *v)) {
+        return 0;
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut last = 0;
+    for (start, len, key, end, _) in &found {
+        out.push_str(&text[last..*start]);
+        out.push_str(key);
+        out.push('=');
+        out.push_str(&PUT_BACK_TWIPS.to_string());
+        out.push_str(end);
+        last = start + len;
+    }
+    out.push_str(&text[last..]);
+    *text = out;
+    found.len()
+}
+
+/// Puts the window of a Visual Basic 6 program (VARA HF, VARA FM) back on this screen before it
+/// starts: the settings files at the top of its folder. Returns the values changed.
+///
+/// # Errors
+///
+/// A settings file could not be read or written.
+pub fn place_window(root: &Path, state: &State, index: usize) -> Result<usize, String> {
+    let Some(p) = state.programs.get(index) else {
+        return Ok(0);
+    };
+    if !crate::recipe::by_id(&p.recipe).is_some_and(|r| r.vb6) {
+        return Ok(0);
+    }
+    let dir = state.folder(root, p);
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return Ok(0);
+    };
+    let mut n = 0;
+    for e in entries.flatten() {
+        let path = e.path();
+        let ini = path
+            .extension()
+            .is_some_and(|x| x.eq_ignore_ascii_case("ini"));
+        if ini && path.is_file() {
+            n += stick::rewrite_file(&path, bring_on_screen)?;
+        }
+    }
+    Ok(n)
+}
+
 /// Starts a program from the stick.
 ///
 /// # Errors
@@ -210,6 +304,53 @@ mod tests {
             home,
             ..State::default()
         }
+    }
+
+    #[test]
+    fn a_vara_window_off_the_laptops_screen_is_put_back() {
+        // the home computer's, on a monitor above and to the right (VARA.ini, 2026-12-18)
+        let mut t =
+            "[Setup]\r\nView=1\r\n[Position]\r\nTop Position=-11010\r\nLeft Position=16350\r\n"
+                .to_string();
+        assert_eq!(bring_on_screen(&mut t), 2);
+        assert_eq!(
+            t,
+            "[Setup]\r\nView=1\r\n[Position]\r\nTop Position=600\r\nLeft Position=600\r\n"
+        );
+        // on any laptop's screen: kept where the member put it
+        let mut kept = "[Position]\nTop Position=3000\nLeft Position=9000\n".to_string();
+        assert_eq!(bring_on_screen(&mut kept), 0);
+        // one past the edge puts both back; a key of another section is left alone
+        let mut one = "[Other]\nTop Position=-5\n[Position]\nTop Position=100\nLeft Position=20000"
+            .to_string();
+        assert_eq!(bring_on_screen(&mut one), 2);
+        assert_eq!(
+            one,
+            "[Other]\nTop Position=-5\n[Position]\nTop Position=600\nLeft Position=600"
+        );
+        let mut none = "[Setup]\nView=1\n".to_string();
+        assert_eq!(bring_on_screen(&mut none), 0);
+    }
+
+    #[test]
+    fn the_vara_ini_on_the_stick_is_put_on_screen_before_vara_starts() {
+        let root = tempdir("place");
+        let state = stick_at(&root);
+        write(
+            &root.join("Programs/VARA/VARA.ini"),
+            "[Position]\r\nTop Position=-11010\r\nLeft Position=16350\r\n",
+        );
+        write(
+            &root.join("Programs/VarAC/VarAC.ini"),
+            "[Position]\r\nTop Position=-11010\r\n",
+        );
+        assert_eq!(place_window(&root, &state, 0), Ok(2));
+        let vara = std::fs::read_to_string(root.join("Programs/VARA/VARA.ini")).expect("ini");
+        assert!(vara.contains("Top Position=600\r\n"), "{vara}");
+        // VarAC is no VB6 program: its settings are its own
+        assert_eq!(place_window(&root, &state, 1), Ok(0));
+        let varac = std::fs::read_to_string(root.join("Programs/VarAC/VarAC.ini")).expect("ini");
+        assert!(varac.contains("-11010"), "{varac}");
     }
 
     #[test]

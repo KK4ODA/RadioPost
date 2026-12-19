@@ -75,12 +75,17 @@ function renderStick(s) {
     meta.textContent = p.version ? `Version ${p.version}` : "";
     const st = document.createElement("div");
     st.className = "state";
-    st.textContent = !p.there ? "Not on the stick" : p.running ? "Running" : "Not running";
+    const opening = Date.now() - (startedAt[i] || 0) < OPENING_MS;
+    st.textContent = !p.there
+      ? "Not on the stick"
+      : opening
+        ? "Starting: its window can take up to a minute to open from the stick"
+        : p.running ? "Running" : "Not running";
     const b = document.createElement("button");
     b.className = "primary";
     b.textContent = "Start";
     b.title = `Starts ${p.name} from the stick, set to this laptop's radio interface`;
-    b.disabled = p.running || !p.there || c.is === "ask" || ejecting;
+    b.disabled = p.running || opening || !p.there || c.is === "ask" || ejecting;
     b.addEventListener("click", () => start(i, b));
     t.append(name, meta, st);
     if (p.note) {
@@ -118,11 +123,18 @@ function interfaceLine(i) {
   return parts.join(" · ");
 }
 
+// A program read from a USB stick opens slowly: its tile says so for a minute after Start, so
+// a member waits instead of pressing Start again
+const OPENING_MS = 60000;
+const startedAt = {};
+
 async function start(i, button) {
   button.disabled = true;
+  startedAt[i] = Date.now();
   try {
     await api("start", { program: i });
   } catch (e) {
+    delete startedAt[i];
     alertLine(e.message);
   }
   setTimeout(refresh, 800);

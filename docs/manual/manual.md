@@ -5,9 +5,9 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.110.0 |
-| **Updated** | 2026-12-18 |
-| **Describes** | RadioPost 0.1.0-beta.71 |
+| **Version** | 1.111.0 |
+| **Updated** | 2026-12-19 |
+| **Describes** | RadioPost 0.1.0-beta.72 |
 | **Licence** | CC BY 4.0 |
 
 This manual shows you how to send and receive email by radio with RadioPost, how to run a
@@ -382,7 +382,10 @@ On the laptop:
    With several plugged in, pick the one on the radio. With none, the programs keep the COM port
    and sound card they used last.
 3. **Start** on a tile writes that interface's COM port and sound card into the program's settings,
-   and the stick's drive letter into its paths, then starts the program.
+   and the stick's drive letter into its paths, then starts the program. A program read from a
+   USB stick opens more slowly than from the laptop's own drive: its tile says *Starting* for a
+   minute, and its window can take that long to appear. A VARA window that would open off the
+   laptop's screen (where it sat on a second monitor at home) is put near its top left corner.
 4. When you are done, click **Eject**. Flash asks each program to close, as you would, and once
    they have closed it closes itself and asks Windows to eject the stick. Pull the stick when
    Windows says it is safe.
@@ -4232,3 +4235,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.108.0 | 2026-12-18 | [Section 8.1](#81-choose-a-gateway): a running bar while the terrain map is drawn (*Drawing the terrain…*) and while a path is worked out (*Working out the path…*). |
 | 1.109.0 | 2026-12-18 | Section 5.5: **Add a device** shows the grant as a QR code too, for RadioPost for Android to scan. |
 | 1.110.0 | 2026-12-18 | [Section 4.2](#42-a-stick-of-your-ham-programs-radiopost-flash): RadioPost Flash, one program file that copies RadioPost, Aether, Winlink Express, VARA HF, VARA FM and VarAC to a USB stick, set up, and starts them on another Windows laptop without administrator rights, with the radio interface's COM port and sound card written in. |
+| 1.111.0 | 2026-12-19 | [Section 4.2](#42-a-stick-of-your-ham-programs-radiopost-flash): a program started from the stick shows *Starting* on its tile for a minute, since a program read from a USB stick opens slowly; a VARA window that would open off the laptop's screen is put back on it. |
