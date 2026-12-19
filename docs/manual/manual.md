@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.115.0 |
+| **Version** | 1.116.0 |
 | **Updated** | 2026-12-19 |
 | **Describes** | RadioPost 0.1.0-beta.76 |
 | **Licence** | CC BY 4.0 |
@@ -3050,8 +3050,12 @@ Click **Start**, at the top. The gateway claims its callsign at Aether and liste
 9. **Refused**: callers you refuse ([section 20](#20-refusing-a-caller)).
 10. **Partners**: gateways this one forwards to by radio
     ([section 22](#22-partners-forwarding-by-radio)).
-11. **Sessions**: each session carried, newest first: who called, the account, how long, the
-    messages sent and picked up, and how it ended (**Result**, in the table below).
+11. **Sessions**: each session carried, newest first: who called, the account, the radio's
+    **Frequency** when the call was heard or placed, the **Modem** that carried it with the link's
+    bandwidth (the modem's whole name and version in its tooltip), how long, the messages sent
+    and picked up, and how it ended (**Result**, in the table below). A gateway with more than
+    one modem, or one that scans, tells its channels apart here. A dash means the modem did not
+    say, or the session was kept by a version before 0.1.0-beta.75.
 12. **The log**: what the gateway does, with the time.
 
 | The badge says | Means |
@@ -4276,3 +4280,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.113.0 | 2026-12-19 | [Section 8.3](#83-during-the-session): the session card says *Waiting for the gateway's reply…* and counts the seconds once your mail is across and nothing is coming in, and estimates the time left from your recent sessions before the modem gives a rate. [Section 9](#9-reading-your-mail): the Waiting folder's **Time** column, about how long each message takes to come. |
 | 1.114.0 | 2026-12-19 | [Section 4.2](#42-a-stick-of-your-ham-programs-radiopost-flash): Flash shows what it is looking for and what it has found while it looks; JS8Call is no longer copied (security software stopped it from a stick) and a refresh takes it off; Graywolf's empty window, and Flash opening its page. |
 | 1.115.0 | 2026-12-19 | [Section 4.2](#42-a-stick-of-your-ham-programs-radiopost-flash): Graywolf's window from the stick shows what it hears, as at home (0.1.0-beta.75 left it empty). |
+| 1.116.0 | 2026-12-19 | [Section 19](#19-running-the-gateway): the gateway's **Sessions** list shows each session's **Frequency** and **Modem** (with the link's bandwidth). |

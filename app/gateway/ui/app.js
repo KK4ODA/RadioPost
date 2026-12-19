@@ -728,23 +728,40 @@ async function refreshWindows() {
   $("window-rows").closest(".table-wrap").hidden = list.length === 0;
 }
 
+// A session's modem as the list shows it: the modem's own name without its version, then the
+// link's bandwidth; the whole name in the tooltip. A record kept before 0.1.0-beta.75 has none.
+function sessionModem(r) {
+  if (!r.modem) return {label: "—", title: "Not recorded: the session was kept by an earlier version"};
+  const words = r.modem.replace(/\s*\(version unknown\)$/, "").split(" ");
+  while (words.length > 1 && /^[(v]?\d/.test(words[words.length - 1])) words.pop();
+  const name = words.join(" ");
+  const width = r.bandwidth_hz ? ` · ${r.bandwidth_hz} Hz` : "";
+  return {label: name + width, title: r.modem + (r.bandwidth_hz ? `, ${r.bandwidth_hz} Hz` : "")};
+}
+
 async function refreshSessions() {
   const sessions = await api("sessions");
   shownSessions = sessions.length;
   $("rows").replaceChildren(...sessions.map((r) => {
     const tr = document.createElement("tr");
     const end = ending(r);
+    const modem = sessionModem(r);
     const cells = [
       when(r.started), r.remote, r.account || "—",
+      r.dial_hz ? `${(r.dial_hz / 1e6).toFixed(4)} MHz` : "—", modem.label,
       r.ended ? length(r.started, r.ended) : "",
       r.handed_in, r.picked_up, end.label,
     ];
     cells.forEach((text, i) => {
       const td = document.createElement("td");
       td.textContent = text;
-      if (i === 4 || i === 5) td.className = "n";
-      if (i === 3) td.className = "nowrap";
-      if (i === 6) {
+      if (i === 6 || i === 7) td.className = "n";
+      if (i === 3 || i === 5) td.className = "nowrap";
+      if (i === 4) {
+        td.className = "nowrap";
+        td.title = modem.title;
+      }
+      if (i === 8) {
         td.className = end.tone;
         td.title = end.title;
       }

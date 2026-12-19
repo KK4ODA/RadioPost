@@ -796,13 +796,17 @@ const GW_SETTINGS = {callsign: "KK4ODA-1", modem: "ws://127.0.0.1:8515/v1", coun
   copies: {users: 50, days: 7, max_air_bytes: 16384}, post_offices: {}};
 const GW_SESSIONS = [
   {started: T - 1300, ended: T - 1148, remote: "N0CALL", account: "ana@radiopost.org",
-   handed_in: 1, picked_up: 2, result: "completed"},
+   handed_in: 1, picked_up: 2, result: "completed",
+   modem: "Aether HF 0.2.0-beta.204", dial_hz: 7101000, bandwidth_hz: 2300},
   {started: T - 9800, ended: T - 9512, remote: "KK4ODA", account: "facundo@radiopost.org",
-   handed_in: 3, picked_up: 0, result: "completed"},
+   handed_in: 3, picked_up: 0, result: "completed",
+   modem: "Aether FM 0.3.0-beta.2", dial_hz: 145530000, bandwidth_hz: 12500},
   {started: T - 15400, ended: T - 15100, remote: "N2CALL", account: "pat@radiopost.org",
-   handed_in: 0, picked_up: 1, result: "link-lost", detail: "link timeout"},
+   handed_in: 0, picked_up: 1, result: "link-lost", detail: "link timeout",
+   modem: "Mercury 1.9.27", dial_hz: 3591500, bandwidth_hz: 2300},
   {started: T - DAY - 600, ended: T - DAY - 588, remote: "N3CALL", account: null,
-   handed_in: 0, picked_up: 0, result: "refused", refused: "N3CALL"},
+   handed_in: 0, picked_up: 0, result: "refused", refused: "N3CALL",
+   modem: "Data2G 1.0.0-beta1", dial_hz: 7101000},
 ];
 const GW_LOG = [
   [T - 2 * 3600 + 2, "listening as KK4ODA-1 on ws://127.0.0.1:8515/v1"],
