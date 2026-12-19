@@ -351,7 +351,9 @@ private fun AudioState(r: AudioWatch.Reading, guiding: Boolean) {
             drawLine(Ink.text, Offset(x(r.peakDb), 0f), Offset(x(r.peakDb), size.height), strokeWidth = 3f)
         }
     }
-    if (!keyed) AudioWatch.warning(r, guiding)?.let { Banner(it, Ink.bad, Ink.badBack) }
+    if (!keyed) AudioWatch.warning(r, guiding)?.let {
+        if (AudioWatch.isFault(r)) Banner(it, Ink.bad, Ink.badBack) else Banner(it, Ink.warn, Ink.warnBack)
+    }
     Live.knob?.let { Banner(it, Ink.warn, Ink.warnBack) }
     Live.exchangeNote?.let { if (Live.exchangeBad) Banner(it, Ink.bad, Ink.badBack) else Text(it, style = MaterialTheme.typography.bodySmall, color = Ink.second) }
 }

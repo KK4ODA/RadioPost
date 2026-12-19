@@ -208,11 +208,14 @@ object AudioWatch {
         gapDb = g; hissLow = low; hissHigh = high
     }
 
+    /** A clipped receive audio is a fault; an open squelch is only a note (Aether has its own). */
+    fun isFault(r: Reading): Boolean = r.clipped > 0
+
     /** What the receive audio's state says to the operator, or null when all is well. */
     fun warning(r: Reading, levelByEar: Boolean): String? = when {
         r.clipped > 0 -> "The receive audio is clipping: turn the HT's volume down."
         levelByEar -> null
-        r.squelch == Squelch.OPEN -> "The squelch is open: close it, or the app hears the hiss all the time."
+        r.squelch == Squelch.OPEN -> "The squelch is open: fine for sessions (Aether tells hiss from a signal itself), but the hiss plays all the time."
         r.steadyS >= STEADY_S ->
             "Audio for %.0f s without a break: the squelch may be open, or someone is talking.".format(r.steadyS)
         else -> null
