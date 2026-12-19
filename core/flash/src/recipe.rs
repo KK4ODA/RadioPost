@@ -353,7 +353,7 @@ pub const RECIPES: &[Recipe] = &[
         needs: &[],
         page: Some("http://127.0.0.1:8080"),
         note: Some(
-            "Its black window stays empty: Graywolf writes nothing there, and closing it stops \
+            "Graywolf runs in a black window that lists what it hears; closing that window stops \
              Graywolf. Flash opens its page in your browser once it answers; sign in as at home. \
              Set its sound card and GPS port there on each laptop: Flash cannot write them into \
              its database. Do not run it at home at the same time: both would log in to APRS-IS \

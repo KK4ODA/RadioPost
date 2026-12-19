@@ -28,6 +28,8 @@ use crate::system::{
 
 /// No console window flashes up for a helper program.
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+/// `CREATE_NEW_CONSOLE`: a console program started by Flash gets a window of its own.
+const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
 
 const UNINSTALL: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall";
 const UNINSTALL_32: &str = r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall";
@@ -579,9 +581,12 @@ impl System for Windows {
             .args(&launch.args)
             .current_dir(&launch.dir)
             .envs(launch.env.iter().map(|(k, v)| (k, v)))
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            // A console program (Graywolf) gets a console of its own and writes to it. Flash
+            // has no console, so the handles it passes on are empty, and Windows gives such a
+            // program its new console's handles in their place. Handles to NUL, as passed
+            // before, left Graywolf's window blank (2026-12-19). A program with a window
+            // ignores both.
+            .creation_flags(CREATE_NEW_CONSOLE)
             .spawn()
             .map_err(|e| format!("Windows did not start {}: {e}", launch.exe.display()))?;
         let pid = child.id();

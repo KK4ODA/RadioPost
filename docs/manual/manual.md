@@ -5,9 +5,9 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.115.0 |
+| **Version** | 1.116.0 |
 | **Updated** | 2026-12-19 |
-| **Describes** | RadioPost 0.1.0-beta.75 |
+| **Describes** | RadioPost 0.1.0-beta.76 |
 | **Licence** | CC BY 4.0 |
 
 This manual shows you how to send and receive email by radio with RadioPost, how to run a
@@ -417,7 +417,7 @@ the shortcuts on the desktop and in the Start menu: each shortcut to flrig with 
 `flrig.files-9700`), with its own tile. flrig waits at *Initializing* until its radio answers on
 the COM port it names.
 
-Graywolf runs in a black console window that stays empty: Graywolf writes nothing there, and
+Graywolf runs in a black console window that lists what it does and every packet it decodes;
 closing that window stops it. Its controls are a web page. Once Graywolf answers, Flash opens
 `http://127.0.0.1:8080` in the laptop's browser, and its tile has **Open its page** while it runs;
 sign in as at home. Graywolf keeps its settings in a database, which Flash cannot rewrite: on the
@@ -4279,4 +4279,5 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.112.0 | 2026-12-19 | [Section 4.2](#42-a-stick-of-your-ham-programs-radiopost-flash): Flash copies JS8Call, fldigi, flrig (one copy for each radio its shortcuts name), flmsg, CHIRP and Graywolf too, with the settings they keep outside their folders; JS8Call's settings are put in the laptop's folder while it runs and taken back after; its program file on the stick is `Start here - RadioPost Flash.exe`; a refresh says what changed for each program. |
 | 1.113.0 | 2026-12-19 | [Section 8.3](#83-during-the-session): the session card says *Waiting for the gateway's reply…* and counts the seconds once your mail is across and nothing is coming in, and estimates the time left from your recent sessions before the modem gives a rate. [Section 9](#9-reading-your-mail): the Waiting folder's **Time** column, about how long each message takes to come. |
 | 1.114.0 | 2026-12-19 | [Section 4.2](#42-a-stick-of-your-ham-programs-radiopost-flash): Flash shows what it is looking for and what it has found while it looks; JS8Call is no longer copied (security software stopped it from a stick) and a refresh takes it off; Graywolf's empty window, and Flash opening its page. |
-| 1.115.0 | 2026-12-19 | [Section 19](#19-running-the-gateway): the gateway's **Sessions** list shows each session's **Frequency** and **Modem** (with the link's bandwidth). |
+| 1.115.0 | 2026-12-19 | [Section 4.2](#42-a-stick-of-your-ham-programs-radiopost-flash): Graywolf's window from the stick shows what it hears, as at home (0.1.0-beta.75 left it empty). |
+| 1.116.0 | 2026-12-19 | [Section 19](#19-running-the-gateway): the gateway's **Sessions** list shows each session's **Frequency** and **Modem** (with the link's bandwidth). |
