@@ -56,6 +56,17 @@ pub struct SessionRecord {
     /// it is not the last session its status reports (RP-5 §5.9, `carried`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unlinked: bool,
+    /// The modem that carried it, as it names itself in `hello` (RP-4 §3): "Aether HF
+    /// 0.2.0-beta.200", "Mercury 1.9.27". `None` in a record kept before 0.1.0-beta.75.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub modem: Option<String>,
+    /// The radio's dial when the call was heard or placed, as the modem said (RP-4 §4.1); `None`
+    /// when the modem cannot say where the dial is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dial_hz: Option<u64>,
+    /// The link's bandwidth in Hz, when the modem said (RP-4 §5, `connected`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bandwidth_hz: Option<i64>,
 }
 
 /// How a session ended: its record's `result`. Each has a word of its own, which the panel shows as
@@ -491,6 +502,18 @@ impl Monitor {
         }
     }
 
+    /// Where the session under way goes: the modem that carries it, the radio's dial, and the
+    /// link's bandwidth, each when known.
+    pub fn carried_on(&self, modem: &str, dial_hz: Option<u64>, bandwidth_hz: Option<i64>) {
+        if let Some(s) = self.lock().session.as_mut() {
+            s.modem = Some(modem.to_owned()).filter(|m| !m.is_empty());
+            s.dial_hz = dial_hz;
+            if bandwidth_hz.is_some() {
+                s.bandwidth_hz = bandwidth_hz;
+            }
+        }
+    }
+
     /// The link of the call it placed came up.
     pub fn linked(&self) {
         if let Some(s) = self.lock().session.as_mut() {
@@ -779,6 +802,30 @@ mod tests {
     }
 
     /// Every end has a word of its own, and the record keeps it with its detail.
+    /// A session keeps the modem, dial and bandwidth it was carried on, through `sessions.json`;
+    /// a record written before them reads with none.
+    #[test]
+    fn a_session_keeps_its_modem_and_dial() {
+        let dir = std::env::temp_dir().join(format!("gateway-carried-on-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("a scratch folder");
+        let monitor = Monitor::keeping(&dir);
+        monitor.begin("WD5EMA");
+        monitor.carried_on("Aether FM 0.3.0-beta.2", Some(145_530_000), Some(12_500));
+        monitor.end(&Over::just(End::Completed));
+        let again = Monitor::keeping(&dir);
+        let s = again.sessions().pop().expect("the session kept");
+        assert_eq!(s.modem.as_deref(), Some("Aether FM 0.3.0-beta.2"));
+        assert_eq!(s.dial_hz, Some(145_530_000));
+        assert_eq!(s.bandwidth_hz, Some(12_500));
+        let old: SessionRecord =
+            serde_json::from_str(r#"{"remote":"KK4ODA","started":1}"#).expect("an old record");
+        assert_eq!(
+            (old.modem, old.dial_hz, old.bandwidth_hz),
+            (None, None, None)
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn each_end_is_kept_as_its_word() {
         let mut words: Vec<&str> = End::ALL.iter().map(|e| e.word()).collect();

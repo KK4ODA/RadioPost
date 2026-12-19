@@ -941,6 +941,8 @@ fn adapter_for(modem: &str) -> Result<SocketAddr, String> {
 struct Modem {
     conn: Connection,
     host: Host,
+    /// The modem's name and version, as its `hello` says (RP-4 §3): kept with each session.
+    name: String,
     /// What the modem said it can do (RP-4 §3): `dial`, the radio's dial (§4.1); `scan`, a list
     /// of dials (§4.2); `arriving`, a call to the gateway arriving (§5).
     caps: rpmi::wire::Caps,
@@ -1170,6 +1172,7 @@ impl Modem {
                 crate::rules::mhz(dial_hz)
             )
         })?;
+        self.dial_is(dial_hz);
         Ok(Some(was))
     }
 
@@ -1180,7 +1183,10 @@ impl Modem {
         loop {
             let tune = self.host.tune(was);
             match self.ask(&tune) {
-                Ok(_) => return Ok(()),
+                Ok(_) => {
+                    self.dial_is(was);
+                    return Ok(());
+                }
                 Err(e) if e.starts_with("the modem refused: busy") && Instant::now() < patience => {
                     std::thread::sleep(Duration::from_millis(250));
                 }
@@ -1245,6 +1251,7 @@ fn open(station: &Station, address: &str) -> Result<Modem, Unopened> {
     let mut modem = Modem {
         conn,
         host: Host::new(),
+        name: String::new(),
         caps: rpmi::wire::Caps::default(),
         judges: false,
         outside: None,
@@ -1256,9 +1263,13 @@ fn open(station: &Station, address: &str) -> Result<Modem, Unopened> {
     let hello = modem
         .host
         .hello(concat!("radiopost-gateway ", env!("CARGO_PKG_VERSION")));
-    let Event::Hello { caps, .. } = modem.ask(&hello).map_err(Unopened::Later)? else {
+    let Event::Hello {
+        caps, modem: name, ..
+    } = modem.ask(&hello).map_err(Unopened::Later)?
+    else {
         return Err(Unopened::Later("the modem did not say hello".into()));
     };
+    modem.name = name;
     modem.caps = caps.clone();
     // RP-4 §8: a modem that checks no band rules leaves them to the gateway, which judges the
     // radio's dial when the modem says where it is (W40), or to its operator, who says so
@@ -1273,6 +1284,10 @@ fn open(station: &Station, address: &str) -> Result<Modem, Unopened> {
     }
     let calls = modem.host.callsigns(&[station.settings.callsign.as_str()]);
     modem.ask(&calls).map_err(Unopened::Later)?;
+    if !modem.judges && caps.dial {
+        // where the radio is, for the sessions list; the modem says each move after this
+        modem.at_hz = modem.read_dial().ok();
+    }
     if modem.judges {
         let dial = modem.read_dial().map_err(Unopened::Later)?;
         modem
@@ -1717,7 +1732,10 @@ fn carry_call(
     monitor: &Monitor,
     tell: &mut dyn FnMut(&str),
 ) {
-    let Event::Connected { remote, .. } = event else {
+    let Event::Connected {
+        remote, bandwidth, ..
+    } = event
+    else {
         return;
     };
     if station.settings.more_modems.is_empty() && address != "the local link" {
@@ -1729,6 +1747,8 @@ fn carry_call(
         tell("this session uses the gateway's renewed credential");
     }
     monitor.begin(remote);
+    let heard = heard_on(modem.at_hz, modem.moved, Instant::now());
+    monitor.carried_on(&modem.name, heard, *bandwidth);
     let over = carry(station, modem, event, monitor);
     if over.end == End::Completed {
         tell(&format!("the session with {remote} is over"));
@@ -1883,6 +1903,7 @@ impl Others {
                 match m.next() {
                     Ok(Some(Event::Busy(b))) => o.busy = b,
                     Ok(Some(Event::Dial { id: None, dial_hz })) => {
+                        m.dial_is(dial_hz);
                         if let Ok(Some(said)) = m.judge(dial_hz, country, false) {
                             tell(&format!("{name}: {said}"));
                         }
@@ -2522,10 +2543,21 @@ fn forwarding_client(
         .forwarding(Forwarding { records, trust }))
 }
 
+/// The call to `partner` placed, on the modem and dial the sessions list keeps (the link's
+/// bandwidth once it comes up): the `connected` event.
+fn call_up(modem: &mut Modem, partner: &str, monitor: &Monitor) -> Result<Event, Over> {
+    monitor.carried_on(&modem.name, modem.at_hz, None);
+    let connected = place_call(modem, partner, monitor)?;
+    if let Event::Connected { bandwidth, .. } = &connected {
+        monitor.carried_on(&modem.name, modem.at_hz, *bandwidth);
+    }
+    Ok(connected)
+}
+
 /// Calls `partner` on `modem`: its `connected`, once the link is up. The operator's word to end
 /// the session (either one) stops the call: the modem's `abort` ends it, with `failed` `aborted`.
 /// A link that came up as the word was said is handed on, and the session's loop ends it at once.
-fn call_up(modem: &mut Modem, partner: &str, monitor: &Monitor) -> Result<Event, Over> {
+fn place_call(modem: &mut Modem, partner: &str, monitor: &Monitor) -> Result<Event, Over> {
     let connect = modem.host.connect(partner, None, None);
     let id = connect.get("id").cloned();
     modem
