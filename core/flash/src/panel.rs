@@ -283,6 +283,9 @@ impl Panel {
             "version": env!("CARGO_PKG_VERSION"),
             "job": job,
             "stick": null,
+            "trouble": self.system.trouble(),
+            // where this program file is: a stick that is not read says so in the header
+            "runs_from": std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)),
         });
         if let Ok((root, state)) = self.on_stick() {
             let interfaces = interface::find(&self.system.devices());
