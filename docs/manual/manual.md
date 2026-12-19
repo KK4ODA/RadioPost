@@ -5,9 +5,9 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.111.0 |
+| **Version** | 1.112.0 |
 | **Updated** | 2026-12-19 |
-| **Describes** | RadioPost 0.1.0-beta.72 |
+| **Describes** | RadioPost 0.1.0-beta.73 |
 | **Licence** | CC BY 4.0 |
 
 This manual shows you how to send and receive email by radio with RadioPost, how to run a
@@ -352,9 +352,10 @@ Aether runs from the same stick in the same way: see Aether's manual,
 
 RadioPost Flash copies the ham programs on your Windows computer to a USB stick, set up as you use
 them, so that they run on another Windows laptop without administrator rights and leave nothing
-on it. It copies RadioPost, Aether, Winlink Express, VARA HF, VARA FM and VarAC. Other ham programs
-it finds are listed as *not supported yet*. It copies programs and their settings only: the
-mailboxes on the stick start empty.
+on it. It copies RadioPost, Aether, Winlink Express, VARA HF, VARA FM, VarAC, JS8Call, fldigi,
+flrig, flmsg, CHIRP and Graywolf. Other ham programs it finds, such as WSJT-X, Dire Wolf and YAAC,
+are listed as *not supported yet*. It copies programs and their settings only: the mailboxes on the
+stick start empty, and logs and received messages stay home.
 
 Flash is one file, `RadioPost-Flash-<version>.exe`, on the release page beside the installers.
 It installs nothing. Windows may ask once: click **More info**, then **Run anyway**.
@@ -370,14 +371,16 @@ To make a stick, on the computer where the programs are set up:
    settings, where the stick is under *BitLocker To Go*. Windows Home cannot encrypt a stick; there
    Flash offers **Copy without encryption** instead.
 3. Click **Copy to the stick**. Flash puts the programs in `Programs`, its own program file at the
-   stick's top as `RadioPost Flash.exe`, and its notes in `Settings\flash.json`. VARA's controls,
+   stick's top as `Start here - RadioPost Flash.exe`, and its notes in `Settings\flash.json`. The
+   settings that fldigi, flrig, flmsg, CHIRP, Graywolf and JS8Call keep outside their own folders
+   go in a `Flash settings` folder inside each program's folder on the stick. VARA's controls,
    which an installer registers in Windows, go beside VARA with a file that tells Windows where
    they are, so VARA needs nothing registered on the laptop.
 
 On the laptop:
 
 1. Plug in the stick (a stick with BitLocker asks for its password), open it in File Explorer and
-   start `RadioPost Flash.exe`. The window shows a tile for each program.
+   start `Start here - RadioPost Flash.exe`. The window shows a tile for each program.
 2. The line at the top names the radio interface plugged in, with its COM port and sound card.
    With several plugged in, pick the one on the radio. With none, the programs keep the COM port
    and sound card they used last.
@@ -386,6 +389,12 @@ On the laptop:
    USB stick opens more slowly than from the laptop's own drive: its tile says *Starting* for a
    minute, and its window can take that long to appear. A VARA window that would open off the
    laptop's screen (where it sat on a second monitor at home) is put near its top left corner.
+   fldigi, flrig, flmsg and Graywolf are told where their settings are on the stick, and CHIRP
+   finds them there too. JS8Call has no such option: while it runs, its settings folder on the
+   laptop, `%LOCALAPPDATA%\JS8Call`, holds the stick's copy, and the laptop's own folder waits
+   beside it as `JS8Call.flash-aside`. When JS8Call has closed, Flash takes its settings back to
+   the stick and puts the laptop's own folder back. If the stick is pulled first, that is done the
+   next time Flash runs from the stick on that laptop.
 4. When you are done, click **Eject**. Flash asks each program to close, as you would, and once
    they have closed it closes itself and asks Windows to eject the stick. Pull the stick when
    Windows says it is safe.
@@ -395,8 +404,22 @@ Windows may ask to let VARA on the network: **Cancel** is right, since the progr
 reach VARA at 127.0.0.1 all the same.
 
 To bring the stick up to date, plug it into the computer that made it and start
-`RadioPost Flash.exe` from the stick: **Refresh this stick from this computer** copies the
-programs again. A stick not refreshed for 90 days says so on the laptop.
+`Start here - RadioPost Flash.exe` from the stick: **Refresh this stick from this computer** copies
+only what changed at home since the last copy, and says so for each program: new on the stick,
+updated from an older version, how many files were copied, and the files taken off because home no
+longer has them. What a program wrote on the stick (its mail, its logs) stays. A stick made before
+0.1.0-beta.73 has `RadioPost Flash.exe` at its top; a refresh puts the new name there and takes
+the old one off. A stick not refreshed for 90 days says so on the laptop.
+
+flrig keeps one settings folder for each radio, chosen by its `--config-dir` option. Flash reads
+the shortcuts on the desktop and in the Start menu: each shortcut to flrig with its own
+`--config-dir` becomes a copy of flrig on the stick, named for that folder (*flrig, 9700* for
+`flrig.files-9700`), with its own tile. flrig waits at *Initializing* until its radio answers on
+the COM port it names.
+
+Graywolf keeps its settings in a database, which Flash cannot rewrite: on the laptop, set its sound
+card and serial ports in its own page at `http://127.0.0.1:8080`. Do not run Graywolf from the stick
+and at home at the same time, since both would send to APRS-IS under your callsign.
 
 A laptop that an employer or an agency manages may refuse a program started from a stick, or stop
 it as suspicious. Flash does not get around that: ask whoever manages the laptop to allow the
@@ -4236,3 +4259,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.109.0 | 2026-12-18 | Section 5.5: **Add a device** shows the grant as a QR code too, for RadioPost for Android to scan. |
 | 1.110.0 | 2026-12-18 | [Section 4.2](#42-a-stick-of-your-ham-programs-radiopost-flash): RadioPost Flash, one program file that copies RadioPost, Aether, Winlink Express, VARA HF, VARA FM and VarAC to a USB stick, set up, and starts them on another Windows laptop without administrator rights, with the radio interface's COM port and sound card written in. |
 | 1.111.0 | 2026-12-19 | [Section 4.2](#42-a-stick-of-your-ham-programs-radiopost-flash): a program started from the stick shows *Starting* on its tile for a minute, since a program read from a USB stick opens slowly; a VARA window that would open off the laptop's screen is put back on it. |
+| 1.112.0 | 2026-12-19 | [Section 4.2](#42-a-stick-of-your-ham-programs-radiopost-flash): Flash copies JS8Call, fldigi, flrig (one copy for each radio its shortcuts name), flmsg, CHIRP and Graywolf too, with the settings they keep outside their folders; JS8Call's settings are put in the laptop's folder while it runs and taken back after; its program file on the stick is `Start here - RadioPost Flash.exe`; a refresh says what changed for each program. |

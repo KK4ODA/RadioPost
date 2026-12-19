@@ -3,10 +3,12 @@
 //! after its program ran from a stick on a laptop without admin rights (the design's D8); the
 //! bench of 2026-12-17 is the evidence for these.
 //!
-//! This step has the programs that keep their settings beside themselves or in a portable
-//! mode: RadioPost, Aether, Winlink Express, VARA HF, VARA FM and VarAC. JS8Call, CHIRP, the fl
-//! programs and Graywolf ran too, but need their settings swapped in or pointed at, which the
-//! next step builds; until then they are listed as not supported yet.
+//! RadioPost, Aether, Winlink Express, VARA HF, VARA FM and VarAC keep their settings beside
+//! themselves or in a portable mode. The others keep them elsewhere on the computer ([`Outside`]):
+//! Flash copies those settings into the program's `Flash settings` folder on the stick, and
+//! points the program at them when it starts (fldigi, flrig, flmsg, Graywolf by an option,
+//! CHIRP by `APPDATA`), or, for JS8Call, which no option moves, puts them in the laptop's own
+//! folder while it runs and takes them back after.
 
 use crate::system::Known;
 
@@ -18,6 +20,40 @@ pub struct Portable {
     /// Settings the home computer keeps elsewhere, copied into `data`: the folder and the files
     /// or folders in it.
     pub settings: Option<(Known, &'static str, &'static [&'static str])>,
+}
+
+/// The folder inside a program's folder on the stick that holds the settings it keeps
+/// elsewhere at home.
+pub const FLASH_SETTINGS: &str = "Flash settings";
+
+/// Where a program keeps its settings outside its own folder, and how it finds the stick's copy.
+#[derive(Debug)]
+pub struct Outside {
+    /// The folder they are in at home. With [`Outside::fl_apps`], a program installed under a
+    /// folder named `FL_APPS` keeps them in that folder instead, as the fl programs do.
+    pub home: Known,
+    /// Whether the `FL_APPS` rule holds.
+    pub fl_apps: bool,
+    /// The folders or files there that are copied, each with what of it stays home (patterns as
+    /// [`Recipe::leave_out`]'s, inside it).
+    pub copy: &'static [(&'static str, &'static [&'static str])],
+    /// How the program finds the copy.
+    pub reach: Reach,
+    /// A program option whose value names another settings folder, read from the home
+    /// computer's shortcuts: each folder so named makes a copy of its own (flrig, one a radio).
+    pub variants: Option<&'static str>,
+}
+
+/// How a program finds its settings on the stick.
+#[derive(Debug)]
+pub enum Reach {
+    /// Started with these arguments; `{}` in one is the `Flash settings` folder.
+    Args(&'static [&'static str]),
+    /// Started with this environment variable naming the `Flash settings` folder.
+    Env(&'static str),
+    /// Put in the laptop's own folder under this known folder before it starts, and taken back
+    /// to the stick, the laptop's own put back, once it has closed.
+    Swap(Known),
 }
 
 /// How Flash handles one program.
@@ -35,6 +71,8 @@ pub struct Recipe {
     pub usual: &'static [(Known, &'static str)],
     /// Its portable mode, for RadioPost and Aether.
     pub portable: Option<Portable>,
+    /// Its settings kept outside its folder.
+    pub outside: Option<Outside>,
     /// What is not copied (the design's D6: mail and logs), as patterns over the path inside the
     /// program's folder: `*` is any one folder or file name, `**` any number of them.
     pub leave_out: &'static [&'static str],
@@ -61,6 +99,7 @@ pub const RECIPES: &[Recipe] = &[
             since: "0.1.0-beta.65",
             settings: None,
         }),
+        outside: None,
         leave_out: &[],
         settings: &[],
         vb6: false,
@@ -92,6 +131,7 @@ pub const RECIPES: &[Recipe] = &[
                 ],
             )),
         }),
+        outside: None,
         leave_out: &[],
         settings: &["data/station.toml", "data/profiles/*.aetherprofile"],
         vb6: false,
@@ -105,6 +145,7 @@ pub const RECIPES: &[Recipe] = &[
         listed: &["Winlink Express", "RMS Express"],
         usual: &[(Known::SystemRoot, "RMS Express")],
         portable: None,
+        outside: None,
         leave_out: &["**/Messages", "**/Logs", "Logs", "**/*.log"],
         settings: &["*.ini", "*/*.ini"],
         vb6: false,
@@ -118,6 +159,7 @@ pub const RECIPES: &[Recipe] = &[
         listed: &["VARA HF", "VARA "],
         usual: &[(Known::SystemRoot, "VARA")],
         portable: None,
+        outside: None,
         leave_out: &["**/*.log"],
         settings: &["*.ini"],
         vb6: true,
@@ -134,6 +176,7 @@ pub const RECIPES: &[Recipe] = &[
         listed: &["VARA FM"],
         usual: &[(Known::SystemRoot, "VARA FM")],
         portable: None,
+        outside: None,
         leave_out: &["**/*.log"],
         settings: &["*.ini"],
         vb6: true,
@@ -150,25 +193,202 @@ pub const RECIPES: &[Recipe] = &[
         listed: &["VarAC"],
         usual: &[(Known::SystemRoot, "VarAC")],
         portable: None,
+        outside: None,
         leave_out: &["**/*.log", "Logs", "**/Logs"],
         settings: &["*.ini"],
         vb6: false,
         needs: &["vara-hf"],
         note: None,
     },
+    Recipe {
+        id: "js8call",
+        name: "JS8Call",
+        exe: &["js8call.exe", "bin/js8call.exe"],
+        listed: &["JS8Call"],
+        usual: &[
+            (Known::ProgramFiles, "js8call"),
+            (Known::ProgramFilesX86, "js8call"),
+            (Known::LocalAppData, "Programs/js8call"),
+        ],
+        portable: None,
+        outside: Some(Outside {
+            home: Known::LocalAppData,
+            fl_apps: false,
+            copy: &[(
+                "JS8Call",
+                &[
+                    "ALL.TXT",
+                    "DIRECTED.TXT",
+                    "**/*.log",
+                    "*.adi",
+                    "save",
+                    "inbox.db3",
+                ],
+            )],
+            reach: Reach::Swap(Known::LocalAppData),
+            variants: None,
+        }),
+        leave_out: &["**/*.log"],
+        settings: &["Flash settings/JS8Call/JS8Call.ini"],
+        vb6: false,
+        needs: &[],
+        note: Some(
+            "JS8Call keeps its settings in the laptop's own folder, which no option moves: Flash \
+             puts the stick's there while it runs and takes them back when it closes. Close it \
+             before you pull the stick.",
+        ),
+    },
+    Recipe {
+        id: "fldigi",
+        name: "fldigi",
+        exe: &["fldigi.exe"],
+        listed: &["Fldigi"],
+        usual: &[
+            (Known::ProgramFilesX86, "Fldigi*"),
+            (Known::ProgramFiles, "Fldigi*"),
+        ],
+        portable: None,
+        outside: Some(Outside {
+            home: Known::Profile,
+            fl_apps: true,
+            copy: &[(
+                "fldigi.files",
+                &["logs", "temp", "kml", "debug*", "**/*.log"],
+            )],
+            reach: Reach::Args(&["--home-dir", "{}"]),
+            variants: None,
+        }),
+        leave_out: &["**/*.log"],
+        settings: &[
+            "Flash settings/fldigi.files/*.xml",
+            "Flash settings/fldigi.files/*.prefs",
+        ],
+        vb6: false,
+        needs: &[],
+        note: None,
+    },
+    Recipe {
+        id: "flrig",
+        name: "flrig",
+        exe: &["flrig.exe"],
+        listed: &["flrig"],
+        usual: &[
+            (Known::ProgramFilesX86, "flrig*"),
+            (Known::ProgramFiles, "flrig*"),
+        ],
+        portable: None,
+        outside: Some(Outside {
+            home: Known::Profile,
+            fl_apps: true,
+            copy: &[("flrig.files", &["**/*.log", "debug*", "trace*"])],
+            reach: Reach::Args(&["--config-dir", "{}\\flrig.files"]),
+            variants: Some("--config-dir"),
+        }),
+        leave_out: &["**/*.log"],
+        settings: &[
+            "Flash settings/flrig.files/*.prfs",
+            "Flash settings/flrig.files/*.prefs",
+        ],
+        vb6: false,
+        needs: &[],
+        note: Some("flrig waits at Initializing until its radio answers on the COM port it names."),
+    },
+    Recipe {
+        id: "flmsg",
+        name: "flmsg",
+        exe: &["flmsg.exe"],
+        listed: &["flmsg"],
+        usual: &[
+            (Known::ProgramFilesX86, "flmsg*"),
+            (Known::ProgramFiles, "flmsg*"),
+        ],
+        portable: None,
+        outside: Some(Outside {
+            home: Known::Profile,
+            fl_apps: true,
+            copy: &[(
+                "NBEMS.files",
+                &[
+                    "ARQ",
+                    "ICS/messages",
+                    "WRAP",
+                    "TRANSFERS",
+                    "temp_files",
+                    "log_files",
+                    "**/*.log",
+                ],
+            )],
+            reach: Reach::Args(&["--flmsg-dir", "{}\\NBEMS.files"]),
+            variants: None,
+        }),
+        leave_out: &["**/*.log"],
+        settings: &[],
+        vb6: false,
+        needs: &[],
+        note: None,
+    },
+    Recipe {
+        id: "chirp",
+        name: "CHIRP",
+        exe: &["chirpwx.exe", "chirp.exe"],
+        listed: &["CHIRP"],
+        usual: &[
+            (Known::ProgramFiles, "CHIRP"),
+            (Known::ProgramFilesX86, "CHIRP"),
+        ],
+        portable: None,
+        outside: Some(Outside {
+            home: Known::AppData,
+            fl_apps: false,
+            copy: &[("CHIRP", &["**/*.log"])],
+            reach: Reach::Env("APPDATA"),
+            variants: None,
+        }),
+        leave_out: &["**/*.log"],
+        settings: &["Flash settings/CHIRP/chirp.config"],
+        vb6: false,
+        needs: &[],
+        note: None,
+    },
+    Recipe {
+        id: "graywolf",
+        name: "Graywolf",
+        exe: &["graywolf.exe"],
+        listed: &["Graywolf"],
+        usual: &[
+            (Known::ProgramFiles, "Graywolf"),
+            (Known::ProgramFilesX86, "Graywolf"),
+        ],
+        portable: None,
+        outside: Some(Outside {
+            home: Known::ProgramData,
+            fl_apps: false,
+            copy: &[("graywolf.db", &[]), ("tiles", &[])],
+            reach: Reach::Args(&[
+                "-config",
+                "{}\\graywolf.db",
+                "-history-db",
+                "{}\\graywolf-history.db",
+            ]),
+            variants: None,
+        }),
+        leave_out: &["**/*.log"],
+        settings: &[],
+        vb6: false,
+        needs: &[],
+        note: Some(
+            "Set its sound card and GPS port in its page, http://127.0.0.1:8080, on each laptop: \
+             Flash cannot write them into its database. Do not run it at home at the same time: \
+             both would log in to APRS-IS as you.",
+        ),
+    },
 ];
 
 /// Ham programs Flash recognises in the uninstall list but has no recipe for yet (D8).
 pub const NOT_YET: &[&str] = &[
-    "JS8Call",
     "WSJT-X",
-    "fldigi",
-    "flrig",
-    "flmsg",
-    "CHIRP",
     "Dire Wolf",
     "YAAC",
-    "Graywolf",
     "RadioPost Gateway",
     "Winlink RMS",
     "RMS Trimode",
@@ -238,9 +458,14 @@ fn name_matches(pattern: &str, name: &str) -> bool {
 /// Whether a path inside a program's folder is left out, or lies inside a folder that is.
 #[must_use]
 pub fn left_out(recipe: &Recipe, path: &str) -> bool {
+    left_out_by(recipe.leave_out, path)
+}
+
+/// Whether a path is left out by these patterns, or lies inside a folder that is.
+#[must_use]
+pub fn left_out_by(patterns: &[&str], path: &str) -> bool {
     let names = parts(path);
-    recipe
-        .leave_out
+    patterns
         .iter()
         .any(|p| (1..=names.len()).any(|n| matches_parts(&parts(p), &names[..n])))
 }

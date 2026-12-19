@@ -6,6 +6,7 @@
 //! copies them and keeps the stick's state; [`vb6`] makes the manifests that let VARA run its
 //! controls unregistered; [`interface`] finds the radio interface plugged in; [`launch`] writes
 //! the stick's drive letter and that interface into each program's settings and starts it;
+//! [`swap`] puts settings no option moves in the laptop's folders and takes them back;
 //! [`panel`] is the window's page and its API. Everything Windows answers goes through
 //! [`system::System`].
 
@@ -16,6 +17,7 @@ pub mod recipe;
 pub mod rewrite;
 pub mod scan;
 pub mod stick;
+pub mod swap;
 pub mod system;
 pub mod vb6;
 #[cfg(windows)]

@@ -3,7 +3,7 @@
 //!
 //! One program file does both of Flash's jobs. At home it makes a stick: it looks for the
 //! programs on this computer and copies them, set up, to a USB stick, itself among them as
-//! `RadioPost Flash.exe`. Run from the stick on another laptop, it shows the stick's programs,
+//! `Start here - RadioPost Flash.exe`. Run from the stick on another laptop, it shows the stick's programs,
 //! writes the laptop's radio interface into them, starts them, and lets the stick go (Eject).
 //!
 //! The panel's server runs in this process on the loopback interface, as `radiopost-flash` serves

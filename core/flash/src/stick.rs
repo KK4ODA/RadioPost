@@ -3,7 +3,7 @@
 //! copy itself.
 //!
 //! ```text
-//! E:\RadioPost Flash.exe
+//! E:\Start here - RadioPost Flash.exe
 //! E:\Programs\<program's folder>\…
 //! E:\Settings\flash.json
 //! ```
@@ -21,9 +21,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 
 use crate::interface::{self, Interface};
-use crate::recipe::{self, Recipe};
+use crate::recipe::{self, FLASH_SETTINGS, Reach, Recipe};
 use crate::rewrite::{self, Text};
 use crate::scan::{self, Found};
+use crate::swap::Swap;
 use crate::system::{Drive, Protection, System};
 use crate::vb6;
 
@@ -32,7 +33,10 @@ pub const STATE: &str = "Settings/flash.json";
 /// Where the programs are, inside the stick.
 pub const PROGRAMS: &str = "Programs";
 /// Flash's own file on the stick.
-pub const SELF: &str = "RadioPost Flash.exe";
+pub const SELF: &str = "Start here - RadioPost Flash.exe";
+
+/// The name Flash had at the stick's root up to 0.1.0-beta.72, taken away at the next build.
+const SELF_BEFORE: &str = "RadioPost Flash.exe";
 /// After this many days without a refresh, the window says the stick may be out of date (D7).
 pub const STALE_DAYS: u64 = 90;
 
@@ -45,7 +49,7 @@ pub struct OnStick {
     pub name: String,
     /// Its folder inside the stick, `Programs/VARA`.
     pub folder: String,
-    /// Its program file's name.
+    /// Its program file, inside its folder (`js8call.exe`, `bin/js8call.exe`).
     pub exe: String,
     /// Its version when copied.
     pub version: Option<String>,
@@ -77,6 +81,9 @@ pub struct State {
     pub written: Vec<Interface>,
     /// The interface picked on each computer that had several, by computer name.
     pub choices: BTreeMap<String, String>,
+    /// Settings put in a laptop's own folders that are still to be taken back (JS8Call's).
+    #[serde(default)]
+    pub swaps: Vec<Swap>,
 }
 
 /// The state file's format.
@@ -114,6 +121,13 @@ impl State {
     #[must_use]
     pub fn folder(&self, root: &Path, p: &OnStick) -> PathBuf {
         root.join(p.folder.replace('/', std::path::MAIN_SEPARATOR_STR))
+    }
+
+    /// A program's file on the stick.
+    #[must_use]
+    pub fn exe(&self, root: &Path, p: &OnStick) -> PathBuf {
+        self.folder(root, p)
+            .join(p.exe.replace('/', std::path::MAIN_SEPARATOR_STR))
     }
 }
 
@@ -231,6 +245,25 @@ pub struct Progress {
     pub total: u64,
     /// The file being copied.
     pub file: String,
+    /// What each program's copy changed on the stick, in the order copied.
+    pub changes: Vec<Change>,
+}
+
+/// What a copy changed on the stick for one program.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct Change {
+    /// The program.
+    pub program: String,
+    /// Files written: new, or changed at home since the last copy.
+    pub copied: u64,
+    /// Their bytes.
+    pub bytes: u64,
+    /// Files taken off because home no longer has them.
+    pub removed: u64,
+    /// The version on the stick before, when it was another.
+    pub was: Option<String>,
+    /// It was not on the stick before.
+    pub new: bool,
 }
 
 /// Copies the programs found to the stick at `root` and writes its state. With a state already
@@ -249,18 +282,92 @@ pub fn build(
 ) -> Result<State, String> {
     let letter = rewrite::letter_of(root).unwrap_or_default();
     let old = State::read(root);
+    let now_on = placed(found, old.as_ref());
+    let mut state = State {
+        format: FORMAT,
+        built_by: system.computer(),
+        built_at: old.as_ref().map_or_else(now, |s| s.built_at),
+        refreshed_at: now(),
+        letter: letter.clone(),
+        unencrypted_ok,
+        programs: now_on,
+        home: interface::find(&system.devices()),
+        written: Vec::new(),
+        choices: old.as_ref().map(|s| s.choices.clone()).unwrap_or_default(),
+        swaps: old.as_ref().map(|s| s.swaps.clone()).unwrap_or_default(),
+    };
+    state.written.clone_from(&state.home);
+    let total: u64 = found.iter().map(|f| f.bytes).sum();
+    let mut at = Progress {
+        total,
+        ..Progress::default()
+    };
+    for (f, p) in found.iter().zip(&state.programs) {
+        let r = recipe::by_id(f.recipe).ok_or_else(|| format!("no recipe {}", f.recipe))?;
+        at.program.clone_from(&p.name);
+        let before = old
+            .as_ref()
+            .and_then(|s| s.programs.iter().find(|o| o.folder == p.folder));
+        at.changes.push(Change {
+            program: p.name.clone(),
+            was: before
+                .and_then(|o| o.version.clone())
+                .filter(|v| Some(v) != p.version.as_ref()),
+            new: before.is_none(),
+            ..Change::default()
+        });
+        let dest = state.folder(root, p);
+        mirror(r, &f.folder, &dest, &mut at, progress, cancel)?;
+        for (src, name) in &f.outside {
+            let to = dest.join(FLASH_SETTINGS).join(name);
+            copy_over(src, &to, scan::leave_of(r, name), &mut at)?;
+        }
+        if let Some(portable) = &r.portable {
+            portable_setup(system, portable, &dest)?;
+        }
+        if r.vb6 {
+            vb6::travel(system, &state.exe(root, p)).map_err(|e| format!("{}: {e}", p.name))?;
+        }
+    }
+    let moves = moves(found, &state, &letter);
+    for path in settings_files(root, &state) {
+        rewrite_file(&path, |t| rewrite::replace_paths(t, &moves))?;
+    }
+    copy_self(root)?;
+    // the last report carries what each program's copy changed, for the page to say
+    at.file.clear();
+    progress(&at);
+    state
+        .write(root)
+        .map_err(|e| format!("the stick's state: {e}"))?;
+    Ok(state)
+}
+
+/// Where each program found goes on the stick: the folder it had there, or its own name, or its
+/// name with a number.
+fn placed(found: &[Found], old: Option<&State>) -> Vec<OnStick> {
     let mut now_on: Vec<OnStick> = Vec::new();
     let mut taken: BTreeSet<String> = BTreeSet::new();
     for f in found {
-        let leaf = f
+        let mut leaf = f
             .folder
             .file_name()
             .map_or_else(|| f.recipe.to_owned(), |n| n.to_string_lossy().into_owned());
+        // under a folder of that name the fl programs keep their files there, whatever they
+        // are told
+        if leaf.eq_ignore_ascii_case("FL_APPS") {
+            f.recipe.clone_into(&mut leaf);
+        }
+        if let Some(v) = &f.variant {
+            leaf = format!("{leaf} {v}");
+        }
         // the folder it had on this stick, or its own name, or its name with a number
-        let kept = old.as_ref().and_then(|s| {
+        let kept = old.and_then(|s| {
             s.programs
                 .iter()
-                .find(|p| p.recipe == f.recipe && same_path(&p.home_folder, &f.folder))
+                .find(|p| {
+                    p.recipe == f.recipe && same_path(&p.home_folder, &f.folder) && p.name == f.name
+                })
                 .map(|p| p.folder.clone())
         });
         let folder = kept.unwrap_or_else(|| {
@@ -280,47 +387,27 @@ pub fn build(
             recipe: f.recipe.to_owned(),
             name: f.name.clone(),
             folder,
-            exe: f
-                .exe
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default(),
+            exe: f.exe.strip_prefix(&f.folder).map_or_else(
+                |_| {
+                    f.exe
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default()
+                },
+                |rel| rel.to_string_lossy().replace('\\', "/"),
+            ),
             version: f.version.clone(),
             home_folder: f.folder.clone(),
         });
     }
-    let mut state = State {
-        format: FORMAT,
-        built_by: system.computer(),
-        built_at: old.as_ref().map_or_else(now, |s| s.built_at),
-        refreshed_at: now(),
-        letter: letter.clone(),
-        unencrypted_ok,
-        programs: now_on,
-        home: interface::find(&system.devices()),
-        written: Vec::new(),
-        choices: old.as_ref().map(|s| s.choices.clone()).unwrap_or_default(),
-    };
-    state.written.clone_from(&state.home);
-    let total: u64 = found.iter().map(|f| f.bytes).sum();
-    let mut at = Progress {
-        total,
-        ..Progress::default()
-    };
-    for (f, p) in found.iter().zip(&state.programs) {
-        let r = recipe::by_id(f.recipe).ok_or_else(|| format!("no recipe {}", f.recipe))?;
-        at.program.clone_from(&p.name);
-        let dest = state.folder(root, p);
-        mirror(r, &f.folder, &dest, &mut at, progress, cancel)?;
-        if let Some(portable) = &r.portable {
-            portable_setup(system, portable, &dest)?;
-        }
-        if r.vb6 {
-            vb6::travel(system, &dest.join(&p.exe)).map_err(|e| format!("{}: {e}", p.name))?;
-        }
-    }
-    // the programs' settings name their folders on the stick, as the letter is now
-    let moves: Vec<(String, String)> = state
+    now_on
+}
+
+/// What the programs' settings files say of home that becomes the stick: each program's folder,
+/// as the letter is now, and the settings it keeps outside it (fldigi's logbook path) their
+/// copies in `Flash settings`.
+fn moves(found: &[Found], state: &State, letter: &str) -> Vec<(String, String)> {
+    let mut moves: Vec<(String, String)> = state
         .programs
         .iter()
         .map(|p| {
@@ -330,14 +417,24 @@ pub fn build(
             )
         })
         .collect();
-    for path in settings_files(root, &state) {
-        rewrite_file(&path, |t| rewrite::replace_paths(t, &moves))?;
+    for (f, p) in found.iter().zip(&state.programs) {
+        let swapped = recipe::by_id(f.recipe)
+            .and_then(|r| r.outside.as_ref())
+            .is_some_and(|o| matches!(o.reach, Reach::Swap(_)));
+        if swapped {
+            continue;
+        }
+        for (src, name) in &f.outside {
+            moves.push((
+                src.to_string_lossy().into_owned(),
+                format!(
+                    "{letter}\\{}\\{FLASH_SETTINGS}\\{name}",
+                    p.folder.replace('/', "\\")
+                ),
+            ));
+        }
     }
-    copy_self(root)?;
-    state
-        .write(root)
-        .map_err(|e| format!("the stick's state: {e}"))?;
-    Ok(state)
+    moves
 }
 
 /// Rewrites one file, writing it only when something changed.
@@ -389,14 +486,47 @@ fn same_path(a: &Path, b: &Path) -> bool {
 }
 
 /// Whether a path inside a program's folder on the stick belongs to the stick: what its recipe
-/// leaves out, and a portable program's own `data` and `portable`.
+/// leaves out, a portable program's own `data` and `portable`, and the `Flash settings` of one
+/// that keeps its settings outside its folder.
 fn the_sticks(r: &Recipe, rel: &str) -> bool {
     if recipe::left_out(r, rel) {
         return true;
     }
     let first = rel.split(['/', '\\']).next().unwrap_or_default();
-    r.portable.is_some()
-        && (first.eq_ignore_ascii_case("data") || first.eq_ignore_ascii_case("portable"))
+    (r.portable.is_some()
+        && (first.eq_ignore_ascii_case("data") || first.eq_ignore_ascii_case("portable")))
+        || (r.outside.is_some() && first.eq_ignore_ascii_case(FLASH_SETTINGS))
+}
+
+/// Copies settings kept outside a program's folder into its `Flash settings`: what is new or
+/// changed, nothing taken away (what the program wrote on the stick, its logs on a laptop, stays).
+fn copy_over(src: &Path, to: &Path, leave: &[&str], at: &mut Progress) -> Result<(), String> {
+    let mut files: Vec<(PathBuf, PathBuf, u64)> = Vec::new();
+    if src.is_file() {
+        let len = std::fs::metadata(src).map_or(0, |m| m.len());
+        files.push((src.to_owned(), to.to_owned(), len));
+    } else {
+        scan::walk(src, Path::new(""), &mut |rel, len| {
+            if !recipe::left_out_by(leave, &rel.to_string_lossy()) {
+                files.push((src.join(rel), to.join(rel), len));
+            }
+        });
+    }
+    for (from, dst, len) in files {
+        if !unchanged(&from, &dst, len) {
+            let counts = changed_at_home(&from, &dst);
+            if let Some(dir) = dst.parent() {
+                std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+            }
+            std::fs::copy(&from, &dst).map_err(|e| format!("{}: {e}", from.display()))?;
+            if let Some(c) = at.changes.last_mut().filter(|_| counts) {
+                c.copied += 1;
+                c.bytes += len;
+            }
+        }
+        at.done += len;
+    }
+    Ok(())
 }
 
 /// Mirrors a program's folder: copies what is new or changed, deletes what home no longer has
@@ -427,6 +557,9 @@ fn mirror(
     for rel in stale {
         std::fs::remove_file(to.join(&rel))
             .map_err(|e| format!("{}: {e}", to.join(&rel).display()))?;
+        if let Some(c) = at.changes.last_mut() {
+            c.removed += 1;
+        }
     }
     for (rel, len) in files {
         if cancel.load(Ordering::Relaxed) {
@@ -436,15 +569,30 @@ fn mirror(
         at.file = rel.to_string_lossy().into_owned();
         progress(at);
         if !unchanged(&src, &dst, len) {
+            let counts = changed_at_home(&src, &dst);
             if let Some(dir) = dst.parent() {
                 std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
             }
             std::fs::copy(&src, &dst).map_err(|e| format!("{}: {e}", src.display()))?;
+            if let Some(c) = at.changes.last_mut().filter(|_| counts) {
+                c.copied += 1;
+                c.bytes += len;
+            }
         }
         at.done += len;
     }
     progress(at);
     Ok(())
+}
+
+/// Whether a copy is news to tell: the stick has no such file, or home wrote its own since.
+/// A settings file Flash rewrote for the stick is copied again at each refresh, home's being the
+/// one that names home's interface, and is not news.
+fn changed_at_home(src: &Path, dst: &Path) -> bool {
+    let (Ok(s), Ok(d)) = (std::fs::metadata(src), std::fs::metadata(dst)) else {
+        return true;
+    };
+    !matches!((s.modified(), d.modified()), (Ok(sm), Ok(dm)) if dm >= sm)
 }
 
 /// Whether the stick's copy is the home file still: the same length, written no earlier.
@@ -509,7 +657,17 @@ fn copy_self(root: &Path) -> Result<(), String> {
     }
     std::fs::copy(&me, &dst)
         .map(|_| ())
-        .map_err(|e| format!("{}: {e}", dst.display()))
+        .map_err(|e| format!("{}: {e}", dst.display()))?;
+    drop_old_name(root, &me);
+    Ok(())
+}
+
+/// The root file under Flash's old name goes, unless it is the program running.
+fn drop_old_name(root: &Path, me: &Path) {
+    let old = root.join(SELF_BEFORE);
+    if old.is_file() && !same_path(me, &old) {
+        let _ = std::fs::remove_file(&old);
+    }
 }
 
 #[cfg(test)]
@@ -517,6 +675,19 @@ mod tests {
     use super::*;
     use crate::system::{Fake, Installed};
     use crate::testing::{tempdir, touch, write};
+
+    #[test]
+    fn the_old_root_name_goes_unless_it_is_running() {
+        let root = tempdir("old-name");
+        touch(&root.join(SELF_BEFORE), 1);
+        drop_old_name(&root, &root.join(SELF_BEFORE));
+        assert!(
+            root.join(SELF_BEFORE).is_file(),
+            "the running program stays"
+        );
+        drop_old_name(&root, &root.join(SELF));
+        assert!(!root.join(SELF_BEFORE).exists(), "the old name went");
+    }
 
     fn drive(protection: Protection, free: u64) -> Drive {
         Drive {
@@ -564,6 +735,8 @@ mod tests {
             version: None,
             bytes: 0,
             refused: None,
+            outside: Vec::new(),
+            variant: None,
         };
         let found = [f("radiopost"), f("vara-hf"), f("varac")];
         assert_eq!(with_needs(&found, &[2]), vec![1, 2]);
@@ -691,6 +864,71 @@ mod tests {
             Some("USB\\X")
         );
         assert_eq!(again.built_at, state.built_at);
+    }
+
+    #[test]
+    fn settings_kept_outside_go_in_flash_settings_and_refresh_says_what_changed() {
+        let dir = tempdir("outside");
+        let pf = dir.join("PF86");
+        let profile = dir.join("Profile");
+        touch(&pf.join("Fldigi-4.2.06/fldigi.exe"), 100);
+        let files = profile.join("fldigi.files");
+        write(
+            &files.join("fldigi_def.xml"),
+            &format!(
+                "<LOGBOOKFILENAME>{}\\logs\\logbook.adif</LOGBOOKFILENAME>\n",
+                files.display()
+            ),
+        );
+        touch(&files.join("logs/fldigi.log"), 50);
+        touch(&files.join("temp/x"), 50);
+        let mut fake = Fake::default();
+        fake.folders.insert("ProgramFiles(x86)".into(), pf.clone());
+        fake.folders.insert("USERPROFILE".into(), profile);
+        fake.computer = "HOME".into();
+        let stick = dir.join("stick");
+        std::fs::create_dir_all(&stick).expect("stick");
+        let found = scan::scan(&fake).found;
+        assert_eq!(found.len(), 1);
+        let cancel = AtomicBool::new(false);
+        let mut last = Progress::default();
+        let state = build(
+            &fake,
+            &stick,
+            &found,
+            false,
+            &mut |p| last = p.clone(),
+            &cancel,
+        )
+        .expect("built");
+        let p = &state.programs[0];
+        assert_eq!(p.folder, "Programs/Fldigi-4.2.06");
+        assert_eq!(p.exe, "fldigi.exe");
+        let settings = stick.join("Programs/Fldigi-4.2.06/Flash settings/fldigi.files");
+        let xml = std::fs::read_to_string(settings.join("fldigi_def.xml")).expect("settings");
+        assert!(xml.contains("Flash settings"), "{xml}");
+        assert!(!settings.join("logs").exists(), "logs stay home");
+        assert!(!settings.join("temp").exists());
+        assert_eq!(last.changes.len(), 1);
+        assert!(last.changes[0].new);
+        assert_eq!(last.changes[0].copied, 2, "{:?}", last.changes);
+
+        // what fldigi wrote on the laptop stays; a refresh with nothing new copies nothing
+        touch(&settings.join("macros/laptop.mdf"), 5);
+        let again = build(
+            &fake,
+            &stick,
+            &found,
+            false,
+            &mut |p| last = p.clone(),
+            &cancel,
+        )
+        .expect("refreshed");
+        assert_eq!(again.programs[0].folder, "Programs/Fldigi-4.2.06");
+        assert!(settings.join("macros/laptop.mdf").is_file());
+        assert!(!last.changes[0].new);
+        assert_eq!(last.changes[0].removed, 0, "{:?}", last.changes);
+        assert_eq!(last.changes[0].copied, 0, "{:?}", last.changes);
     }
 
     #[test]

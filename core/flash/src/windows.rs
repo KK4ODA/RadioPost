@@ -22,8 +22,8 @@ use winreg::RegKey;
 use winreg::enums::{HKEY_CLASSES_ROOT, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
 
 use crate::system::{
-    ComClass, ComFile, Device, Drive, Installed, Known, Launch, Process, Protection, System,
-    TypeLib,
+    ComClass, ComFile, Device, Drive, Installed, Known, Launch, Process, Protection, Shortcut,
+    System, TypeLib,
 };
 
 /// No console window flashes up for a helper program.
@@ -341,6 +341,39 @@ ConvertTo-Json -InputObject @($out) -Compress";
 }
 
 #[derive(Deserialize)]
+struct RawShortcut {
+    name: String,
+    #[serde(default)]
+    target: String,
+    #[serde(default)]
+    args: String,
+}
+
+fn read_shortcuts() -> Vec<Shortcut> {
+    let script = r"
+$sh = New-Object -ComObject WScript.Shell
+$dirs = foreach ($n in 'Desktop', 'CommonDesktopDirectory', 'Programs', 'CommonPrograms') { [Environment]::GetFolderPath($n) }
+$out = foreach ($d in $dirs) {
+  if ($d -and (Test-Path -LiteralPath $d)) {
+    foreach ($f in Get-ChildItem -LiteralPath $d -Filter *.lnk -Recurse -ErrorAction SilentlyContinue) {
+      $l = $sh.CreateShortcut($f.FullName)
+      [pscustomobject]@{ name = $f.BaseName; target = [string]$l.TargetPath; args = [string]$l.Arguments }
+    }
+  }
+}
+ConvertTo-Json -InputObject @($out) -Compress";
+    list::<RawShortcut>(ask(script, &[]))
+        .into_iter()
+        .filter(|s| !s.target.is_empty())
+        .map(|s| Shortcut {
+            name: s.name,
+            target: PathBuf::from(s.target),
+            args: s.args,
+        })
+        .collect()
+}
+
+#[derive(Deserialize)]
 struct RawProcess {
     pid: u32,
     path: String,
@@ -478,6 +511,10 @@ impl System for Windows {
             Known::Profile => var("USERPROFILE"),
             Known::SystemRoot => std::env::var_os("SystemDrive").map(|d| root_of(&d)),
         }
+    }
+
+    fn shortcuts(&self) -> Vec<Shortcut> {
+        read_shortcuts()
     }
 
     fn devices(&self) -> Vec<Device> {

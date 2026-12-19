@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 
 use crate::recipe::{self, RECIPES, Recipe};
-use crate::system::System;
+use crate::system::{Shortcut, System};
 
 /// A program found.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -30,6 +30,11 @@ pub struct Found {
     /// Why it cannot go on the stick as it is, when it cannot (an install older than its
     /// portable mode).
     pub refused: Option<String>,
+    /// The settings it keeps outside its folder, as they are copied: where each is at home and
+    /// its name in the stick's `Flash settings`.
+    pub outside: Vec<(PathBuf, String)>,
+    /// For a copy made for one settings folder of several (flrig's radios), what tells it apart.
+    pub variant: Option<String>,
 }
 
 /// What a scan found.
@@ -45,6 +50,14 @@ pub struct Scan {
 #[must_use]
 pub fn scan(system: &dyn System) -> Scan {
     let installed = system.installed();
+    let shortcuts = if RECIPES
+        .iter()
+        .any(|r| r.outside.as_ref().is_some_and(|o| o.variants.is_some()))
+    {
+        system.shortcuts()
+    } else {
+        Vec::new()
+    };
     let mut found = Vec::new();
     for r in RECIPES {
         let mut folders: Vec<PathBuf> = Vec::new();
@@ -71,7 +84,13 @@ pub fn scan(system: &dyn System) -> Scan {
             let Some(exe) = r.exe.iter().map(|e| folder.join(e)).find(|e| e.is_file()) else {
                 continue;
             };
-            if !seen.insert(folder.to_string_lossy().to_ascii_lowercase()) {
+            // one program file is one copy, whether the uninstall list names its folder or the
+            // folder under it (JS8Call's `bin`)
+            if !seen.insert(
+                exe.to_string_lossy()
+                    .replace('/', "\\")
+                    .to_ascii_lowercase(),
+            ) {
                 continue;
             }
             let version = system.file_version(&exe).or_else(|| {
@@ -89,14 +108,17 @@ pub fn scan(system: &dyn System) -> Scan {
                     )
                 })
             });
+            let outside = outside_of(system, r, &exe);
             mine.push(Found {
                 recipe: r.id,
                 name: r.name.to_owned(),
-                bytes: size(r, &folder),
+                bytes: size(r, &folder) + outside_size(r, &outside),
                 folder,
                 exe,
                 version,
                 refused,
+                outside,
+                variant: None,
             });
         }
         if mine.len() > 1 {
@@ -110,7 +132,9 @@ pub fn scan(system: &dyn System) -> Scan {
                 }
             }
         }
-        found.extend(mine);
+        for f in mine {
+            found.extend(variants(r, f, &shortcuts));
+        }
     }
     let mut not_yet = BTreeSet::new();
     for i in &installed {
@@ -125,6 +149,166 @@ pub fn scan(system: &dyn System) -> Scan {
         found,
         not_yet: not_yet.into_iter().collect(),
     }
+}
+
+/// Where a program keeps the settings its recipe names outside its folder.
+fn outside_of(system: &dyn System, r: &Recipe, exe: &Path) -> Vec<(PathBuf, String)> {
+    let Some(o) = &r.outside else {
+        return Vec::new();
+    };
+    let base = o
+        .fl_apps
+        .then(|| fl_apps_of(exe))
+        .flatten()
+        .or_else(|| system.folder(o.home));
+    let Some(base) = base else {
+        return Vec::new();
+    };
+    o.copy
+        .iter()
+        .map(|(name, _)| (base.join(name), (*name).to_owned()))
+        .collect()
+}
+
+/// The folder named `FL_APPS` a program file is under, where the fl programs keep their files.
+fn fl_apps_of(exe: &Path) -> Option<PathBuf> {
+    exe.ancestors()
+        .skip(1)
+        .find(|a| a.file_name().is_some_and(|n| n == "FL_APPS"))
+        .map(Path::to_path_buf)
+}
+
+/// What of the settings outside is copied, in bytes.
+fn outside_size(r: &Recipe, outside: &[(PathBuf, String)]) -> u64 {
+    outside
+        .iter()
+        .map(|(src, name)| {
+            if src.is_file() {
+                return std::fs::metadata(src).map_or(0, |m| m.len());
+            }
+            let leave = leave_of(r, name);
+            let mut total = 0;
+            walk(src, Path::new(""), &mut |rel, len| {
+                if !recipe::left_out_by(leave, &rel.to_string_lossy()) {
+                    total += len;
+                }
+            });
+            total
+        })
+        .sum()
+}
+
+/// What of one settings folder outside stays home.
+#[must_use]
+pub fn leave_of(r: &Recipe, name: &str) -> &'static [&'static str] {
+    r.outside
+        .as_ref()
+        .and_then(|o| o.copy.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)))
+        .map_or(&[], |(_, l)| l)
+}
+
+/// The copies of one program the home computer's shortcuts ask for: one for each settings
+/// folder an option of the recipe's names (`flrig.exe --config-dir "…\flrig.files-9700"`), and
+/// the program as found when a shortcut starts it without one, or none names one.
+fn variants(r: &Recipe, f: Found, shortcuts: &[Shortcut]) -> Vec<Found> {
+    let Some(option) = r.outside.as_ref().and_then(|o| o.variants) else {
+        return vec![f];
+    };
+    let mine: Vec<&Shortcut> = shortcuts
+        .iter()
+        .filter(|s| same_folder(&s.target, &f.exe))
+        .collect();
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    let mut plain = mine.is_empty();
+    for s in mine {
+        match option_value(&s.args, option) {
+            Some(dir) => {
+                let dir = PathBuf::from(dir);
+                if !dirs.iter().any(|d| same_folder(d, &dir)) {
+                    dirs.push(dir);
+                }
+            }
+            None => plain = true,
+        }
+    }
+    let mut out = Vec::new();
+    if plain || dirs.is_empty() {
+        out.push(f.clone());
+    }
+    let name = f
+        .outside
+        .first()
+        .map(|(_, n)| n.clone())
+        .unwrap_or_default();
+    for dir in dirs {
+        let leaf = dir
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let told = leaf
+            .strip_prefix(&name)
+            .unwrap_or(&leaf)
+            .trim_matches(['-', '_', '.', ' '])
+            .to_owned();
+        let told = if told.is_empty() { leaf } else { told };
+        let outside = vec![(dir, name.clone())];
+        let mut v = f.clone();
+        v.bytes = size(r, &f.folder) + outside_size(r, &outside);
+        v.name = format!("{}, {told}", f.name);
+        v.variant = Some(told);
+        v.outside = outside;
+        out.push(v);
+    }
+    out
+}
+
+/// The value an option has in a command line: `--config-dir "C:\x y"` or `--config-dir=C:\x`.
+#[must_use]
+pub fn option_value(args: &str, option: &str) -> Option<String> {
+    let words = command_words(args);
+    let mut it = words.iter();
+    while let Some(w) = it.next() {
+        if w.eq_ignore_ascii_case(option) {
+            return it.next().cloned().filter(|v| !v.is_empty());
+        }
+        if let Some(v) = w
+            .get(..option.len())
+            .filter(|h| h.eq_ignore_ascii_case(option))
+            .and_then(|_| w[option.len()..].strip_prefix('='))
+        {
+            return Some(v.to_owned());
+        }
+    }
+    None
+}
+
+/// A command line in words, double quotes holding spaces.
+fn command_words(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut word = String::new();
+    let (mut quoted, mut any) = (false, false);
+    for c in text.chars() {
+        match c {
+            '"' => {
+                quoted = !quoted;
+                any = true;
+            }
+            c if c.is_whitespace() && !quoted => {
+                if any {
+                    out.push(std::mem::take(&mut word));
+                    any = false;
+                }
+            }
+            c => {
+                word.push(c);
+                any = true;
+            }
+        }
+    }
+    if any {
+        out.push(word);
+    }
+    out
 }
 
 fn starts_with(name: &str, start: &str) -> bool {
@@ -220,7 +404,7 @@ pub(crate) fn walk(root: &Path, rel: &Path, each: &mut dyn FnMut(&Path, u64)) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::system::{Fake, Installed};
+    use crate::system::{Fake, Installed, Shortcut};
     use crate::testing::{tempdir, touch};
 
     #[test]
@@ -247,7 +431,7 @@ mod tests {
                 ..Installed::default()
             },
             Installed {
-                name: "JS8Call version 2.2.0".into(),
+                name: "WSJT-X v2.7.0".into(),
                 ..Installed::default()
             },
             Installed {
@@ -291,7 +475,114 @@ mod tests {
             "{aether:?}"
         );
         assert!(s.found[0].refused.is_none());
-        assert_eq!(s.not_yet, ["JS8Call", "RadioPost Gateway"]);
+        assert_eq!(s.not_yet, ["RadioPost Gateway", "WSJT-X"]);
+    }
+
+    #[test]
+    fn js8call_is_one_copy_with_its_settings_counted() {
+        let home = tempdir("js8");
+        let pf = home.join("PF");
+        let local = home.join("Local");
+        touch(&pf.join("js8call/bin/js8call.exe"), 100);
+        touch(&local.join("JS8Call/JS8Call.ini"), 10);
+        touch(&local.join("JS8Call/ALL.TXT"), 5000);
+        touch(&local.join("JS8Call/logs/x.log"), 5000);
+        let mut fake = Fake::default();
+        fake.folders.insert("ProgramFiles".into(), pf.clone());
+        fake.folders.insert("LOCALAPPDATA".into(), local.clone());
+        fake.installed = vec![Installed {
+            name: "JS8Call version 2.2.0".into(),
+            location: Some(pf.join("js8call")),
+            ..Installed::default()
+        }];
+        let s = scan(&fake);
+        assert_eq!(s.found.len(), 1, "{:?}", s.found);
+        let j = &s.found[0];
+        assert_eq!(j.recipe, "js8call");
+        assert_eq!(j.name, "JS8Call");
+        assert_eq!(j.outside, [(local.join("JS8Call"), "JS8Call".to_owned())]);
+        assert_eq!(
+            j.bytes, 110,
+            "the program and its settings, not the log or ALL.TXT"
+        );
+        assert_eq!(s.not_yet, Vec::<String>::new());
+    }
+
+    #[test]
+    fn an_fl_program_in_fl_apps_keeps_its_files_there() {
+        let home = tempdir("flapps");
+        let c = home.join("C");
+        let profile = home.join("Profile");
+        touch(&c.join("FL_APPS/fldigi-4.2.06/fldigi.exe"), 100);
+        touch(&c.join("FL_APPS/fldigi.files/fldigi_def.xml"), 20);
+        touch(&c.join("FL_APPS/fldigi.files/logs/x.txt"), 9000);
+        touch(&profile.join("fldigi.files/fldigi_def.xml"), 7000);
+        let mut fake = Fake::default();
+        fake.folders.insert("USERPROFILE".into(), profile);
+        fake.installed = vec![Installed {
+            name: "Fldigi 4.2.06".into(),
+            location: Some(c.join("FL_APPS/fldigi-4.2.06")),
+            ..Installed::default()
+        }];
+        let s = scan(&fake);
+        assert_eq!(s.found.len(), 1);
+        assert_eq!(
+            s.found[0].outside,
+            [(c.join("FL_APPS/fldigi.files"), "fldigi.files".to_owned())]
+        );
+        assert_eq!(s.found[0].bytes, 120);
+    }
+
+    #[test]
+    fn flrig_is_one_copy_for_each_radio_its_shortcuts_name() {
+        let home = tempdir("flrig");
+        let pf = home.join("PF86");
+        let profile = home.join("Profile");
+        let exe = pf.join("flrig-2.0.05/flrig.exe");
+        touch(&exe, 100);
+        touch(&profile.join("flrig.files/FTDX10.prfs"), 10);
+        touch(&profile.join("flrig.files-9700/IC-9700.prfs"), 20);
+        let mut fake = Fake::default();
+        fake.folders.insert("ProgramFiles(x86)".into(), pf);
+        fake.folders.insert("USERPROFILE".into(), profile.clone());
+        let dir9700 = profile.join("flrig.files-9700");
+        fake.shortcuts = vec![
+            Shortcut {
+                name: "flrig".into(),
+                target: exe.clone(),
+                args: String::new(),
+            },
+            Shortcut {
+                name: "flrig 9700".into(),
+                target: exe.clone(),
+                args: format!("--config-dir \"{}\"", dir9700.display()),
+            },
+            Shortcut {
+                name: "flrig 9700 (desktop)".into(),
+                target: exe,
+                args: format!("--config-dir={}", dir9700.display()),
+            },
+        ];
+        let s = scan(&fake);
+        let names: Vec<&str> = s.found.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(names, ["flrig", "flrig, 9700"]);
+        assert_eq!(s.found[0].bytes, 110);
+        assert_eq!(s.found[1].bytes, 120);
+        assert_eq!(s.found[1].variant.as_deref(), Some("9700"));
+        assert_eq!(s.found[1].outside, [(dir9700, "flrig.files".to_owned())]);
+    }
+
+    #[test]
+    fn an_option_is_read_quoted_or_joined() {
+        let v = |a: &str| option_value(a, "--config-dir");
+        assert_eq!(
+            v(r#"--config-dir "C:\a b\x""#).as_deref(),
+            Some(r"C:\a b\x")
+        );
+        assert_eq!(v(r"--CONFIG-DIR=C:\x --debug").as_deref(), Some(r"C:\x"));
+        assert_eq!(v("--debug --config-dir").as_deref(), None);
+        assert_eq!(v("--config-directory C:\\x").as_deref(), None);
+        assert_eq!(v("").as_deref(), None);
     }
 
     #[test]

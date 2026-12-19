@@ -29,6 +29,18 @@ pub struct Installed {
     pub icon: Option<PathBuf>,
 }
 
+/// A shortcut on the desktop or in the Start menu.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Shortcut {
+    /// The shortcut's own name, less `.lnk`.
+    pub name: String,
+    /// The program it starts.
+    pub target: PathBuf,
+    /// What it starts it with.
+    #[serde(default)]
+    pub args: String,
+}
+
 /// A device Windows has present, as Device Manager lists it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Device {
@@ -183,6 +195,8 @@ pub trait System: Send + Sync {
     fn installed(&self) -> Vec<Installed>;
     /// A known folder.
     fn folder(&self, known: Known) -> Option<PathBuf>;
+    /// The shortcuts on the desktop and in the Start menu, the user's and everyone's.
+    fn shortcuts(&self) -> Vec<Shortcut>;
     /// The devices present.
     fn devices(&self) -> Vec<Device>;
     /// The drives a stick may be (removable ones, and the one Flash runs from).
@@ -256,6 +270,9 @@ pub struct Fake {
     /// Control files registered.
     #[serde(default)]
     pub com: Vec<ComFile>,
+    /// Shortcuts.
+    #[serde(default)]
+    pub shortcuts: Vec<Shortcut>,
     /// What it was asked to start and close, and what runs.
     #[serde(skip)]
     pub log: Mutex<FakeLog>,
@@ -301,6 +318,10 @@ impl System for Fake {
             Known::SystemRoot => "SystemDrive",
         };
         self.folders.get(name).cloned()
+    }
+
+    fn shortcuts(&self) -> Vec<Shortcut> {
+        self.shortcuts.clone()
     }
 
     fn devices(&self) -> Vec<Device> {

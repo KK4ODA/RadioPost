@@ -62,3 +62,4 @@ main { padding: 16px 24px; max-width: 980px; }
 .picks .why { color: var(--bad); }
 .bar { height: 8px; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; margin: 0 0 8px; }
 .bar div { height: 100%; width: 0; background: var(--accent); }
+.changes { padding-left: 18px; }

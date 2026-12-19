@@ -8,6 +8,7 @@ use std::path::Path;
 use serde::Serialize;
 
 use crate::interface::{self, Interface};
+use crate::recipe::{FLASH_SETTINGS, Reach};
 use crate::rewrite;
 use crate::stick::{self, State};
 use crate::system::{Launch, System};
@@ -209,23 +210,42 @@ pub fn place_window(root: &Path, state: &State, index: usize) -> Result<usize, S
     Ok(n)
 }
 
-/// Starts a program from the stick.
+/// Starts a program from the stick, pointed at its settings there when it keeps them outside
+/// its folder (an option, or `APPDATA`).
 ///
 /// # Errors
 ///
 /// It is not on the stick, or Windows would not start it.
 pub fn start(system: &dyn System, root: &Path, state: &State, index: usize) -> Result<u32, String> {
     let p = state.programs.get(index).ok_or("no such program")?;
-    let dir = state.folder(root, p);
-    let exe = dir.join(&p.exe);
+    let exe = state.exe(root, p);
     if !exe.is_file() {
         return Err(format!("{} is not on the stick", p.name));
     }
+    let dir = exe
+        .parent()
+        .map_or_else(|| state.folder(root, p), Path::to_path_buf);
+    let settings = state.folder(root, p).join(FLASH_SETTINGS);
+    let at = settings.to_string_lossy().into_owned();
+    let (mut args, mut env) = (Vec::new(), Vec::new());
+    match crate::recipe::by_id(&p.recipe)
+        .and_then(|r| r.outside.as_ref())
+        .map(|o| &o.reach)
+    {
+        Some(Reach::Args(a)) => {
+            args = a.iter().map(|x| x.replace("{}", &at)).collect();
+        }
+        Some(Reach::Env(var)) => env.push(((*var).to_owned(), at.clone())),
+        Some(Reach::Swap(_)) | None => {}
+    }
+    if !args.is_empty() || !env.is_empty() {
+        std::fs::create_dir_all(&settings).map_err(|e| format!("{at}: {e}"))?;
+    }
     system.start(&Launch {
         exe,
-        args: Vec::new(),
+        args,
         dir,
-        env: Vec::new(),
+        env,
     })
 }
 
@@ -402,6 +422,55 @@ mod tests {
             Choice::Ask { .. }
         ));
         assert_eq!(choose(&state, "LAPTOP", &[]), Choice::None);
+    }
+
+    #[test]
+    fn fl_programs_are_told_their_folder_and_chirp_its_appdata() {
+        let root = tempdir("reach");
+        touch(&root.join("Programs/Fldigi/fldigi.exe"), 10);
+        touch(&root.join("Programs/CHIRP/chirpwx.exe"), 10);
+        touch(&root.join("Programs/js8call/bin/js8call.exe"), 10);
+        let program = |recipe: &str, folder: &str, exe: &str| OnStick {
+            recipe: recipe.into(),
+            name: recipe.into(),
+            folder: folder.into(),
+            exe: exe.into(),
+            version: None,
+            home_folder: "C:\\X".into(),
+        };
+        let state = State {
+            format: stick::FORMAT,
+            programs: vec![
+                program("fldigi", "Programs/Fldigi", "fldigi.exe"),
+                program("chirp", "Programs/CHIRP", "chirpwx.exe"),
+                program("js8call", "Programs/js8call", "bin/js8call.exe"),
+            ],
+            ..State::default()
+        };
+        let fake = Fake::default();
+        for i in 0..3 {
+            start(&fake, &root, &state, i).expect("started");
+        }
+        let log = fake.log.lock().expect("log");
+        let fl = root.join("Programs/Fldigi").join(FLASH_SETTINGS);
+        assert_eq!(
+            log.started[0].args,
+            ["--home-dir".to_owned(), fl.to_string_lossy().into_owned()]
+        );
+        assert!(fl.is_dir(), "made for it");
+        let chirp = root.join("Programs/CHIRP").join(FLASH_SETTINGS);
+        assert_eq!(
+            log.started[1].env,
+            [("APPDATA".to_owned(), chirp.to_string_lossy().into_owned())]
+        );
+        assert_eq!(log.started[1].args, Vec::<String>::new());
+        assert_eq!(
+            log.started[2].exe,
+            root.join("Programs/js8call/bin/js8call.exe")
+        );
+        assert_eq!(log.started[2].dir, root.join("Programs/js8call/bin"));
+        assert_eq!(log.started[2].args, Vec::<String>::new());
+        assert_eq!(log.started[2].env, Vec::new());
     }
 
     #[test]

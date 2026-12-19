@@ -98,6 +98,11 @@ function renderStick(s) {
     return t;
   });
   $("tiles").replaceChildren(...tiles);
+  // settings taken back from this laptop's own folders after a program closed (JS8Call's)
+  const swapNote = $("swap-note");
+  const problems = (s.swaps && s.swaps.problems) || [];
+  swapNote.hidden = problems.length === 0;
+  swapNote.textContent = problems.length ? `Settings could not be taken back from this laptop yet: ${problems.join("; ")}` : "";
   const anyRunning = s.programs.some((p) => p.running);
   const note = $("eject-note");
   if (s.released) {
@@ -270,6 +275,29 @@ function renderJob(job) {
   if (running) say($("job-line"), `${p.program}: ${p.file}`);
   else if (job.done) say($("job-line"), `Done. The stick at ${job.drive} has its programs. Eject it in File Explorer before you pull it.`);
   else if (job.error) say($("job-line"), job.error === "stopped" ? "Stopped." : job.error, job.error !== "stopped");
+  const list = $("job-changes");
+  const changes = job.done ? p.changes || [] : [];
+  list.hidden = changes.length === 0;
+  const item = (text) => {
+    const li = document.createElement("li");
+    li.textContent = text;
+    return li;
+  };
+  const quiet = changes.filter((c) => !c.new && !c.was && !c.copied && !c.removed).map((c) => c.program);
+  const items = changes.filter((c) => !quiet.includes(c.program)).map((c) => item(changeLine(c)));
+  if (quiet.length) items.push(item(`Nothing changed at home: ${quiet.join(", ")}`));
+  list.replaceChildren(...items);
+}
+
+// What one program's copy changed, in words: a refresh copies only what home changed
+function changeLine(c) {
+  const files = (n) => `${n} file${n === 1 ? "" : "s"}`;
+  const parts = [];
+  if (c.new) parts.push("new on the stick");
+  else if (c.was) parts.push(`updated from ${c.was}`);
+  if (c.copied) parts.push(`${files(c.copied)} copied (${bytes(c.bytes)})`);
+  if (c.removed) parts.push(`${files(c.removed)} removed that home no longer has`);
+  return `${c.program}: ${parts.join(", ")}`;
 }
 
 // ---- Both

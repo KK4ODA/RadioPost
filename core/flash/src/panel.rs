@@ -27,6 +27,7 @@ use crate::launch::{self, Choice};
 use crate::recipe;
 use crate::scan::{self, Scan};
 use crate::stick::{self, Progress, State};
+use crate::swap;
 use crate::system::System;
 
 /// The page's files, built into the program; a directory given serves them from disk instead.
@@ -77,6 +78,9 @@ pub struct Panel {
     job: Arc<Mutex<Job>>,
     /// Eject went through: every program closed and the stick is let go at exit.
     released: Arc<AtomicBool>,
+    /// Held while settings are swapped in or taken back: each request runs on a thread of its
+    /// own, and a poll must not take back what a start is putting in.
+    swaps: Arc<Mutex<()>>,
 }
 
 impl Panel {
@@ -91,6 +95,7 @@ impl Panel {
             scan: Arc::default(),
             job: Arc::default(),
             released: Arc::default(),
+            swaps: Arc::default(),
         }
     }
 
@@ -251,9 +256,24 @@ impl Panel {
                 Ok(json!({ "asked": asked }))
             }
             (Method::Post, "/api/release") => {
-                let (root, state) = self.on_stick()?;
+                let (root, mut state) = self.on_stick()?;
                 if !launch::running(self.system.as_ref(), &root, &state).is_empty() {
                     return Err("a program still runs from the stick: close it first".into());
+                }
+                let finished = {
+                    let _held = self.swaps.lock().map_err(|_| "busy")?;
+                    swap::finish(
+                        self.system.as_ref(),
+                        &root,
+                        &mut state,
+                        stick::now() + swap::SETTLE_S,
+                    )
+                };
+                if finished.open > 0 {
+                    return Err(format!(
+                        "settings could not be taken back from this laptop yet: {}",
+                        finished.problems.join("; ")
+                    ));
                 }
                 self.system.eject_after_exit(&root)?;
                 self.released.store(true, Ordering::Relaxed);
@@ -287,7 +307,11 @@ impl Panel {
             // where this program file is: a stick that is not read says so in the header
             "runs_from": std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)),
         });
-        if let Ok((root, state)) = self.on_stick() {
+        if let Ok((root, mut state)) = self.on_stick() {
+            let swapped =
+                self.swaps.lock().ok().map(|_held| {
+                    swap::finish(self.system.as_ref(), &root, &mut state, stick::now())
+                });
             let interfaces = interface::find(&self.system.devices());
             let choice = launch::choose(&state, &computer, &interfaces);
             let running = launch::running(self.system.as_ref(), &root, &state);
@@ -301,7 +325,7 @@ impl Panel {
                         "name": p.name,
                         "version": p.version,
                         "running": running.iter().any(|(j, _)| *j == i),
-                        "there": state.folder(&root, p).join(&p.exe).is_file(),
+                        "there": state.exe(&root, p).is_file(),
                         "note": r.and_then(|r| r.note),
                     })
                 })
@@ -315,6 +339,7 @@ impl Panel {
                 "programs": programs,
                 "choice": choice,
                 "released": self.released(),
+                "swaps": swapped,
             });
         }
         out
@@ -432,8 +457,22 @@ impl Panel {
         if let Err(e) = launch::place_window(&root, &state, index) {
             prepared.problems.push(e);
         }
-        let pid = launch::start(self.system.as_ref(), &root, &state, index)?;
-        Ok(json!({ "pid": pid, "prepared": prepared }))
+        let _held = self.swaps.lock().map_err(|_| "busy")?;
+        let now = stick::now();
+        let finished = swap::finish(self.system.as_ref(), &root, &mut state, now);
+        prepared.problems.extend(finished.problems);
+        let folder = state.programs.get(index).map(|p| p.folder.clone());
+        let started = swap::swap_in(self.system.as_ref(), &root, &mut state, index, now)
+            .and_then(|_| launch::start(self.system.as_ref(), &root, &state, index));
+        match started {
+            Ok(pid) => Ok(json!({ "pid": pid, "prepared": prepared })),
+            Err(e) => {
+                if let Some(p) = folder {
+                    swap::undo(self.system.as_ref(), &root, &mut state, &p);
+                }
+                Err(e)
+            }
+        }
     }
 }
 
