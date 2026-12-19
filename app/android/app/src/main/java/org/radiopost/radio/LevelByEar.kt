@@ -32,6 +32,16 @@ object LevelByEar {
     @Volatile var running = false; private set
     /** The last hiss level read while the guide ran, dBFS RMS, for comparing with the frames. */
     @Volatile var hissDb: Double? = null; private set
+    /**
+     * How loud the guide plays, 0 to 1, set on the Radio screen. The tablet's volume keys are left
+     * alone on purpose: they turn the media volume, and the transmit audio to the interface is media.
+     */
+    @Volatile var loudness = 0.6f
+
+    /** Hysteresis at the range's edges, dB: once in, the hiss must go this far out to leave it. */
+    private const val EDGE_DB = 1.5
+    /** Readings (200 ms each) the guide takes the median of: one second. */
+    private const val SMOOTH = 5
 
     /** Starts the guide; what to tell the user, or null when it started. */
     fun start(context: Context): String? {
@@ -63,13 +73,21 @@ object LevelByEar {
             var phase = 0.0
             var sinceBeep = 0.0
             var inRange = false
+            var seen: AudioWatch.Reading? = null
+            val recent = ArrayDeque<Double>()
             try {
                 while (running && !Station.keyed) {
                     // guard: if Android moved the guide onto the interface, stop at once
                     if (track.routedDevice?.type.let { it != null && it != AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }) break
                     val r = AudioWatch.last
-                    if (r.squelch != AudioWatch.Squelch.CLOSED) hissDb = r.rmsDb
-                    val g = guide(r)
+                    if (r !== seen) {
+                        seen = r
+                        recent.addLast(if (r.squelch == AudioWatch.Squelch.CLOSED) -120.0 else r.rmsDb)
+                        if (recent.size > SMOOTH) recent.removeFirst()
+                    }
+                    val level = recent.sorted().let { it.getOrElse(it.size / 2) { -120.0 } }
+                    if (level > -120.0) hissDb = level
+                    val g = guide(r, level, inRange)
                     if (g.inRange && !inRange) {
                         vibrator?.vibrate(VibrationEffect.createOneShot(120, VibrationEffect.DEFAULT_AMPLITUDE))
                     }
@@ -78,8 +96,8 @@ object LevelByEar {
                         val sounding = g.everyS == null || (sinceBeep % g.everyS) < BEEP_S
                         val s = sin(phase)
                         chunk[i] = if (!sounding) 0f
-                        else if (g.buzz) (if (s >= 0) 0.25f else -0.25f)
-                        else (0.35 * s).toFloat()
+                        else if (g.buzz) (if (s >= 0) 0.25f else -0.25f) * loudness
+                        else (0.5 * loudness * s).toFloat()
                         phase += 2 * PI * g.hz / RATE
                         if (phase > 2 * PI) phase -= 2 * PI
                         sinceBeep += 1.0 / RATE
@@ -107,7 +125,7 @@ object LevelByEar {
             val samples = FloatArray(n) { i ->
                 val hz = if (i < n / 2) GOOD_HZ else LOW_HZ
                 val fade = min(1.0, min(i, n - i) / (RATE * 0.01))
-                (0.35 * fade * sin(2 * PI * hz * i / RATE)).toFloat()
+                (0.5 * loudness * fade * sin(2 * PI * hz * i / RATE)).toFloat()
             }
             val track = AudioTrack.Builder()
                 .setAudioAttributes(
@@ -139,17 +157,17 @@ object LevelByEar {
      * The sound for a reading: pitch says which way to turn, the beat how far. A beat of 1 s at 12 dB
      * or more from the range, 0.15 s at its edge; inside it, a steady tone.
      */
-    private fun guide(r: AudioWatch.Reading): Guide {
+    private fun guide(r: AudioWatch.Reading, level: Double, wasIn: Boolean): Guide {
         if (r.clipped > 0) return Guide(BUZZ_HZ, null, buzz = true, inRange = false)
-        val level = if (r.squelch == AudioWatch.Squelch.CLOSED) -120.0 else r.rmsDb
+        val edge = if (wasIn) EDGE_DB else 0.0
         return when {
-            level < AudioWatch.HISS_LOW_DB -> Guide(LOW_HZ, beat(AudioWatch.HISS_LOW_DB - level), false, false)
-            level > AudioWatch.HISS_HIGH_DB -> Guide(HIGH_HZ, beat(level - AudioWatch.HISS_HIGH_DB), false, false)
+            level < AudioWatch.HISS_LOW_DB - edge -> Guide(LOW_HZ, beat(AudioWatch.HISS_LOW_DB - level), false, false)
+            level > AudioWatch.HISS_HIGH_DB + edge -> Guide(HIGH_HZ, beat(level - AudioWatch.HISS_HIGH_DB), false, false)
             else -> Guide(GOOD_HZ, null, buzz = false, inRange = true)
         }
     }
 
-    private fun beat(awayDb: Double): Double = 0.15 + 0.85 * min(1.0, abs(awayDb) / 12.0)
+    private fun beat(awayDb: Double): Double = 0.15 + 0.85 * min(1.0, abs(awayDb) / 20.0)
 
     /** Whether the hiss is in the good range now, in words, for the screen. */
     fun said(r: AudioWatch.Reading): String = when {

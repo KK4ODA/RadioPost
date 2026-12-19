@@ -77,6 +77,9 @@ fun RadioScreen() {
     var tick by remember { mutableStateOf(0) }
     var reading by remember { mutableStateOf(AudioWatch.last) }
     var guiding by remember { mutableStateOf(false) }
+    var guideLoud by remember {
+        mutableStateOf(context.getSharedPreferences("radio", 0).getFloat("guide_loudness", 0.6f).also { LevelByEar.loudness = it })
+    }
     var knob by remember { mutableStateOf<String?>(null) }
     var exchangeNote by remember { mutableStateOf<String?>(null) }
     var exchangeBad by remember { mutableStateOf(false) }
@@ -172,6 +175,12 @@ fun RadioScreen() {
                 }
             }
         }
+        if (running && guiding) {
+            Text("Guide loudness")
+            Slider(guideLoud, { guideLoud = it; LevelByEar.loudness = it }, valueRange = 0.1f..1f, onValueChangeFinished = {
+                context.getSharedPreferences("radio", 0).edit().putFloat("guide_loudness", guideLoud).apply()
+            })
+        }
         s?.stoppedBecause?.let { if (!running) Text("Stopped: $it", color = MaterialTheme.colorScheme.error) }
         s?.calling?.let { Text(it, style = MaterialTheme.typography.titleMedium) }
         said?.let { Text(it, color = MaterialTheme.colorScheme.tertiary) }
@@ -180,7 +189,10 @@ fun RadioScreen() {
         Slider(level, { level = it }, valueRange = -40f..0f, steps = 39, enabled = running, onValueChangeFinished = {
             prefs.edit().putFloat("tx_db", level).apply()
             val amp = 10.0.pow(level / 20.0)
-            work { radio.ask("config.set", JSONObject().put("audio.tx_level", amp).toString()); null }
+            work {
+                radio.ask("config.set", JSONObject().put("audio.tx_level", amp).toString())
+                driveSaid(radio.ask("status", "{}"))
+            }
         })
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = { work { radio.ask("tune", """{"duration_s":10}"""); "tone for 10 s" } }, enabled = running) { Text("Tone 10 s") }
@@ -296,4 +308,18 @@ private fun startStation(context: Context, grid: String): String? {
     if (!Regex("^[A-Ra-r]{2}[0-9]{2}([A-Xa-x]{2})?$").matches(grid)) return "type your grid square first, as EM73 or EM73uv"
     val why = Station.start(context, grid) ?: run { RadioService.start(context); return null }
     return why
+}
+
+/**
+ * What the drive means now, from the modem's status. On FM the slider is a ceiling: the level data
+ * frames go at is set by the other station's report on a level ladder (Aether's ADR-0117), and a
+ * new ceiling keeps that level unless it is above it. The tuning tone goes at the ceiling.
+ */
+internal fun driveSaid(status: String): String {
+    val d = JSONObject(status).optJSONObject("drive") ?: return "drive set"
+    val ceiling = d.optDouble("drive_db")
+    val running = d.optDouble("running_db")
+    val how = if (d.optBoolean("calibrated")) "set by the other station's report" else "not yet calibrated"
+    val asks = if (d.isNull("asks_db")) "" else "; the other station asks for %.0f dB, above the ceiling".format(d.optDouble("asks_db"))
+    return "Ceiling %.0f dB (the tone goes here). Data frames at %.0f dB, %s%s.".format(ceiling, running, how, asks)
 }
