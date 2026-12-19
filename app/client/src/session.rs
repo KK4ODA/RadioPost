@@ -194,6 +194,11 @@ pub struct Live {
     pub rate_bps: Option<f64>,
     /// Whether the modem says it is receiving now.
     pub receiving: Option<bool>,
+    /// The session is with a gateway (RP-3 §5), not a station (§10).
+    pub gateway: bool,
+    /// The rate this station's sessions carried lately (`learning::typical_rate`): the time a
+    /// message will take before the modem gives a rate of its own.
+    pub expected: Option<Value>,
     /// Each send not yet acknowledged, by its `ref`, with its size.
     sends: VecDeque<(Value, u64)>,
 }
@@ -250,6 +255,8 @@ impl Live {
             "receiving": way(&self.progress.receiving, self.progress.received_bytes()),
             "rate_bps": self.rate_bps,
             "receiving_now": self.receiving,
+            "gateway": self.gateway,
+            "expected": self.expected,
         })
     }
 }

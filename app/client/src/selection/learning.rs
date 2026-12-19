@@ -771,6 +771,59 @@ pub fn measured(
                        "down": range(&down), "up": range(&up), "bps": range(&rates)})
 }
 
+/// The rate this station's sessions carried lately, for a time to tell the operator before a
+/// message is fetched (the session review of 2026-12-18: a 21.5 kB message on a weak path, left
+/// after 40 s): the median, bit/s, of the sessions in the 30 days before `now` long enough to judge
+/// (as [`measured`] takes them), with `callsign` when it has two or more, else with every gateway.
+/// Each session's bytes both ways over its link's whole time, handshake and turns included, so it
+/// is the rate a whole session gives, not the modem's. None when no session is long enough.
+#[must_use]
+pub fn typical_rate(
+    records: &[Value],
+    forgotten: &Forgotten,
+    callsign: Option<&str>,
+    now: u64,
+) -> Option<Value> {
+    let since = now.saturating_sub(30 * 86_400);
+    let judged: Vec<Rec> = records
+        .iter()
+        .filter(|v| !forgotten.forgets(v))
+        .filter_map(Rec::read)
+        .filter(|r| {
+            r.start >= since && r.linked() && r.link_s >= ETA_MIN_S && r.bytes >= ETA_MIN_BYTES
+        })
+        .collect();
+    let median = |rates: &mut Vec<f64>| {
+        rates.sort_by(f64::total_cmp);
+        let n = rates.len();
+        (n > 0).then(|| {
+            if n % 2 == 1 {
+                rates[n / 2]
+            } else {
+                f64::midpoint(rates[n / 2 - 1], rates[n / 2])
+            }
+        })
+    };
+    let rate = |r: &Rec| r.bytes * 8.0 / r.link_s;
+    if let Some(c) = callsign {
+        let mut own: Vec<f64> = judged
+            .iter()
+            .filter(|r| r.callsign.eq_ignore_ascii_case(c))
+            .map(rate)
+            .collect();
+        if own.len() >= 2 {
+            let n = own.len();
+            let bps = median(&mut own)?;
+            return Some(serde_json::json!({"bps": bps.round(), "sessions": n,
+                                           "with": c.to_ascii_uppercase()}));
+        }
+    }
+    let mut all: Vec<f64> = judged.iter().map(rate).collect();
+    let n = all.len();
+    let bps = median(&mut all)?;
+    Some(serde_json::json!({"bps": bps.round(), "sessions": n, "with": Value::Null}))
+}
+
 /// How many calls are in each record's episode: calls to one channel within ten minutes of the one
 /// before.
 fn episode_sizes(all: &[Rec]) -> Vec<usize> {

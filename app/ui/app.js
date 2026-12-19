@@ -2176,11 +2176,35 @@ function timeLeft(seconds) {
   return `About ${(seconds / 3600).toFixed(1)} hours left`;
 }
 
-const transfer = {samples: [], shownUntil: 0, last: null, wasSession: false};
+const transfer = {samples: [], shownUntil: 0, last: null, wasSession: false, waitSince: 0};
+
+// Seconds as the waiting line says them: "40 s", "2 min 5 s".
+function waitedFor(seconds) {
+  const s = Math.max(0, Math.round(seconds));
+  return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`;
+}
+
+// Where an expected time comes from: the panel's `expected` ({bps, sessions, with}).
+function expectedWords(r) {
+  const n = `${r.sessions} session${r.sessions === 1 ? "" : "s"}`;
+  return `At ${bits(r.bps)}, the median of your last ${n} `
+    + `${r.with ? `with ${r.with}` : "with any gateway"} in 30 days, counted over each whole `
+    + "session, its handshake and turns included. A weaker path takes longer";
+}
+
+// A message's time on the air at `bps` (bit/s), as the Waiting list and the session card say it.
+function airTime(bytes, bps) {
+  if (!bps || !bytes) return "";
+  const s = bytes * 8 / bps;
+  if (s < 45) return "under a minute";
+  if (s < 90) return "about a minute";
+  if (s < 3600) return `about ${Math.round(s / 60)} min`;
+  return `about ${(s / 3600).toFixed(1)} h`;
+}
 
 // the session card's button: Stop calling while the call goes out, Disconnect in a session, then
 // Abort once Disconnect has been asked and the modem is still sending what it holds
-function showHangUp(a) {
+function showHangUp(a, replying = false) {
   const b = $("hang-up");
   const calling = a.state === "calling";
   b.hidden = !calling && a.state !== "session";
@@ -2194,7 +2218,9 @@ function showHangUp(a) {
   } else if (!a.stopping) {
     b.textContent = "Disconnect";
     b.dataset.how = "disconnect";
-    b.title = "End the session in order: what the modem holds goes out first, then the link "
+    b.title = (replying ? "The other station has not answered yet: disconnect now and its "
+      + "answer, with the mail waiting for you, comes on your next call. " : "")
+      + "End the session in order: what the modem holds goes out first, then the link "
       + "ends. What the other station did not get whole stays in your Outbox for your next "
       + "call, and a message you received in part goes on from where it stopped";
   } else {
@@ -2244,18 +2270,27 @@ function showTransfer(a, p) {
   } else if (total === 0) {
     mode = "waiting";
     head = "Checking the mail…";
+  } else if (out.crossed >= out.bytes && inc.crossed >= inc.bytes && !q.receiving_now) {
+    // all of this side's is across and nothing is on its way in: the other station's turn. A
+    // gateway hands the mail to the post office and writes its answer, which takes a while; an
+    // operator who saw "100% carried" took the session for over and left before the reply
+    mode = "reply";
+    head = `Waiting for ${q.gateway ? "the gateway" : a.remote || "the other station"}'s reply…`;
   } else {
     head = `${Math.floor(100 * crossed / total)}% carried`;
   }
+  const replying = mode === "reply" && !a.stopping;
+  if (!replying) transfer.waitSince = 0;
+  else if (!transfer.waitSince) transfer.waitSince = now;
   if (inSession && a.stopping) head = a.stopping === "abort" ? "Aborting…" : "Disconnecting…";
-  showHangUp(a);
+  showHangUp(a, replying);
   const dir = !q || mode !== "carrying" ? ""
     : q.receiving_now ? "down" : out.crossed < out.bytes ? "up" : inc.crossed < inc.bytes ? "down" : "";
   for (const target of [box, mini]) {
-    target.dataset.mode = mode;
+    target.dataset.mode = mode === "reply" ? "waiting" : mode;
     target.dataset.dir = dir;
     target.dataset.end = end;
-    if (mode === "calling" || mode === "waiting") {
+    if (mode === "calling" || (mode === "waiting" && total === 0)) {
       setRing(target, "out", 0.22);
       setRing(target, "in", 0);
     } else {
@@ -2268,18 +2303,33 @@ function showTransfer(a, p) {
   $("t-in").textContent = crossedLine(inc, ending ? "Received" : "Receiving", ending);
   $("t-out").hidden = !$("t-out").textContent;
   $("t-in").hidden = !$("t-in").textContent;
-  // the time left: from what crossed in the last minute and a half, else from the modem's rate
+  // the time left: from what crossed in the last minute and a half, else from the modem's rate,
+  // else from the rate this station's sessions carried lately (before the modem has given one)
   let left = "";
+  let leftTitle = "";
   if (mode === "carrying") {
     transfer.samples.push({t: now, done: crossed});
     transfer.samples = transfer.samples.filter((s) => now - s.t <= 90000);
     const first = transfer.samples[0];
     const span = (now - first.t) / 1000;
-    const rate = span >= 10 && crossed > first.done ? (crossed - first.done) / span
-      : q.rate_bps ? q.rate_bps / 8 / 1.3 : 0;
+    const measured = span >= 10 && crossed > first.done;
+    const rate = measured ? (crossed - first.done) / span
+      : q.rate_bps ? q.rate_bps / 8 / 1.3
+      : q.expected && q.expected.bps ? q.expected.bps / 8 : 0;
     left = rate ? timeLeft((total - crossed) / rate) : "";
+    leftTitle = measured ? "From what crossed in the last minute and a half"
+      : q.rate_bps ? "From the rate the modem says it uses"
+      : q.expected ? expectedWords(q.expected) : "";
+  } else if (mode === "reply") {
+    left = `${waitedFor((now - transfer.waitSince) / 1000)} so far`;
+    leftTitle = q.gateway
+      ? "Your messages are across. The gateway hands them to the post office and writes its "
+        + "answer: the mail waiting for you, and receipts. This often takes 10 to 30 seconds. "
+        + "Disconnect now and its answer waits for your next call"
+      : "Your messages are across. The other station's program is writing its answer";
   }
   $("t-left").textContent = left;
+  $("t-left").title = leftTitle;
   $("t-left").hidden = !left;
   $("mini-pct").textContent = mode === "carrying" || (mode === "done" && total)
     ? `${Math.floor(100 * crossed / Math.max(total, 1))}%` : "";
@@ -2370,13 +2420,16 @@ async function openWaiting() {
         toast(err.message, true);
       }
     });
-    const cells = [box, e.from, e.subject, `${(e.size / 1000).toFixed(1)} kB`];
+    const time = w.rate ? airTime(e.size, w.rate.bps) : "";
+    const cells = [box, e.from, e.subject, `${(e.size / 1000).toFixed(1)} kB`, time || "—"];
     cells.forEach((c, i) => {
       const td = document.createElement("td");
       if (typeof c === "string") td.textContent = c; else td.append(c);
-      if (i === 3) td.className = "n";
+      if (i >= 3) td.className = "n";
       tr.append(td);
     });
+    tr.lastChild.title = w.rate ? expectedWords(w.rate)
+      : "No session of yours long enough to measure a rate yet";
     // the listing says only whether its files are held (RP-3 §5.6), not whether it carries any
     tr.children[3].before(clipCell(e.held ? {carried: 0, held: true} : null));
     tr.title = `${e.local ? "kept for you at the gateway" : `#${e.serial}`}${e.third_party ? " · third-party traffic" : ""}`;

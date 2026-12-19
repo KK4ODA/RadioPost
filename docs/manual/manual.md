@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.112.0 |
+| **Version** | 1.113.0 |
 | **Updated** | 2026-12-19 |
 | **Describes** | RadioPost 0.1.0-beta.73 |
 | **Licence** | CC BY 4.0 |
@@ -1111,7 +1111,12 @@ shows how far the mail has got:
   ring** is what comes in, in green. The ring of the way not moving just now is faded, and so is
   the dot on its line.
 - The lines say which message is crossing and of how many (*Sending 1 of 1*), the kilobytes,
-  and about how long is left. Once the session ends they say how many crossed whole (*Sent 1
+  and about how long is left. Before the modem has measured a rate, the time left comes from the
+  rate your recent sessions carried; its tooltip says which.
+- Once all of yours is across and nothing is coming in, the card reads *Waiting for the gateway's
+  reply…* and counts the seconds. The gateway is handing your mail to the post office and
+  writing its answer, with the mail waiting for you: this often takes 10 to 30 seconds, longer on
+  a weak path. The session is not over. Disconnect then and that answer waits for your next call. Once the session ends they say how many crossed whole (*Sent 1
   of 1*, *Received 0 of 2*).
 - The header shows the same as a small ring with the percentage.
 - When the session ends the card stays a few seconds, both rings in one colour: green with a tick
@@ -1265,12 +1270,17 @@ is too large, and nothing comes. What a gateway says during a call, such as this
 bottom right of the window as *The gateway says: …*, and in the log.
 
 **The Waiting folder** shows what waited at your post office at your last call to a gateway.
-Tick a message to fetch it on the next call, whatever **Fetch** says. A message a cut-off gateway
+Tick a message to fetch it on the next call, whatever **Fetch** says. **Time** is about how long
+it takes to come, at the median rate of your sessions in the last 30 days with the gateway that
+listed it (with any gateway when you have had fewer than two with that one), counted over each
+whole session. A 20 kB message on a weak path can take a quarter of an hour: leave it for a better
+path, or untick **Fetch** for it, before you call. Its tooltip gives the rate and the sessions
+behind it; a dash means no session of yours was long enough to measure. A message a cut-off gateway
 kept for you has no tick box: it comes with what you fetch. A faded paperclip marks a message
 whose files are held at the post office: they do not come with it. Once it has come, open it to
 ask for them.
 
-![The Waiting folder with three messages and one ticked to fetch](screens/client-waiting.png)
+![The Waiting folder with three messages, one ticked to fetch, and each one's expected time](screens/client-waiting.png)
 
 *Figure 25. Choosing what to fetch next.*
 
@@ -4260,3 +4270,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.110.0 | 2026-12-18 | [Section 4.2](#42-a-stick-of-your-ham-programs-radiopost-flash): RadioPost Flash, one program file that copies RadioPost, Aether, Winlink Express, VARA HF, VARA FM and VarAC to a USB stick, set up, and starts them on another Windows laptop without administrator rights, with the radio interface's COM port and sound card written in. |
 | 1.111.0 | 2026-12-19 | [Section 4.2](#42-a-stick-of-your-ham-programs-radiopost-flash): a program started from the stick shows *Starting* on its tile for a minute, since a program read from a USB stick opens slowly; a VARA window that would open off the laptop's screen is put back on it. |
 | 1.112.0 | 2026-12-19 | [Section 4.2](#42-a-stick-of-your-ham-programs-radiopost-flash): Flash copies JS8Call, fldigi, flrig (one copy for each radio its shortcuts name), flmsg, CHIRP and Graywolf too, with the settings they keep outside their folders; JS8Call's settings are put in the laptop's folder while it runs and taken back after; its program file on the stick is `Start here - RadioPost Flash.exe`; a refresh says what changed for each program. |
+| 1.113.0 | 2026-12-19 | [Section 8.3](#83-during-the-session): the session card says *Waiting for the gateway's reply…* and counts the seconds once your mail is across and nothing is coming in, and estimates the time left from your recent sessions before the modem gives a rate. [Section 9](#9-reading-your-mail): the Waiting folder's **Time** column, about how long each message takes to come. |

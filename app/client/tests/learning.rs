@@ -502,3 +502,44 @@ fn the_spreads_are_honest_over_many_streams() {
         assert!(mean(3).abs() < 0.08 && rms(3) < 0.1, "{path} availability");
     }
 }
+
+/// The rate a whole session carried, for the Waiting list's times (the session review of
+/// 2026-12-18): the median with the gateway named once it has two sessions, else with every
+/// gateway; failed calls, short sessions and old ones left out.
+#[test]
+fn the_typical_rate_is_the_median_of_long_enough_sessions() {
+    let a = gateway("KK4ODA-1", 0.0, 0.0, 1.0);
+    let b = gateway("W1AW-10", 0.0, 0.0, 1.0);
+    let linked = Outcome::Linked { down: 5.0, up: 5.0 };
+    // each linked record: 6000 + 9000 bytes over 240 s, 500 bit/s
+    let mut slow = record("r-slow", NOW - DAY, &a, &linked);
+    slow["link"]["duration_s"] = json!(600.0);
+    let mut short = record("r-short", NOW - DAY, &a, &linked);
+    short["link"]["duration_s"] = json!(5.0);
+    let mut old = record("r-old", NOW - 40 * DAY, &a, &linked);
+    old["link"]["duration_s"] = json!(60.0);
+    let mut records = vec![
+        record("r-1", NOW - DAY, &b, &linked),
+        record("r-2", NOW - 2 * DAY, &a, &Outcome::Silent),
+        short,
+        old,
+    ];
+    let none = Forgotten::default();
+    // one session with KK4ODA-1 is too few: every gateway's, which are the one with W1AW-10
+    let r = learning::typical_rate(&records, &none, Some("kk4oda-1"), NOW).unwrap();
+    assert_eq!(
+        (r["bps"].as_f64(), r["sessions"].as_u64()),
+        (Some(500.0), Some(1))
+    );
+    assert!(r["with"].is_null(), "{r}");
+    records.push(record("r-3", NOW - DAY, &a, &linked));
+    records.push(slow);
+    let r = learning::typical_rate(&records, &none, Some("kk4oda-1"), NOW).unwrap();
+    // 500 and 200 bit/s
+    assert_eq!(
+        (r["bps"].as_f64(), r["sessions"].as_u64()),
+        (Some(350.0), Some(2))
+    );
+    assert_eq!(r["with"], "KK4ODA-1");
+    assert!(learning::typical_rate(&[], &none, None, NOW).is_none());
+}

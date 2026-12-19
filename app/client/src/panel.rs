@@ -2503,7 +2503,11 @@ impl Panel {
             (Method::Get, "/api/waiting") => {
                 let store = Store::open(&self.home())?;
                 let w = store.waiting.clone().unwrap_or(Value::Null);
-                Ok(json!({"via": w["via"], "at": w["at"], "entries": store.waiting_entries()}))
+                let rate = self.typical_rate(w["via"].as_str());
+                Ok(
+                    json!({"via": w["via"], "at": w["at"], "entries": store.waiting_entries(),
+                          "rate": rate}),
+                )
             }
             (Method::Post, "/api/fetch") => {
                 let _held = self.between_sessions()?;
@@ -3281,6 +3285,14 @@ impl Panel {
         opts
     }
 
+    /// The rate this station's sessions carried lately, with `callsign` when there are enough
+    /// of them ([`learning::typical_rate`]).
+    fn typical_rate(&self, callsign: Option<&str>) -> Option<Value> {
+        let records = attempts::read(&self.base);
+        let forgotten = Forgotten::load(&self.base);
+        learning::typical_rate(&records, &forgotten, callsign, now())
+    }
+
     /// A call, on a thread of its own.
     fn run(
         &self,
@@ -3323,6 +3335,13 @@ impl Panel {
 
     /// Carries a call placed with `opts`, the station already taken, on a thread of its own.
     fn carry(&self, remote: String, kind: Kind, opts: Options) -> Value {
+        // what the page shows before the modem gives a rate: whom the session is with, and the
+        // rate this station's sessions carried lately
+        {
+            let mut live = self.live.lock().unwrap_or_else(PoisonError::into_inner);
+            live.gateway = kind == Kind::Gateway;
+            live.expected = self.typical_rate(Some(&remote));
+        }
         // read once the activity is set, so the callsign chosen cannot change before it is opened
         let home = self.home();
         let activity = Arc::clone(&self.activity);

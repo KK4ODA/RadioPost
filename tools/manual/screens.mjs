@@ -86,7 +86,7 @@ const WAITING = {via: "KK4ODA-1", at: T - 1150, entries: [
    priority: 0, fetch: true, held: true},
   {serial: 43, from: "ken@example.net", subject: "Re: Battery box wiring", size: 2900,
    priority: 0, fetch: false, held: false},
-]};
+], rate: {bps: 310, sessions: 6, with: "KK4ODA-1"}};
 // where the station is: two places saved, and an iPhone's GPS over its own hotspot, read now
 const HERE = {lat: 33.74901, lon: -84.38802, grid: "EM73tr", from: "gps", age_s: 2,
               freshness: "current"};
