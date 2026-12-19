@@ -7,8 +7,11 @@
 //! themselves or in a portable mode. The others keep them elsewhere on the computer ([`Outside`]):
 //! Flash copies those settings into the program's `Flash settings` folder on the stick, and
 //! points the program at them when it starts (fldigi, flrig, flmsg, Graywolf by an option,
-//! CHIRP by `APPDATA`), or, for JS8Call, which no option moves, puts them in the laptop's own
-//! folder while it runs and takes them back after.
+//! CHIRP by `APPDATA`).
+//!
+//! JS8Call has no recipe (2026-12-19): it keeps its settings in the laptop's own folder, which
+//! no option moves, and the security agent on a managed laptop (Cortex XDR) stopped it twice.
+//! Flash leaves it at home and says so.
 
 use crate::system::Known;
 
@@ -51,9 +54,6 @@ pub enum Reach {
     Args(&'static [&'static str]),
     /// Started with this environment variable naming the `Flash settings` folder.
     Env(&'static str),
-    /// Put in the laptop's own folder under this known folder before it starts, and taken back
-    /// to the stick, the laptop's own put back, once it has closed.
-    Swap(Known),
 }
 
 /// How Flash handles one program.
@@ -83,6 +83,9 @@ pub struct Recipe {
     pub vb6: bool,
     /// The recipes it needs on the stick as well.
     pub needs: &'static [&'static str],
+    /// The web page the program serves on this computer, which is its window (Graywolf's):
+    /// Flash opens it in the browser once it answers, and the tile has a button for it.
+    pub page: Option<&'static str>,
     /// Said on its tile before it starts.
     pub note: Option<&'static str>,
 }
@@ -104,6 +107,7 @@ pub const RECIPES: &[Recipe] = &[
         settings: &[],
         vb6: false,
         needs: &[],
+        page: None,
         note: Some(
             "The stick is a device of your account of its own. The first time, enroll it: in \
              RadioPost, Setup, Add a device.",
@@ -136,6 +140,7 @@ pub const RECIPES: &[Recipe] = &[
         settings: &["data/station.toml", "data/profiles/*.aetherprofile"],
         vb6: false,
         needs: &[],
+        page: None,
         note: None,
     },
     Recipe {
@@ -150,6 +155,7 @@ pub const RECIPES: &[Recipe] = &[
         settings: &["*.ini", "*/*.ini"],
         vb6: false,
         needs: &[],
+        page: None,
         note: None,
     },
     Recipe {
@@ -164,6 +170,7 @@ pub const RECIPES: &[Recipe] = &[
         settings: &["*.ini"],
         vb6: true,
         needs: &[],
+        page: None,
         note: Some(
             "Windows may ask to let VARA on the network. Cancel is right: programs on this \
              laptop reach it at 127.0.0.1 all the same.",
@@ -181,6 +188,7 @@ pub const RECIPES: &[Recipe] = &[
         settings: &["*.ini"],
         vb6: true,
         needs: &[],
+        page: None,
         note: Some(
             "Windows may ask to let VARA FM on the network. Cancel is right: programs on this \
              laptop reach it at 127.0.0.1 all the same.",
@@ -198,45 +206,8 @@ pub const RECIPES: &[Recipe] = &[
         settings: &["*.ini"],
         vb6: false,
         needs: &["vara-hf"],
+        page: None,
         note: None,
-    },
-    Recipe {
-        id: "js8call",
-        name: "JS8Call",
-        exe: &["js8call.exe", "bin/js8call.exe"],
-        listed: &["JS8Call"],
-        usual: &[
-            (Known::ProgramFiles, "js8call"),
-            (Known::ProgramFilesX86, "js8call"),
-            (Known::LocalAppData, "Programs/js8call"),
-        ],
-        portable: None,
-        outside: Some(Outside {
-            home: Known::LocalAppData,
-            fl_apps: false,
-            copy: &[(
-                "JS8Call",
-                &[
-                    "ALL.TXT",
-                    "DIRECTED.TXT",
-                    "**/*.log",
-                    "*.adi",
-                    "save",
-                    "inbox.db3",
-                ],
-            )],
-            reach: Reach::Swap(Known::LocalAppData),
-            variants: None,
-        }),
-        leave_out: &["**/*.log"],
-        settings: &["Flash settings/JS8Call/JS8Call.ini"],
-        vb6: false,
-        needs: &[],
-        note: Some(
-            "JS8Call keeps its settings in the laptop's own folder, which no option moves: Flash \
-             puts the stick's there while it runs and takes them back when it closes. Close it \
-             before you pull the stick.",
-        ),
     },
     Recipe {
         id: "fldigi",
@@ -265,6 +236,7 @@ pub const RECIPES: &[Recipe] = &[
         ],
         vb6: false,
         needs: &[],
+        page: None,
         note: None,
     },
     Recipe {
@@ -291,6 +263,7 @@ pub const RECIPES: &[Recipe] = &[
         ],
         vb6: false,
         needs: &[],
+        page: None,
         note: Some("flrig waits at Initializing until its radio answers on the COM port it names."),
     },
     Recipe {
@@ -325,6 +298,7 @@ pub const RECIPES: &[Recipe] = &[
         settings: &[],
         vb6: false,
         needs: &[],
+        page: None,
         note: None,
     },
     Recipe {
@@ -348,6 +322,7 @@ pub const RECIPES: &[Recipe] = &[
         settings: &["Flash settings/CHIRP/chirp.config"],
         vb6: false,
         needs: &[],
+        page: None,
         note: None,
     },
     Recipe {
@@ -376,16 +351,20 @@ pub const RECIPES: &[Recipe] = &[
         settings: &[],
         vb6: false,
         needs: &[],
+        page: Some("http://127.0.0.1:8080"),
         note: Some(
-            "Set its sound card and GPS port in its page, http://127.0.0.1:8080, on each laptop: \
-             Flash cannot write them into its database. Do not run it at home at the same time: \
-             both would log in to APRS-IS as you.",
+            "Its black window stays empty: Graywolf writes nothing there, and closing it stops \
+             Graywolf. Flash opens its page in your browser once it answers; sign in as at home. \
+             Set its sound card and GPS port there on each laptop: Flash cannot write them into \
+             its database. Do not run it at home at the same time: both would log in to APRS-IS \
+             as you.",
         ),
     },
 ];
 
 /// Ham programs Flash recognises in the uninstall list but has no recipe for yet (D8).
 pub const NOT_YET: &[&str] = &[
+    "JS8Call",
     "WSJT-X",
     "Dire Wolf",
     "YAAC",

@@ -94,15 +94,22 @@ function renderStick(s) {
       n.textContent = p.note;
       t.append(n);
     }
-    t.append(b);
+    const buttons = document.createElement("div");
+    buttons.className = "buttons";
+    buttons.append(b);
+    if (p.page) {
+      // a program whose window is a web page (Graywolf): Flash opens it once it answers
+      const page = document.createElement("button");
+      page.textContent = "Open its page";
+      page.title = `Opens ${p.page} in your browser`;
+      page.disabled = !p.running;
+      page.addEventListener("click", () => api("page", { program: i }).catch((e) => alertLine(e.message)));
+      buttons.append(page);
+    }
+    t.append(buttons);
     return t;
   });
   $("tiles").replaceChildren(...tiles);
-  // settings taken back from this laptop's own folders after a program closed (JS8Call's)
-  const swapNote = $("swap-note");
-  const problems = (s.swaps && s.swaps.problems) || [];
-  swapNote.hidden = problems.length === 0;
-  swapNote.textContent = problems.length ? `Settings could not be taken back from this laptop yet: ${problems.join("; ")}` : "";
   const anyRunning = s.programs.some((p) => p.running);
   const note = $("eject-note");
   if (s.released) {
@@ -173,13 +180,39 @@ $("eject").addEventListener("click", async () => {
 
 // ---- Make a stick
 
+// What the scan under way is doing, and what it found so far: reading every program's
+// folder and version takes a while, and a bare "Looking…" looked like nothing happening
+function renderLooking(l) {
+  const li = document.createElement("li");
+  li.className = "looking";
+  const bar = document.createElement("progress");
+  bar.max = l ? l.of : 1;
+  if (l) bar.value = l.done;
+  const line = document.createElement("div");
+  line.textContent = l ? `${l.step}… (${l.done} of ${l.of})` : "Looking…";
+  const found = document.createElement("div");
+  found.className = "found";
+  found.textContent = l && l.found.length
+    ? `Found ${l.found.length}: ${l.found.join(", ")}`
+    : "Found nothing yet";
+  li.append(line, bar, found);
+  $("picks").replaceChildren(li);
+}
+
 async function scan() {
-  $("picks").replaceChildren(Object.assign(document.createElement("li"), { textContent: "Looking…" }));
+  renderLooking(null);
+  $("scan").disabled = true;
+  const watch = setInterval(() => {
+    api("looking").then((l) => { if (l) renderLooking(l); }).catch(() => {});
+  }, 300);
   try {
     scanned = await api("scan", {});
   } catch (e) {
     $("picks").replaceChildren(Object.assign(document.createElement("li"), { textContent: e.message }));
     return;
+  } finally {
+    clearInterval(watch);
+    $("scan").disabled = false;
   }
   const items = scanned.found.map((f, i) => {
     const li = document.createElement("li");
@@ -283,7 +316,7 @@ function renderJob(job) {
     li.textContent = text;
     return li;
   };
-  const quiet = changes.filter((c) => !c.new && !c.was && !c.copied && !c.removed).map((c) => c.program);
+  const quiet = changes.filter((c) => !c.new && !c.was && !c.copied && !c.removed && !c.gone).map((c) => c.program);
   const items = changes.filter((c) => !quiet.includes(c.program)).map((c) => item(changeLine(c)));
   if (quiet.length) items.push(item(`Nothing changed at home: ${quiet.join(", ")}`));
   list.replaceChildren(...items);
@@ -292,6 +325,7 @@ function renderJob(job) {
 // What one program's copy changed, in words: a refresh copies only what home changed
 function changeLine(c) {
   const files = (n) => `${n} file${n === 1 ? "" : "s"}`;
+  if (c.gone) return `${c.program}: taken off the stick`;
   const parts = [];
   if (c.new) parts.push("new on the stick");
   else if (c.was) parts.push(`updated from ${c.was}`);
