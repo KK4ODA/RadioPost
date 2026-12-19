@@ -41,6 +41,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -187,7 +188,38 @@ fun RadioScreen(message: (String) -> Unit) {
         StationToStation(running) { peer, hz, via -> work { radio.callStation(peer, hz, via) } }
         AprsPanel(running)
         AprsHeard(running, call = { st -> work { radio.callStation(st.callsign, st.p2pHz, null) } }, message = message)
+        if (running) ProjectPanel(radio, work = ::work)
         LogPanel()
+    }
+}
+
+/** A recording for a test that is no session (APRS), and the station's files for the project. */
+@Composable
+private fun ProjectPanel(radio: uniffi.radiopost_android.Radio, work: (() -> String?) -> Unit) {
+    var recording by rememberSaveable { mutableStateOf(false) }
+    Panel("Files for the project") {
+        Text(
+            "Sessions are recorded by themselves. Record keeps everything heard and sent, for a test such as APRS. " +
+                "Send to the project sends the log, settings and recordings of the last 3 hours, audio included.",
+            style = MaterialTheme.typography.bodySmall, color = Ink.second,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedButton(onClick = {
+                val on = !recording
+                work {
+                    radio.record(on)
+                    recording = on
+                    if (on) "recording" else "recording stopped"
+                }
+            }) { Text(if (recording) "Stop recording" else "Record") }
+            Button(onClick = {
+                work {
+                    if (recording) { radio.record(false); recording = false }
+                    val name = radio.sendToProject(3.0, "Radio: ${AudioWatch.radioName}.")
+                    "sending $name"
+                }
+            }) { Text("Send to the project") }
+        }
     }
 }
 

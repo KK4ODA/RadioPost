@@ -158,7 +158,10 @@ private fun App(model: MailModel) {
     var box by rememberSaveable { mutableStateOf(Box.INBOX) }
     var writing by remember { mutableStateOf<Start?>(null) }
     var aprsTo by remember { mutableStateOf("") }
-    val tablet = LocalConfiguration.current.screenWidthDp >= 840
+    val widthDp = LocalConfiguration.current.screenWidthDp
+    val tablet = widthDp >= 840
+    // the radio column only where the message still gets about 520 dp beside it
+    val wide = widthDp >= 1360
     val account = model.account
     val ready = account?.enrolled == true && (model.hasPassword || model.radioOnly)
     val reading = model.opened != null || model.openedRadio != null
@@ -190,12 +193,8 @@ private fun App(model: MailModel) {
             }
         },
         floatingActionButton = {
-            if (ready && tab == Tab.MAIL && writing == null && box != Box.APRS && (!reading || tablet)) {
-                ExtendedFloatingActionButton(
-                    onClick = { model.close(); writing = Start() },
-                    containerColor = Ink.action, contentColor = Ink.white,
-                    icon = { Icon(Icons.Filled.Edit, null) }, text = { Text("Write") },
-                )
+            if (ready && tab == Tab.MAIL && writing == null && box != Box.APRS && !reading && !tablet) {
+                WriteButton { model.close(); writing = Start() }
             }
         },
         snackbarHost = { SnackbarHost(snack) },
@@ -210,9 +209,17 @@ private fun App(model: MailModel) {
                 tab == Tab.RADIO -> RadioScreen(message)
                 tab == Tab.ACCOUNT -> AccountScreen(model)
                 tablet -> Row(Modifier.fillMaxSize()) {
-                    Box(Modifier.width(440.dp).fillMaxHeight()) { MailList(model, box, { box = it }, aprsTo) }
+                    // the list's own Write button, so it never covers the radio column's buttons
+                    Box(Modifier.weight(if (wide) 0.3f else 0.4f).fillMaxHeight()) {
+                        MailList(model, box, { box = it }, aprsTo)
+                        if (writing == null && box != Box.APRS) {
+                            Box(Modifier.align(Alignment.BottomEnd).padding(16.dp)) {
+                                WriteButton { model.close(); writing = Start() }
+                            }
+                        }
+                    }
                     VerticalDivider(color = Ink.line)
-                    Box(Modifier.weight(1f).fillMaxHeight().background(Ink.white)) {
+                    Box(Modifier.weight(if (wide) 0.42f else 0.6f).fillMaxHeight().background(Ink.white)) {
                         val w = writing
                         when {
                             w != null -> Write(model, w) { writing = null }
@@ -220,8 +227,10 @@ private fun App(model: MailModel) {
                             else -> Text("Choose a message, or Write.", Modifier.align(Alignment.Center), color = Ink.third)
                         }
                     }
-                    VerticalDivider(color = Ink.line)
-                    Box(Modifier.width(400.dp).fillMaxHeight()) { RadioScreen(message) }
+                    if (wide) {
+                        VerticalDivider(color = Ink.line)
+                        Box(Modifier.weight(0.28f).fillMaxHeight()) { RadioScreen(message) }
+                    }
                 }
                 writing != null -> Write(model, writing!!) { writing = null }
                 reading -> Read(model, answer)
@@ -718,5 +727,14 @@ private fun AccountScreen(model: MailModel) {
         text = { Text("The tablet forgets the password and the mail it kept. The account stays joined, and radio mail goes on.") },
         confirmButton = { TextButton(onClick = { forgetting = false; model.forgetPassword() }) { Text("Forget") } },
         dismissButton = { TextButton(onClick = { forgetting = false }) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun WriteButton(onClick: () -> Unit) {
+    ExtendedFloatingActionButton(
+        onClick = onClick,
+        containerColor = Ink.action, contentColor = Ink.white,
+        icon = { Icon(Icons.Filled.Edit, null) }, text = { Text("Write") },
     )
 }

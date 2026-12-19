@@ -177,6 +177,30 @@ fn station_dir(home: &Path) -> PathBuf {
     home.join("aether")
 }
 
+/// What 0.3.1 adds to a station file an earlier version wrote, or `None` when it has it all:
+/// a log file, sessions recorded, and packet (APRS) sent as plain AX.25 rather than FX.25.
+fn newer_sections(text: &str, dir: &Path) -> Option<String> {
+    let mut out = text.to_owned();
+    let mut changed = false;
+    if !out.contains("\n[record]") {
+        out.push_str("\n[record]\nauto = true\nsend_to_project = false\n");
+        changed = true;
+    } else if !out.lines().any(|l| l.trim_start().starts_with("auto ")) {
+        out = out.replacen("\n[record]\n", "\n[record]\nauto = true\n", 1);
+        changed = true;
+    }
+    if !out.contains("\n[kiss]") {
+        out.push_str("\n[kiss]\npacket_format = \"hdlc\"\n");
+        changed = true;
+    }
+    if !out.contains("\n[log]") {
+        let log = toml_string(&dir.join("aetherd.log").to_string_lossy());
+        out.push_str(&format!("\n[log]\nfile = {log}\n"));
+        changed = true;
+    }
+    changed.then_some(out)
+}
+
 /// The station's file: written whole the first time, its callsign and grid kept up to date
 /// after, every other setting as the station's own `config.set` left it.
 fn write_station(dir: &Path, callsign: &str, grid: &str) -> Result<PathBuf, String> {
@@ -196,8 +220,14 @@ fn write_station(dir: &Path, callsign: &str, grid: &str) -> Result<PathBuf, Stri
                 }
             })
             .collect();
+        let mut text = lines.join("\n") + "\n";
+        // 0.3.1: files written before keep a log, record sessions and send APRS as plain AX.25
+        if let Some(added) = newer_sections(&text, dir) {
+            text = added;
+            changed = true;
+        }
         if changed {
-            std::fs::write(&path, lines.join("\n") + "\n").map_err(|e| e.to_string())?;
+            std::fs::write(&path, text).map_err(|e| e.to_string())?;
         }
         return Ok(path);
     }
@@ -225,9 +255,17 @@ fn write_station(dir: &Path, callsign: &str, grid: &str) -> Result<PathBuf, Stri
          control = \"local\"\n\
          \n\
          [record]\n\
-         send_to_project = false\n",
+         auto = true\n\
+         send_to_project = false\n\
+         \n\
+         [kiss]\n\
+         packet_format = \"hdlc\"\n\
+         \n\
+         [log]\n\
+         file = {log}\n",
         schema = aetherd::config::SCHEMA_VERSION,
         grid = toml_string(grid),
+        log = toml_string(&dir.join("aetherd.log").to_string_lossy()),
     );
     std::fs::write(&path, text).map_err(|e| e.to_string())?;
     Ok(path)
@@ -430,6 +468,71 @@ impl Radio {
         ask_station(&method, &body)
             .map(|v| v.to_string())
             .map_err(failed)
+    }
+
+    /// Starts (`on`) or stops a recording of everything the station hears and sends, for
+    /// tests such as APRS that are no session (sessions are recorded by themselves). Answers
+    /// the recording's file name, or what the station said.
+    pub fn record(&self, on: bool) -> Result<String, PhoneError> {
+        if on {
+            ask_station("record.start", &json!({"notes": "RadioPost for Android"}))
+                .map(|v| v["path"].as_str().unwrap_or_default().to_owned())
+                .map_err(failed)
+        } else {
+            ask_station("record.stop", &json!({}))
+                .map(|_| String::new())
+                .map_err(failed)
+        }
+    }
+
+    /// Sends the station's log, settings and recordings of the last `hours` (audio included)
+    /// to the Aether project's upload folder, as Aether's own Send files does. Answers the zip's
+    /// name; how the upload ends is said in the station's lines.
+    pub fn send_to_project(&self, hours: f64, note: String) -> Result<String, PhoneError> {
+        let prepared = ask_station(
+            "share.prepare",
+            &json!({"hours": hours.clamp(0.25, 48.0), "audio": true}),
+        )
+        .map_err(failed)?;
+        let name = prepared["name"].as_str().unwrap_or_default().to_owned();
+        ask_station(
+            "share.upload",
+            &json!({
+                "name": name,
+                "endpoint": aetherd::upload::PROJECT_ENDPOINT,
+                "note": format!("RadioPost for Android. {note}"),
+            }),
+        )
+        .map_err(failed)?;
+        let shared = Arc::clone(&self.shared);
+        let bytes = prepared["bytes"].as_u64().unwrap_or(0);
+        if let Ok(mut s) = shared.lock() {
+            s.say(&format!("Sending {name} ({} kB) to the project…", bytes / 1000));
+        }
+        let zip = name.clone();
+        std::thread::spawn(move || {
+            let name = zip;
+            for _ in 0..600 {
+                std::thread::sleep(Duration::from_secs(2));
+                let Ok(status) = ask_station("status", &json!({})) else {
+                    continue;
+                };
+                let up = &status["upload"];
+                let line = match up["state"].as_str() {
+                    Some("done") => format!("Sent {name} to the project."),
+                    Some("failed") => format!(
+                        "{name} was not sent: {}",
+                        up["error"].as_str().unwrap_or("no reason given")
+                    ),
+                    _ => continue,
+                };
+                if let Ok(mut s) = shared.lock() {
+                    s.say(&line);
+                }
+                return;
+            }
+        });
+        Ok(name)
     }
 
     /// What the station and the mailbox have said, oldest first.
@@ -890,15 +993,19 @@ fn hear_aprs(stop: &AtomicBool, book: &Mutex<Book>, shared: &Mutex<Shared>, me: 
             if v["event"] != "packet" {
                 continue;
             }
-            let Some(frame) = v["data"]
+            // an event is `{"event": …, "data": {…}}`: the frame is the detail's `data`
+            let detail = &v["data"];
+            let Some(frame) = detail["data"]
                 .as_str()
                 .and_then(|d| base64::engine::general_purpose::STANDARD.decode(d).ok())
             else {
                 continue;
             };
             let reply = book.lock().ok().and_then(|mut b| b.take(&frame, me, now()));
-            if let Some(m) = v["monitor"].as_str() {
-                say(&format!("APRS heard {m}"));
+            if let Some(m) = detail["monitor"].as_str() {
+                say(&format!("Packet heard: {m}"));
+            } else {
+                say(&format!("Packet heard: {} bytes, not read as AX.25", frame.len()));
             }
             if let Some((to, ack)) = reply {
                 let info = format!(":{:<9}:{ack}", to.to_ascii_uppercase());
@@ -961,6 +1068,34 @@ mod tests {
         fn describe(&self) -> String {
             "nothing (test)".into()
         }
+    }
+
+    /// A station file 0.3.0 wrote gains a log, recorded sessions and plain AX.25 packet, and
+    /// still reads; a file that has them is left alone.
+    #[test]
+    fn an_older_station_file_gains_the_newer_sections() {
+        let dir = std::env::temp_dir().join(format!("rp-android-older-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("dir");
+        let older = format!(
+            "schema_version = {}\ncallsign = \"KK4ODA\"\n\n[radio]\nair = \"fm\"\n\n\
+             [record]\nsend_to_project = false\n",
+            aetherd::config::SCHEMA_VERSION
+        );
+        std::fs::write(dir.join("station.toml"), older).expect("written");
+        let path = write_station(&dir, "KK4ODA", "").expect("updated");
+        let text = std::fs::read_to_string(&path).expect("read");
+        let config = aetherd::config::Config::parse(&text).expect("reads");
+        assert!(config.record.auto, "{text}");
+        assert_eq!(config.kiss.packet_format, aetherd::config::PacketFormat::Hdlc);
+        assert!(config.log.file.is_some(), "{text}");
+        assert!(newer_sections(&text, &dir).is_none());
+        let fresh = std::env::temp_dir().join(format!("rp-android-fresh-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&fresh);
+        let path = write_station(&fresh, "KK4ODA", "EM73").expect("written");
+        let text = std::fs::read_to_string(&path).expect("read");
+        aetherd::config::Config::parse(&text).expect("a new file reads");
+        assert!(newer_sections(&text, &fresh).is_none(), "{text}");
     }
 
     /// The station the app writes starts on the FM air, answers its control API on the
