@@ -12,11 +12,12 @@
 //! change must carry `X-RadioPost: 1`.
 
 use std::io::Read;
-use std::net::SocketAddr;
+use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -27,7 +28,6 @@ use crate::launch::{self, Choice};
 use crate::recipe;
 use crate::scan::{self, Scan};
 use crate::stick::{self, Progress, State};
-use crate::swap;
 use crate::system::System;
 
 /// The page's files, built into the program; a directory given serves them from disk instead.
@@ -75,12 +75,11 @@ pub struct Panel {
     ui: Option<PathBuf>,
     addr: SocketAddr,
     scan: Arc<Mutex<Option<Scan>>>,
+    /// How far the scan under way has got, for the page to show while it waits.
+    looking: Arc<Mutex<Option<scan::Looking>>>,
     job: Arc<Mutex<Job>>,
     /// Eject went through: every program closed and the stick is let go at exit.
     released: Arc<AtomicBool>,
-    /// Held while settings are swapped in or taken back: each request runs on a thread of its
-    /// own, and a poll must not take back what a start is putting in.
-    swaps: Arc<Mutex<()>>,
 }
 
 impl Panel {
@@ -93,9 +92,9 @@ impl Panel {
             ui,
             addr: SocketAddr::from(([127, 0, 0, 1], 0)),
             scan: Arc::default(),
+            looking: Arc::default(),
             job: Arc::default(),
             released: Arc::default(),
-            swaps: Arc::default(),
         }
     }
 
@@ -222,9 +221,26 @@ impl Panel {
         match (method, path) {
             (Method::Get, "/api/state") => Ok(self.state()),
             (Method::Post, "/api/scan") => {
-                let found = scan::scan(self.system.as_ref());
+                let found = scan::scan_with(self.system.as_ref(), &mut |l| {
+                    if let Ok(mut at) = self.looking.lock() {
+                        *at = Some(l.clone());
+                    }
+                });
+                *self.looking.lock().map_err(|_| "busy")? = None;
                 *self.scan.lock().map_err(|_| "busy")? = Some(found.clone());
                 Ok(json!(found))
+            }
+            (Method::Get, "/api/looking") => Ok(json!(*self.looking.lock().map_err(|_| "busy")?)),
+            (Method::Post, "/api/page") => {
+                let (_, state) = self.on_stick()?;
+                let page = state
+                    .programs
+                    .get(index_of(body)?)
+                    .and_then(|p| recipe::by_id(&p.recipe))
+                    .and_then(|r| r.page)
+                    .ok_or("this program has no page")?;
+                self.system.open_page(page)?;
+                Ok(json!({}))
             }
             (Method::Get, "/api/drives") => Ok(self.drives()),
             (Method::Post, "/api/build") => self.build(body),
@@ -256,24 +272,9 @@ impl Panel {
                 Ok(json!({ "asked": asked }))
             }
             (Method::Post, "/api/release") => {
-                let (root, mut state) = self.on_stick()?;
+                let (root, state) = self.on_stick()?;
                 if !launch::running(self.system.as_ref(), &root, &state).is_empty() {
                     return Err("a program still runs from the stick: close it first".into());
-                }
-                let finished = {
-                    let _held = self.swaps.lock().map_err(|_| "busy")?;
-                    swap::finish(
-                        self.system.as_ref(),
-                        &root,
-                        &mut state,
-                        stick::now() + swap::SETTLE_S,
-                    )
-                };
-                if finished.open > 0 {
-                    return Err(format!(
-                        "settings could not be taken back from this laptop yet: {}",
-                        finished.problems.join("; ")
-                    ));
                 }
                 self.system.eject_after_exit(&root)?;
                 self.released.store(true, Ordering::Relaxed);
@@ -307,11 +308,7 @@ impl Panel {
             // where this program file is: a stick that is not read says so in the header
             "runs_from": std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)),
         });
-        if let Ok((root, mut state)) = self.on_stick() {
-            let swapped =
-                self.swaps.lock().ok().map(|_held| {
-                    swap::finish(self.system.as_ref(), &root, &mut state, stick::now())
-                });
+        if let Ok((root, state)) = self.on_stick() {
             let interfaces = interface::find(&self.system.devices());
             let choice = launch::choose(&state, &computer, &interfaces);
             let running = launch::running(self.system.as_ref(), &root, &state);
@@ -327,6 +324,7 @@ impl Panel {
                         "running": running.iter().any(|(j, _)| *j == i),
                         "there": state.exe(&root, p).is_file(),
                         "note": r.and_then(|r| r.note),
+                        "page": r.and_then(|r| r.page),
                     })
                 })
                 .collect();
@@ -339,7 +337,6 @@ impl Panel {
                 "programs": programs,
                 "choice": choice,
                 "released": self.released(),
-                "swaps": swapped,
             });
         }
         out
@@ -441,10 +438,7 @@ impl Panel {
     }
 
     fn start_program(&self, body: &Value) -> Result<Value, String> {
-        let index = body["program"]
-            .as_u64()
-            .and_then(|v| usize::try_from(v).ok())
-            .ok_or("which program?")?;
+        let index = index_of(body)?;
         let (root, mut state) = self.on_stick()?;
         let computer = self.system.computer();
         let interfaces = interface::find(&self.system.devices());
@@ -457,23 +451,49 @@ impl Panel {
         if let Err(e) = launch::place_window(&root, &state, index) {
             prepared.problems.push(e);
         }
-        let _held = self.swaps.lock().map_err(|_| "busy")?;
-        let now = stick::now();
-        let finished = swap::finish(self.system.as_ref(), &root, &mut state, now);
-        prepared.problems.extend(finished.problems);
-        let folder = state.programs.get(index).map(|p| p.folder.clone());
-        let started = swap::swap_in(self.system.as_ref(), &root, &mut state, index, now)
-            .and_then(|_| launch::start(self.system.as_ref(), &root, &state, index));
-        match started {
-            Ok(pid) => Ok(json!({ "pid": pid, "prepared": prepared })),
-            Err(e) => {
-                if let Some(p) = folder {
-                    swap::undo(self.system.as_ref(), &root, &mut state, &p);
-                }
-                Err(e)
-            }
+        let pid = launch::start(self.system.as_ref(), &root, &state, index)?;
+        let page = state
+            .programs
+            .get(index)
+            .and_then(|p| recipe::by_id(&p.recipe))
+            .and_then(|r| r.page);
+        if let Some(page) = page {
+            let system = Arc::clone(&self.system);
+            thread::spawn(move || open_when_up(system.as_ref(), page, PAGE_WAIT));
         }
+        Ok(json!({ "pid": pid, "prepared": prepared }))
     }
+}
+
+/// How long a program that serves its page has to answer before Flash stops waiting to open it:
+/// from a slow stick Graywolf takes a while to start.
+const PAGE_WAIT: Duration = Duration::from_secs(120);
+
+/// Opens a program's page in the browser once something answers at its address, or gives up
+/// after `wait` (the tile's button still opens it). Says whether it opened it.
+fn open_when_up(system: &dyn System, page: &str, wait: Duration) -> bool {
+    let Some(addr) = page
+        .strip_prefix("http://")
+        .and_then(|rest| rest.split('/').next())
+        .and_then(|a| a.parse::<SocketAddr>().ok())
+    else {
+        return false;
+    };
+    let until = Instant::now() + wait;
+    while Instant::now() < until {
+        if TcpStream::connect_timeout(&addr, Duration::from_millis(500)).is_ok() {
+            return system.open_page(page).is_ok();
+        }
+        thread::sleep(Duration::from_millis(500));
+    }
+    false
+}
+
+fn index_of(body: &Value) -> Result<usize, String> {
+    body["program"]
+        .as_u64()
+        .and_then(|v| usize::try_from(v).ok())
+        .ok_or_else(|| "which program?".to_owned())
 }
 
 fn text(body: &Value, key: &str) -> Result<String, String> {
@@ -488,6 +508,18 @@ mod tests {
     use super::*;
     use crate::system::{Drive, Fake, Protection};
     use crate::testing::{tempdir, touch, write};
+
+    #[test]
+    fn a_page_opens_once_its_program_answers_and_not_before() {
+        let fake = Fake::default();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
+        let up = format!("http://{}", listener.local_addr().expect("its address"));
+        assert!(open_when_up(&fake, &up, Duration::from_secs(5)));
+        drop(listener);
+        // nothing answers there now: it gives up and opens nothing
+        assert!(!open_when_up(&fake, &up, Duration::from_millis(700)));
+        assert_eq!(fake.log.lock().expect("log").pages, [up]);
+    }
 
     #[test]
     fn a_stick_is_made_then_its_programs_start() {

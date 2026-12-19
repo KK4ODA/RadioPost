@@ -5,9 +5,9 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.114.0 |
+| **Version** | 1.115.0 |
 | **Updated** | 2026-12-19 |
-| **Describes** | RadioPost 0.1.0-beta.74 |
+| **Describes** | RadioPost 0.1.0-beta.75 |
 | **Licence** | CC BY 4.0 |
 
 This manual shows you how to send and receive email by radio with RadioPost, how to run a
@@ -352,9 +352,10 @@ Aether runs from the same stick in the same way: see Aether's manual,
 
 RadioPost Flash copies the ham programs on your Windows computer to a USB stick, set up as you use
 them, so that they run on another Windows laptop without administrator rights and leave nothing
-on it. It copies RadioPost, Aether, Winlink Express, VARA HF, VARA FM, VarAC, JS8Call, fldigi,
-flrig, flmsg, CHIRP and Graywolf. Other ham programs it finds, such as WSJT-X, Dire Wolf and YAAC,
-are listed as *not supported yet*. It copies programs and their settings only: the mailboxes on the
+on it. It copies RadioPost, Aether, Winlink Express, VARA HF, VARA FM, VarAC, fldigi, flrig,
+flmsg, CHIRP and Graywolf. Other ham programs it finds, such as JS8Call, WSJT-X, Dire Wolf and YAAC,
+are listed as *not supported yet*. JS8Call stays home because the security software on managed
+laptops stopped it from a stick. It copies programs and their settings only: the mailboxes on the
 stick start empty, and logs and received messages stay home.
 
 Flash is one file, `RadioPost-Flash-<version>.exe`, on the release page beside the installers.
@@ -363,7 +364,9 @@ It installs nothing. Windows may ask once: click **More info**, then **Run anywa
 To make a stick, on the computer where the programs are set up:
 
 1. Plug in the stick and start `RadioPost-Flash-<version>.exe`. **Programs on this computer**
-   lists what it found, with versions and sizes. Untick a program to leave it off. Aether must be
+   lists what it found, with versions and sizes. While it looks, the list says which program it is
+   looking for, how far it has got, and what it has found so far; a look takes a minute or more on
+   a computer with many programs. Untick a program to leave it off. Aether must be
    0.3.0-beta.9 or later and RadioPost 0.1.0-beta.65 or later: earlier copies cannot run from a
    stick.
 2. Under **Stick**, pick the stick. Flash asks for BitLocker on the stick first, so that a lost
@@ -372,7 +375,7 @@ To make a stick, on the computer where the programs are set up:
    Flash offers **Copy without encryption** instead.
 3. Click **Copy to the stick**. Flash puts the programs in `Programs`, its own program file at the
    stick's top as `Start here - RadioPost Flash.exe`, and its notes in `Settings\flash.json`. The
-   settings that fldigi, flrig, flmsg, CHIRP, Graywolf and JS8Call keep outside their own folders
+   settings that fldigi, flrig, flmsg, CHIRP and Graywolf keep outside their own folders
    go in a `Flash settings` folder inside each program's folder on the stick. VARA's controls,
    which an installer registers in Windows, go beside VARA with a file that tells Windows where
    they are, so VARA needs nothing registered on the laptop.
@@ -390,11 +393,7 @@ On the laptop:
    minute, and its window can take that long to appear. A VARA window that would open off the
    laptop's screen (where it sat on a second monitor at home) is put near its top left corner.
    fldigi, flrig, flmsg and Graywolf are told where their settings are on the stick, and CHIRP
-   finds them there too. JS8Call has no such option: while it runs, its settings folder on the
-   laptop, `%LOCALAPPDATA%\JS8Call`, holds the stick's copy, and the laptop's own folder waits
-   beside it as `JS8Call.flash-aside`. When JS8Call has closed, Flash takes its settings back to
-   the stick and puts the laptop's own folder back. If the stick is pulled first, that is done the
-   next time Flash runs from the stick on that laptop.
+   finds them there too.
 4. When you are done, click **Eject**. Flash asks each program to close, as you would, and once
    they have closed it closes itself and asks Windows to eject the stick. Pull the stick when
    Windows says it is safe.
@@ -407,7 +406,8 @@ To bring the stick up to date, plug it into the computer that made it and start
 `Start here - RadioPost Flash.exe` from the stick: **Refresh this stick from this computer** copies
 only what changed at home since the last copy, and says so for each program: new on the stick,
 updated from an older version, how many files were copied, and the files taken off because home no
-longer has them. What a program wrote on the stick (its mail, its logs) stays. A stick made before
+longer has them. A program that Flash no longer copies (JS8Call, on a stick made by
+0.1.0-beta.73) is taken off the stick, and the refresh says so. What a program wrote on the stick (its mail, its logs) stays. A stick made before
 0.1.0-beta.73 has `RadioPost Flash.exe` at its top; a refresh puts the new name there and takes
 the old one off. A stick not refreshed for 90 days says so on the laptop.
 
@@ -417,8 +417,11 @@ the shortcuts on the desktop and in the Start menu: each shortcut to flrig with 
 `flrig.files-9700`), with its own tile. flrig waits at *Initializing* until its radio answers on
 the COM port it names.
 
-Graywolf keeps its settings in a database, which Flash cannot rewrite: on the laptop, set its sound
-card and serial ports in its own page at `http://127.0.0.1:8080`. Do not run Graywolf from the stick
+Graywolf runs in a black console window that stays empty: Graywolf writes nothing there, and
+closing that window stops it. Its controls are a web page. Once Graywolf answers, Flash opens
+`http://127.0.0.1:8080` in the laptop's browser, and its tile has **Open its page** while it runs;
+sign in as at home. Graywolf keeps its settings in a database, which Flash cannot rewrite: on the
+laptop, set its sound card and serial ports on that page. Do not run Graywolf from the stick
 and at home at the same time, since both would send to APRS-IS under your callsign.
 
 A laptop that an employer or an agency manages may refuse a program started from a stick, or stop
@@ -4275,4 +4278,5 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.111.0 | 2026-12-19 | [Section 4.2](#42-a-stick-of-your-ham-programs-radiopost-flash): a program started from the stick shows *Starting* on its tile for a minute, since a program read from a USB stick opens slowly; a VARA window that would open off the laptop's screen is put back on it. |
 | 1.112.0 | 2026-12-19 | [Section 4.2](#42-a-stick-of-your-ham-programs-radiopost-flash): Flash copies JS8Call, fldigi, flrig (one copy for each radio its shortcuts name), flmsg, CHIRP and Graywolf too, with the settings they keep outside their folders; JS8Call's settings are put in the laptop's folder while it runs and taken back after; its program file on the stick is `Start here - RadioPost Flash.exe`; a refresh says what changed for each program. |
 | 1.113.0 | 2026-12-19 | [Section 8.3](#83-during-the-session): the session card says *Waiting for the gateway's reply…* and counts the seconds once your mail is across and nothing is coming in, and estimates the time left from your recent sessions before the modem gives a rate. [Section 9](#9-reading-your-mail): the Waiting folder's **Time** column, about how long each message takes to come. |
-| 1.114.0 | 2026-12-19 | [Section 19](#19-running-the-gateway): the gateway's **Sessions** list shows each session's **Frequency** and **Modem** (with the link's bandwidth). |
+| 1.114.0 | 2026-12-19 | [Section 4.2](#42-a-stick-of-your-ham-programs-radiopost-flash): Flash shows what it is looking for and what it has found while it looks; JS8Call is no longer copied (security software stopped it from a stick) and a refresh takes it off; Graywolf's empty window, and Flash opening its page. |
+| 1.115.0 | 2026-12-19 | [Section 19](#19-running-the-gateway): the gateway's **Sessions** list shows each session's **Frequency** and **Modem** (with the link's bandwidth). |

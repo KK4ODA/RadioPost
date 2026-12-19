@@ -221,6 +221,12 @@ pub trait System: Send + Sync {
     ///
     /// The request could not be made.
     fn ask_to_close(&self, pid: u32) -> Result<(), String>;
+    /// Opens a web page in the laptop's browser.
+    ///
+    /// # Errors
+    ///
+    /// It could not be opened.
+    fn open_page(&self, url: &str) -> Result<(), String>;
     /// What this computer registered for the control files named (upper case): the files it
     /// registered, with their classes. A name it did not register is left out.
     fn com_files(&self, names: &[String]) -> Vec<ComFile>;
@@ -289,6 +295,8 @@ pub struct FakeLog {
     pub closed: Vec<u32>,
     /// Processes that do not close when asked.
     pub stubborn: Vec<u32>,
+    /// Web pages opened in the browser.
+    pub pages: Vec<String>,
 }
 
 impl Fake {
@@ -368,6 +376,15 @@ impl System for Fake {
         if !log.stubborn.contains(&pid) {
             log.running.retain(|p| p.pid != pid);
         }
+        Ok(())
+    }
+
+    fn open_page(&self, url: &str) -> Result<(), String> {
+        self.log
+            .lock()
+            .expect("the fake's log")
+            .pages
+            .push(url.to_owned());
         Ok(())
     }
 

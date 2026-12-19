@@ -197,6 +197,16 @@ fun RadioScreen(message: (String) -> Unit) {
 @Composable
 private fun ProjectPanel(radio: uniffi.radiopost_android.Radio, work: (() -> String?) -> Unit) {
     var recording by rememberSaveable { mutableStateOf(false) }
+    var upload by remember { mutableStateOf<Upload?>(null) }
+    LaunchedEffect(radio) {
+        while (true) {
+            upload = withContext(Dispatchers.IO) {
+                runCatching { uploadOf(radio.ask("status", "{}")) }.getOrNull()
+            }
+            delay(1000)
+        }
+    }
+    val sending = upload?.going == true
     Panel("Files for the project") {
         Text(
             "Sessions are recorded by themselves. Record keeps everything heard and sent, for a test such as APRS. " +
@@ -218,8 +228,41 @@ private fun ProjectPanel(radio: uniffi.radiopost_android.Radio, work: (() -> Str
                     val name = radio.sendToProject(3.0, "Radio: ${AudioWatch.radioName}.")
                     "sending $name"
                 }
-            }) { Text("Send to the project") }
+            }, enabled = !sending) { Text(if (sending) "Sending…" else "Send to the project") }
         }
+        upload?.let { u ->
+            if (u.line.isNotEmpty()) {
+                Text(
+                    u.line, style = MaterialTheme.typography.titleSmall,
+                    color = if (u.failed) Ink.bad else if (u.going) Ink.text else Ink.second,
+                )
+            }
+        }
+    }
+}
+
+/** The station's upload to the project, read from `status.upload`. */
+internal data class Upload(val going: Boolean, val failed: Boolean, val line: String)
+
+internal fun uploadOf(status: String): Upload? {
+    val u = JSONObject(status).optJSONObject("upload") ?: return null
+    val name = u.optString("name")
+    val sent = u.optLong("sent")
+    val total = u.optLong("total")
+    fun kb(n: Long) = "%.0f kB".format(n / 1000.0)
+    return when (u.optString("state")) {
+        "starting" -> Upload(true, false, "Sending $name: starting…")
+        "sending", "finishing" -> Upload(
+            true, false,
+            if (total > 0) "Sending $name: ${kb(sent)} of ${kb(total)} (${sent * 100 / total} %)"
+            else "Sending $name…",
+        )
+        "done" -> Upload(false, false, "Sent $name (${kb(total)}) to the project.")
+        "failed" -> Upload(
+            false, true,
+            "$name was not sent: ${u.optString("error").ifEmpty { "no reason given" }}",
+        )
+        else -> Upload(false, false, "")
     }
 }
 
@@ -308,7 +351,9 @@ private fun AudioState(r: AudioWatch.Reading, guiding: Boolean) {
             drawLine(Ink.text, Offset(x(r.peakDb), 0f), Offset(x(r.peakDb), size.height), strokeWidth = 3f)
         }
     }
-    if (!keyed) AudioWatch.warning(r, guiding)?.let { Banner(it, Ink.bad, Ink.badBack) }
+    if (!keyed) AudioWatch.warning(r, guiding)?.let {
+        if (AudioWatch.isFault(r)) Banner(it, Ink.bad, Ink.badBack) else Banner(it, Ink.warn, Ink.warnBack)
+    }
     Live.knob?.let { Banner(it, Ink.warn, Ink.warnBack) }
     Live.exchangeNote?.let { if (Live.exchangeBad) Banner(it, Ink.bad, Ink.badBack) else Text(it, style = MaterialTheme.typography.bodySmall, color = Ink.second) }
 }

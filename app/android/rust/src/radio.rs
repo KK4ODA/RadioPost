@@ -177,28 +177,34 @@ fn station_dir(home: &Path) -> PathBuf {
     home.join("aether")
 }
 
-/// What 0.3.1 adds to a station file an earlier version wrote, or `None` when it has it all:
-/// a log file, sessions recorded, and packet (APRS) sent as plain AX.25 rather than FX.25.
+/// What the app needs in a station file whatever wrote it last (an earlier version, or Aether's
+/// own `config.set`, which writes every section with its defaults): sessions recorded, a log
+/// file, and packet (APRS) sent as plain AX.25 rather than FX.25. `None` when it has them all,
+/// or when the file does not read as TOML (Aether then says why at start).
 fn newer_sections(text: &str, dir: &Path) -> Option<String> {
-    let mut out = text.to_owned();
+    use toml_edit::{DocumentMut, Item, Table, value};
+    let mut doc: DocumentMut = text.parse().ok()?;
     let mut changed = false;
-    if !out.contains("\n[record]") {
-        out.push_str("\n[record]\nauto = true\nsend_to_project = false\n");
+    let mut set = |section: &str, key: &str, wanted: Item, keep: &dyn Fn(&Item) -> bool| {
+        if !doc.contains_table(section) {
+            doc.insert(section, Item::Table(Table::new()));
+        }
+        let Some(table) = doc[section].as_table_mut() else {
+            return;
+        };
+        if table.get(key).is_some_and(keep) {
+            return;
+        }
+        table.insert(key, wanted);
         changed = true;
-    } else if !out.lines().any(|l| l.trim_start().starts_with("auto ")) {
-        out = out.replacen("\n[record]\n", "\n[record]\nauto = true\n", 1);
-        changed = true;
-    }
-    if !out.contains("\n[kiss]") {
-        out.push_str("\n[kiss]\npacket_format = \"hdlc\"\n");
-        changed = true;
-    }
-    if !out.contains("\n[log]") {
-        let log = toml_string(&dir.join("aetherd.log").to_string_lossy());
-        out.push_str(&format!("\n[log]\nfile = {log}\n"));
-        changed = true;
-    }
-    changed.then_some(out)
+    };
+    set("record", "auto", value(true), &|i| i.as_bool() == Some(true));
+    set("kiss", "packet_format", value("hdlc"), &|i| {
+        i.as_str().is_some_and(|f| f != "fx25")
+    });
+    let log = dir.join("aetherd.log").to_string_lossy().into_owned();
+    set("log", "file", value(log), &|i| i.as_str().is_some_and(|f| !f.is_empty()));
+    changed.then(|| doc.to_string())
 }
 
 /// The station's file: written whole the first time, its callsign and grid kept up to date
@@ -1096,6 +1102,28 @@ mod tests {
         let text = std::fs::read_to_string(&path).expect("read");
         aetherd::config::Config::parse(&text).expect("a new file reads");
         assert!(newer_sections(&text, &fresh).is_none(), "{text}");
+        // As Aether's own config.set leaves it: every section, with its defaults (0.3.1 missed
+        // this: `[panel.waterfall] auto` read as the recording's, and [kiss] and [log] were there).
+        let whole = dir.join("whole.toml");
+        let mut config = aetherd::config::Config::parse(&older_text()).expect("reads");
+        config.record.auto = false;
+        config.log.file = None;
+        config.save(&whole).expect("saved");
+        let text = std::fs::read_to_string(&whole).expect("read");
+        let updated = newer_sections(&text, &dir).expect("changed");
+        let config = aetherd::config::Config::parse(&updated).expect("reads");
+        assert!(config.record.auto, "{updated}");
+        assert_eq!(config.kiss.packet_format, aetherd::config::PacketFormat::Hdlc);
+        assert!(config.log.file.is_some(), "{updated}");
+        assert!(config.panel.waterfall.auto, "{updated}");
+        assert!(newer_sections(&updated, &dir).is_none());
+    }
+
+    fn older_text() -> String {
+        format!(
+            "schema_version = {}\ncallsign = \"KK4ODA\"\n\n[radio]\nair = \"fm\"\n",
+            aetherd::config::SCHEMA_VERSION
+        )
     }
 
     /// The station the app writes starts on the FM air, answers its control API on the

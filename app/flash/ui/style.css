@@ -55,7 +55,10 @@ main { padding: 16px 24px; max-width: 980px; }
 .tile .note { margin: 0; }
 .tile .state { font-size: 13px; }
 .tile.running .state { color: var(--ok); }
-.tile button { align-self: flex-start; margin-top: auto; }
+.tile .buttons { display: flex; gap: 8px; flex-wrap: wrap; margin-top: auto; }
+.picks li.looking { display: block; padding: 6px 0; }
+.picks li.looking progress { display: block; width: 100%; max-width: 420px; margin: 6px 0; }
+.picks li.looking .found { color: var(--muted); font-size: 13px; }
 .picks { list-style: none; padding: 0; margin: 0 0 8px; }
 .picks li { display: flex; gap: 8px; align-items: baseline; padding: 3px 0; }
 .picks .size, .picks .why { color: var(--muted); font-size: 13px; }

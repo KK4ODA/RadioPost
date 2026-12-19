@@ -596,6 +596,18 @@ impl System for Windows {
         Ok(pid)
     }
 
+    fn open_page(&self, url: &str) -> Result<(), String> {
+        // File Explorer hands a web address to the browser Windows has for it
+        Command::new("explorer.exe")
+            .arg(url)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| format!("could not open {url}: {e}"))
+    }
+
     fn ask_to_close(&self, pid: u32) -> Result<(), String> {
         // taskkill without /F sends the window a close, as its close box does: the program
         // saves its settings, and may ask its own questions first

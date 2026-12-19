@@ -20,9 +20,9 @@ path = "src/bin/uniffi-bindgen.rs"
 
 [dependencies]
 uniffi = { version = "0.33", features = ["cli"] }
-aether-phy-fm = { git = "https://github.com/KK4ODA/aether-hf", rev = "f97513886b9a679b6947118076a35c552432b51a" }
-aether-link = { git = "https://github.com/KK4ODA/aether-hf", rev = "f97513886b9a679b6947118076a35c552432b51a" }
-aetherd = { git = "https://github.com/KK4ODA/aether-hf", rev = "f97513886b9a679b6947118076a35c552432b51a" }
+aether-phy-fm = { git = "https://github.com/KK4ODA/aether-hf", rev = "99e5ef1ade343943e4415c2623b72b5f4ffcbf84" }
+aether-link = { git = "https://github.com/KK4ODA/aether-hf", rev = "99e5ef1ade343943e4415c2623b72b5f4ffcbf84" }
+aetherd = { git = "https://github.com/KK4ODA/aether-hf", rev = "99e5ef1ade343943e4415c2623b72b5f4ffcbf84" }
 radiopost-client = { path = "../../client" }
 radiopost = { path = "../../../core/radiopost" }
 radiopost-api = { path = "../../../core/api" }
@@ -30,7 +30,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 ureq = { version = "3", features = ["json"] }
 base64 = "0.22"
-aether-packet = { git = "https://github.com/KK4ODA/aether-hf", rev = "f97513886b9a679b6947118076a35c552432b51a" }
+toml_edit = "0.25"
+aether-packet = { git = "https://github.com/KK4ODA/aether-hf", rev = "99e5ef1ade343943e4415c2623b72b5f4ffcbf84" }
 tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 lettre = { version = "0.11", default-features = false, features = ["smtp-transport", "rustls-tls", "builder", "hostname"] }
 

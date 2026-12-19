@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 
 use crate::recipe::{self, RECIPES, Recipe};
-use crate::system::{Shortcut, System};
+use crate::system::{Installed, Shortcut, System};
 
 /// A program found.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -46,10 +46,39 @@ pub struct Scan {
     pub not_yet: Vec<String>,
 }
 
+/// How far a scan has got, for the page to show while it looks.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct Looking {
+    /// What it is doing now (`Looking for VARA HF`).
+    pub step: String,
+    /// Steps done, of `of`.
+    pub done: usize,
+    /// All the steps: reading the uninstall list, reading the shortcuts, one per recipe.
+    pub of: usize,
+    /// The programs found so far, by name, each once.
+    pub found: Vec<String>,
+}
+
 /// Scans the computer.
 #[must_use]
 pub fn scan(system: &dyn System) -> Scan {
+    scan_with(system, &mut |_| {})
+}
+
+/// Scans the computer, saying how far it has got before each step.
+#[must_use]
+pub fn scan_with(system: &dyn System, said: &mut dyn FnMut(&Looking)) -> Scan {
+    let mut looking = Looking {
+        step: "Reading Windows' list of installed programs".into(),
+        done: 0,
+        of: RECIPES.len() + 2,
+        found: Vec::new(),
+    };
+    said(&looking);
     let installed = system.installed();
+    looking.done += 1;
+    looking.step = "Reading the shortcuts on the desktop and in the Start menu".into();
+    said(&looking);
     let shortcuts = if RECIPES
         .iter()
         .any(|r| r.outside.as_ref().is_some_and(|o| o.variants.is_some()))
@@ -58,84 +87,22 @@ pub fn scan(system: &dyn System) -> Scan {
     } else {
         Vec::new()
     };
+    looking.done += 1;
     let mut found = Vec::new();
     for r in RECIPES {
-        let mut folders: Vec<PathBuf> = Vec::new();
-        let mut versions: Vec<(PathBuf, String)> = Vec::new();
-        for i in installed.iter().filter(|i| listed_as(r, &i.name)) {
-            for folder in [i.location.clone(), i.icon.as_deref().and_then(icon_folder)]
-                .into_iter()
-                .flatten()
-            {
-                if let Some(v) = &i.version {
-                    versions.push((folder.clone(), v.clone()));
-                }
-                folders.push(folder);
-            }
-        }
-        for (known, rel) in r.usual {
-            if let Some(base) = system.folder(*known) {
-                folders.extend(expand(&base, rel));
-            }
-        }
-        let mut seen = BTreeSet::new();
-        let mut mine: Vec<Found> = Vec::new();
-        for folder in folders {
-            let Some(exe) = r.exe.iter().map(|e| folder.join(e)).find(|e| e.is_file()) else {
-                continue;
-            };
-            // one program file is one copy, whether the uninstall list names its folder or the
-            // folder under it (JS8Call's `bin`)
-            if !seen.insert(
-                exe.to_string_lossy()
-                    .replace('/', "\\")
-                    .to_ascii_lowercase(),
-            ) {
-                continue;
-            }
-            let version = system.file_version(&exe).or_else(|| {
-                versions
-                    .iter()
-                    .find(|(f, _)| same_folder(f, &folder))
-                    .map(|(_, v)| v.clone())
-            });
-            let refused = r.portable.as_ref().and_then(|p| {
-                let have = version.as_deref()?;
-                older(have, p.since).then(|| {
-                    format!(
-                        "{} {have} cannot run from a stick: update it to {} or newer first",
-                        r.name, p.since
-                    )
-                })
-            });
-            let outside = outside_of(system, r, &exe);
-            mine.push(Found {
-                recipe: r.id,
-                name: r.name.to_owned(),
-                bytes: size(r, &folder) + outside_size(r, &outside),
-                folder,
-                exe,
-                version,
-                refused,
-                outside,
-                variant: None,
-            });
-        }
-        if mine.len() > 1 {
-            for f in &mut mine {
-                let leaf = f
-                    .folder
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned());
-                if let Some(leaf) = leaf {
-                    f.name = format!("{}, {leaf}", r.name);
-                }
-            }
+        looking.step = format!("Looking for {}", r.name);
+        said(&looking);
+        let mine = copies_of(system, r, &installed);
+        if !mine.is_empty() && !looking.found.iter().any(|n| n == r.name) {
+            looking.found.push(r.name.to_owned());
         }
         for f in mine {
             found.extend(variants(r, f, &shortcuts));
         }
+        looking.done += 1;
     }
+    looking.step = "Done".into();
+    said(&looking);
     let mut not_yet = BTreeSet::new();
     for i in &installed {
         if let Some(n) = recipe::NOT_YET
@@ -149,6 +116,83 @@ pub fn scan(system: &dyn System) -> Scan {
         found,
         not_yet: not_yet.into_iter().collect(),
     }
+}
+
+/// The copies of one recipe's program on this computer, named apart when there are several.
+fn copies_of(system: &dyn System, r: &Recipe, installed: &[Installed]) -> Vec<Found> {
+    let mut folders: Vec<PathBuf> = Vec::new();
+    let mut versions: Vec<(PathBuf, String)> = Vec::new();
+    for i in installed.iter().filter(|i| listed_as(r, &i.name)) {
+        for folder in [i.location.clone(), i.icon.as_deref().and_then(icon_folder)]
+            .into_iter()
+            .flatten()
+        {
+            if let Some(v) = &i.version {
+                versions.push((folder.clone(), v.clone()));
+            }
+            folders.push(folder);
+        }
+    }
+    for (known, rel) in r.usual {
+        if let Some(base) = system.folder(*known) {
+            folders.extend(expand(&base, rel));
+        }
+    }
+    let mut seen = BTreeSet::new();
+    let mut mine: Vec<Found> = Vec::new();
+    for folder in folders {
+        let Some(exe) = r.exe.iter().map(|e| folder.join(e)).find(|e| e.is_file()) else {
+            continue;
+        };
+        // one program file is one copy, whether the uninstall list names its folder or the
+        // folder under it (a `bin` under it)
+        if !seen.insert(
+            exe.to_string_lossy()
+                .replace('/', "\\")
+                .to_ascii_lowercase(),
+        ) {
+            continue;
+        }
+        let version = system.file_version(&exe).or_else(|| {
+            versions
+                .iter()
+                .find(|(f, _)| same_folder(f, &folder))
+                .map(|(_, v)| v.clone())
+        });
+        let refused = r.portable.as_ref().and_then(|p| {
+            let have = version.as_deref()?;
+            older(have, p.since).then(|| {
+                format!(
+                    "{} {have} cannot run from a stick: update it to {} or newer first",
+                    r.name, p.since
+                )
+            })
+        });
+        let outside = outside_of(system, r, &exe);
+        mine.push(Found {
+            recipe: r.id,
+            name: r.name.to_owned(),
+            bytes: size(r, &folder) + outside_size(r, &outside),
+            folder,
+            exe,
+            version,
+            refused,
+            outside,
+            variant: None,
+        });
+    }
+    if mine.len() > 1 {
+        for f in &mut mine {
+            let leaf = f
+                .folder
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned());
+            if let Some(leaf) = leaf {
+                f.name = format!("{}, {leaf}", r.name);
+            }
+        }
+    }
+    mine
 }
 
 /// Where a program keeps the settings its recipe names outside its folder.
@@ -404,7 +448,7 @@ pub(crate) fn walk(root: &Path, rel: &Path, each: &mut dyn FnMut(&Path, u64)) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::system::{Fake, Installed, Shortcut};
+    use crate::system::Fake;
     use crate::testing::{tempdir, touch};
 
     #[test]
@@ -450,7 +494,24 @@ mod tests {
             local.join("RadioPost/radiopost-app.exe"),
             "0.1.0-beta.65".into(),
         );
-        let s = scan(&fake);
+        let mut said: Vec<Looking> = Vec::new();
+        let s = scan_with(&fake, &mut |l| said.push(l.clone()));
+        // the page is told each step as it starts, and what was found so far
+        assert_eq!(said[0].step, "Reading Windows' list of installed programs");
+        assert!(said.iter().any(|l| l.step == "Looking for VARA FM"));
+        assert!(said.windows(2).all(|w| w[0].done <= w[1].done));
+        let last = said.last().expect("a last step");
+        assert_eq!((last.step.as_str(), last.done), ("Done", last.of));
+        assert_eq!(
+            last.found,
+            [
+                "RadioPost",
+                "Aether",
+                "Winlink Express",
+                "VARA HF",
+                "VARA FM"
+            ]
+        );
         let ids: Vec<&str> = s.found.iter().map(|f| f.recipe).collect();
         assert_eq!(
             ids,
@@ -479,33 +540,20 @@ mod tests {
     }
 
     #[test]
-    fn js8call_is_one_copy_with_its_settings_counted() {
+    fn js8call_stays_at_home_and_is_said_so() {
         let home = tempdir("js8");
         let pf = home.join("PF");
-        let local = home.join("Local");
         touch(&pf.join("js8call/bin/js8call.exe"), 100);
-        touch(&local.join("JS8Call/JS8Call.ini"), 10);
-        touch(&local.join("JS8Call/ALL.TXT"), 5000);
-        touch(&local.join("JS8Call/logs/x.log"), 5000);
         let mut fake = Fake::default();
         fake.folders.insert("ProgramFiles".into(), pf.clone());
-        fake.folders.insert("LOCALAPPDATA".into(), local.clone());
         fake.installed = vec![Installed {
             name: "JS8Call version 2.2.0".into(),
             location: Some(pf.join("js8call")),
             ..Installed::default()
         }];
         let s = scan(&fake);
-        assert_eq!(s.found.len(), 1, "{:?}", s.found);
-        let j = &s.found[0];
-        assert_eq!(j.recipe, "js8call");
-        assert_eq!(j.name, "JS8Call");
-        assert_eq!(j.outside, [(local.join("JS8Call"), "JS8Call".to_owned())]);
-        assert_eq!(
-            j.bytes, 110,
-            "the program and its settings, not the log or ALL.TXT"
-        );
-        assert_eq!(s.not_yet, Vec::<String>::new());
+        assert_eq!(s.found, Vec::new());
+        assert_eq!(s.not_yet, ["JS8Call"]);
     }
 
     #[test]

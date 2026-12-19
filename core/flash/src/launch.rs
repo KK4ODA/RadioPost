@@ -236,7 +236,7 @@ pub fn start(system: &dyn System, root: &Path, state: &State, index: usize) -> R
             args = a.iter().map(|x| x.replace("{}", &at)).collect();
         }
         Some(Reach::Env(var)) => env.push(((*var).to_owned(), at.clone())),
-        Some(Reach::Swap(_)) | None => {}
+        None => {}
     }
     if !args.is_empty() || !env.is_empty() {
         std::fs::create_dir_all(&settings).map_err(|e| format!("{at}: {e}"))?;
@@ -429,7 +429,6 @@ mod tests {
         let root = tempdir("reach");
         touch(&root.join("Programs/Fldigi/fldigi.exe"), 10);
         touch(&root.join("Programs/CHIRP/chirpwx.exe"), 10);
-        touch(&root.join("Programs/js8call/bin/js8call.exe"), 10);
         let program = |recipe: &str, folder: &str, exe: &str| OnStick {
             recipe: recipe.into(),
             name: recipe.into(),
@@ -443,12 +442,11 @@ mod tests {
             programs: vec![
                 program("fldigi", "Programs/Fldigi", "fldigi.exe"),
                 program("chirp", "Programs/CHIRP", "chirpwx.exe"),
-                program("js8call", "Programs/js8call", "bin/js8call.exe"),
             ],
             ..State::default()
         };
         let fake = Fake::default();
-        for i in 0..3 {
+        for i in 0..2 {
             start(&fake, &root, &state, i).expect("started");
         }
         let log = fake.log.lock().expect("log");
@@ -464,13 +462,7 @@ mod tests {
             [("APPDATA".to_owned(), chirp.to_string_lossy().into_owned())]
         );
         assert_eq!(log.started[1].args, Vec::<String>::new());
-        assert_eq!(
-            log.started[2].exe,
-            root.join("Programs/js8call/bin/js8call.exe")
-        );
-        assert_eq!(log.started[2].dir, root.join("Programs/js8call/bin"));
-        assert_eq!(log.started[2].args, Vec::<String>::new());
-        assert_eq!(log.started[2].env, Vec::new());
+        assert_eq!(log.started[1].dir, root.join("Programs/CHIRP"));
     }
 
     #[test]

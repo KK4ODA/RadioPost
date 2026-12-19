@@ -21,10 +21,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 
 use crate::interface::{self, Interface};
-use crate::recipe::{self, FLASH_SETTINGS, Reach, Recipe};
+use crate::recipe::{self, FLASH_SETTINGS, Recipe};
 use crate::rewrite::{self, Text};
 use crate::scan::{self, Found};
-use crate::swap::Swap;
 use crate::system::{Drive, Protection, System};
 use crate::vb6;
 
@@ -49,7 +48,7 @@ pub struct OnStick {
     pub name: String,
     /// Its folder inside the stick, `Programs/VARA`.
     pub folder: String,
-    /// Its program file, inside its folder (`js8call.exe`, `bin/js8call.exe`).
+    /// Its program file, inside its folder (`VARA.exe`, or one in a folder under it).
     pub exe: String,
     /// Its version when copied.
     pub version: Option<String>,
@@ -81,9 +80,6 @@ pub struct State {
     pub written: Vec<Interface>,
     /// The interface picked on each computer that had several, by computer name.
     pub choices: BTreeMap<String, String>,
-    /// Settings put in a laptop's own folders that are still to be taken back (JS8Call's).
-    #[serde(default)]
-    pub swaps: Vec<Swap>,
 }
 
 /// The state file's format.
@@ -264,6 +260,9 @@ pub struct Change {
     pub was: Option<String>,
     /// It was not on the stick before.
     pub new: bool,
+    /// It was on the stick and is no longer: home no longer has it, it was not picked, or
+    /// Flash no longer copies it (JS8Call from 0.1.0-beta.74). Its folder is deleted.
+    pub gone: bool,
 }
 
 /// Copies the programs found to the stick at `root` and writes its state. With a state already
@@ -294,7 +293,6 @@ pub fn build(
         home: interface::find(&system.devices()),
         written: Vec::new(),
         choices: old.as_ref().map(|s| s.choices.clone()).unwrap_or_default(),
-        swaps: old.as_ref().map(|s| s.swaps.clone()).unwrap_or_default(),
     };
     state.written.clone_from(&state.home);
     let total: u64 = found.iter().map(|f| f.bytes).sum();
@@ -302,6 +300,7 @@ pub fn build(
         total,
         ..Progress::default()
     };
+    let gone = take_off(root, old.as_ref(), &state)?;
     for (f, p) in found.iter().zip(&state.programs) {
         let r = recipe::by_id(f.recipe).ok_or_else(|| format!("no recipe {}", f.recipe))?;
         at.program.clone_from(&p.name);
@@ -334,6 +333,7 @@ pub fn build(
         rewrite_file(&path, |t| rewrite::replace_paths(t, &moves))?;
     }
     copy_self(root)?;
+    at.changes.extend(gone);
     // the last report carries what each program's copy changed, for the page to say
     at.file.clear();
     progress(&at);
@@ -341,6 +341,41 @@ pub fn build(
         .write(root)
         .map_err(|e| format!("the stick's state: {e}"))?;
     Ok(state)
+}
+
+/// Deletes the folders of the programs the stick had and no longer has, before anything is
+/// copied: only a folder under `Programs` that no program now on the stick uses.
+fn take_off(root: &Path, old: Option<&State>, now: &State) -> Result<Vec<Change>, String> {
+    let Some(old) = old else {
+        return Ok(Vec::new());
+    };
+    let kept: BTreeSet<String> = now
+        .programs
+        .iter()
+        .map(|p| p.folder.to_ascii_lowercase())
+        .collect();
+    let mut gone = Vec::new();
+    for p in &old.programs {
+        let rel = Path::new(&p.folder);
+        let ours = rel.starts_with(PROGRAMS)
+            && rel.components().count() > 1
+            && rel
+                .components()
+                .all(|c| matches!(c, std::path::Component::Normal(_)));
+        if !ours || kept.contains(&p.folder.to_ascii_lowercase()) {
+            continue;
+        }
+        let folder = old.folder(root, p);
+        if folder.exists() {
+            std::fs::remove_dir_all(&folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+        }
+        gone.push(Change {
+            program: p.name.clone(),
+            gone: true,
+            ..Change::default()
+        });
+    }
+    Ok(gone)
 }
 
 /// Where each program found goes on the stick: the folder it had there, or its own name, or its
@@ -418,12 +453,6 @@ fn moves(found: &[Found], state: &State, letter: &str) -> Vec<(String, String)> 
         })
         .collect();
     for (f, p) in found.iter().zip(&state.programs) {
-        let swapped = recipe::by_id(f.recipe)
-            .and_then(|r| r.outside.as_ref())
-            .is_some_and(|o| matches!(o.reach, Reach::Swap(_)));
-        if swapped {
-            continue;
-        }
         for (src, name) in &f.outside {
             moves.push((
                 src.to_string_lossy().into_owned(),
@@ -929,6 +958,41 @@ mod tests {
         assert!(!last.changes[0].new);
         assert_eq!(last.changes[0].removed, 0, "{:?}", last.changes);
         assert_eq!(last.changes[0].copied, 0, "{:?}", last.changes);
+
+        // a program the stick had and Flash no longer copies (beta.73's JS8Call) is taken off;
+        // a folder outside Programs is never deleted, whatever the state says
+        let mut old = State::read(&stick).expect("state");
+        let other = |name: &str, folder: &str| OnStick {
+            recipe: name.to_ascii_lowercase(),
+            name: name.into(),
+            folder: folder.into(),
+            exe: "x.exe".into(),
+            version: None,
+            home_folder: "C:\\X".into(),
+        };
+        old.programs.push(other("JS8Call", "Programs/js8call"));
+        old.programs.push(other("Odd", "Settings"));
+        old.write(&stick).expect("written");
+        touch(&stick.join("Programs/js8call/bin/js8call.exe"), 10);
+        build(
+            &fake,
+            &stick,
+            &found,
+            false,
+            &mut |p| last = p.clone(),
+            &cancel,
+        )
+        .expect("refreshed");
+        assert!(!stick.join("Programs/js8call").exists());
+        assert!(stick.join("Settings").is_dir(), "not Flash's to delete");
+        assert!(stick.join("Programs/Fldigi-4.2.06/fldigi.exe").is_file());
+        let gone: Vec<&str> = last
+            .changes
+            .iter()
+            .filter(|c| c.gone)
+            .map(|c| c.program.as_str())
+            .collect();
+        assert_eq!(gone, ["JS8Call"]);
     }
 
     #[test]
