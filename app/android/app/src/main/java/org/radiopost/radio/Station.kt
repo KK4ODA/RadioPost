@@ -110,6 +110,7 @@ object Station {
     }
 
     fun stop() {
+        LevelByEar.stop()
         pumping = false
         radio?.stop()
         keyer?.close()
@@ -184,6 +185,7 @@ object Station {
                     val got = record.read(block, 0, BLOCK, AudioRecord.READ_BLOCKING)
                     if (got <= 0) continue
                     r.captured(bytes(block, got), 0u)
+                    AudioWatch.hear(block, got, keyed)
                     for (i in 0 until got) {
                         sum += block[i] * block[i]
                         peak = max(peak, abs(block[i]))

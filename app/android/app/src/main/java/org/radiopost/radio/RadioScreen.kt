@@ -7,7 +7,9 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -33,6 +35,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
@@ -71,6 +75,12 @@ fun RadioScreen() {
     var via by remember { mutableStateOf(prefs.getString("via", "") ?: "") }
     var level by remember { mutableFloatStateOf(prefs.getFloat("tx_db", -20f)) }
     var tick by remember { mutableStateOf(0) }
+    var reading by remember { mutableStateOf(AudioWatch.last) }
+    var guiding by remember { mutableStateOf(false) }
+    var knob by remember { mutableStateOf<String?>(null) }
+    var exchangeNote by remember { mutableStateOf<String?>(null) }
+    var exchangeBad by remember { mutableStateOf(false) }
+    var wasCalling by remember { mutableStateOf(false) }
 
     fun work(what: () -> String?) {
         scope.launch {
@@ -92,6 +102,32 @@ fun RadioScreen() {
         channels = withContext(Dispatchers.IO) { runCatching { radio.fmChannels() }.getOrDefault(emptyList()) }
         while (true) {
             state = radio.state()
+            reading = AudioWatch.last
+            guiding = LevelByEar.running
+            AudioWatch.knobMoved?.let {
+                AudioWatch.knobMoved = null
+                knob = "The volume knob moved: the hiss is now %.0f dBFS.".format(it)
+            }
+            val callingNow = state?.calling != null
+            if (callingNow && !wasCalling) AudioWatch.exchangeBegins()
+            if (!callingNow && wasCalling) {
+                val got = AudioWatch.exchangeEnds()
+                val hiss = LevelByEar.hissDb?.let { ", hiss set at %.0f".format(it) } ?: ""
+                if (got == null) {
+                    exchangeNote = null
+                } else {
+                    exchangeBad = got < AudioWatch.SIGNAL_LOW_DB || got > AudioWatch.SIGNAL_HIGH_DB
+                    exchangeNote = when {
+                        got < AudioWatch.SIGNAL_LOW_DB ->
+                            "The last exchange's frames came in too quiet (%.0f dBFS%s): turn the HT's volume up a little.".format(got, hiss)
+                        got > AudioWatch.SIGNAL_HIGH_DB ->
+                            "The last exchange's frames came in too loud (%.0f dBFS%s): turn the HT's volume down a little.".format(got, hiss)
+                        else -> "Last exchange: frames at %.0f dBFS%s, in range.".format(got, hiss)
+                    }
+                    if (exchangeBad) LevelByEar.chime(context)
+                }
+            }
+            wasCalling = callingNow
             lines = radio.lines().takeLast(40)
             if (tick % 5 == 0) {
                 messages = withContext(Dispatchers.IO) { runCatching { radio.folder(folder) }.getOrDefault(emptyList()) }
@@ -117,17 +153,24 @@ fun RadioScreen() {
                     if (wanted.isEmpty()) said = startStation(context, grid) else ask.launch(wanted.toTypedArray())
                 }) { Text("Start") }
             } else {
-                OutlinedButton(onClick = { RadioService.stop(context); Station.stop() }) { Text("Stop") }
+                OutlinedButton(onClick = { LevelByEar.stop(); RadioService.stop(context); Station.stop() }) { Text("Stop") }
             }
         }
         Text("Interface: ${Station.interfaceLine}")
         if (running) {
-            Text(
-                "Receive %.0f dBFS (peak %.0f)   %s".format(
-                    Station.rxRmsDb, Station.rxPeakDb, if (Station.keyed) "TRANSMITTING" else "receiving",
-                ),
-                color = if (Station.keyed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-            )
+            AudioState(reading, guiding, knob, exchangeNote, exchangeBad)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (guiding) {
+                    Button(onClick = { LevelByEar.stop() }) { Text("Stop level by ear") }
+                    Text("Hiss: ${LevelByEar.said(reading)}")
+                } else {
+                    OutlinedButton(onClick = {
+                        knob = null
+                        said = LevelByEar.start(context)
+                            ?: "Hold the HT's monitor key and turn its volume until the tone is steady."
+                    }, enabled = s?.calling == null && !Station.keyed) { Text("Level by ear") }
+                }
+            }
         }
         s?.stoppedBecause?.let { if (!running) Text("Stopped: $it", color = MaterialTheme.colorScheme.error) }
         s?.calling?.let { Text(it, style = MaterialTheme.typography.titleMedium) }
@@ -140,7 +183,7 @@ fun RadioScreen() {
             work { radio.ask("config.set", JSONObject().put("audio.tx_level", amp).toString()); null }
         })
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { work { radio.ask("tune", """{"duration_s":10}"""); "tone for 10 s: set the level by ear" } }, enabled = running) { Text("Tone 10 s") }
+            OutlinedButton(onClick = { work { radio.ask("tune", """{"duration_s":10}"""); "tone for 10 s" } }, enabled = running) { Text("Tone 10 s") }
             OutlinedButton(onClick = { work { radio.ask("tune", """{"duration_s":0}"""); null } }, enabled = running) { Text("Stop tone") }
             OutlinedButton(onClick = { work { radio.ask("beacon", "{}"); "beacon queued" } }, enabled = running) { Text("Beacon") }
         }
@@ -210,6 +253,42 @@ fun RadioScreen() {
         Text("Log", style = MaterialTheme.typography.titleMedium)
         Text(lines.joinToString("\n"), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
     }
+}
+
+/**
+ * The receive audio's state, always shown while the station runs: a meter with the good range
+ * marked, the squelch, transmit or receive, and a warning in plain words when one is due.
+ */
+@Composable
+private fun AudioState(r: AudioWatch.Reading, guiding: Boolean, knob: String?, exchange: String?, exchangeBad: Boolean) {
+    val keyed = Station.keyed
+    val good = MaterialTheme.colorScheme.primary
+    val bad = MaterialTheme.colorScheme.error
+    val track = MaterialTheme.colorScheme.surfaceVariant
+    val low = if (guiding) AudioWatch.HISS_LOW_DB else AudioWatch.SIGNAL_LOW_DB
+    val high = if (guiding) AudioWatch.HISS_HIGH_DB else AudioWatch.SIGNAL_HIGH_DB
+    val squelch = when (r.squelch) {
+        AudioWatch.Squelch.CLOSED -> "squelch closed"
+        AudioWatch.Squelch.OPEN -> "squelch open"
+        AudioWatch.Squelch.SIGNAL -> "audio"
+    }
+    Text(
+        if (keyed) "TRANSMITTING" else "Receive %.0f dBFS, peaks %.0f, %s".format(r.rmsDb, r.peakDb, squelch),
+        color = if (keyed) bad else MaterialTheme.colorScheme.onSurface,
+    )
+    Canvas(Modifier.fillMaxWidth().height(14.dp)) {
+        fun x(db: Double) = (((db + 60.0) / 60.0).coerceIn(0.0, 1.0) * size.width).toFloat()
+        drawRect(track, size = size)
+        drawRect(good.copy(alpha = 0.25f), topLeft = Offset(x(low), 0f), size = Size(x(high) - x(low), size.height))
+        if (!keyed && r.squelch != AudioWatch.Squelch.CLOSED) {
+            val inRange = r.rmsDb in low..high && r.clipped == 0
+            drawRect(if (inRange) good else bad, size = Size(x(r.rmsDb), size.height * 0.6f), topLeft = Offset(0f, size.height * 0.2f))
+            drawLine(bad, Offset(x(r.peakDb), 0f), Offset(x(r.peakDb), size.height), strokeWidth = 3f)
+        }
+    }
+    if (!keyed) AudioWatch.warning(r, guiding)?.let { Text(it, color = bad) }
+    knob?.let { Text(it, color = MaterialTheme.colorScheme.tertiary) }
+    exchange?.let { Text(it, color = if (exchangeBad) bad else MaterialTheme.colorScheme.onSurface) }
 }
 
 /** Starts the station and the foreground service that keeps it running; what to tell the user. */
