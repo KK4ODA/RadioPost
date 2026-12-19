@@ -2,7 +2,7 @@
 [package]
 name = "radiopost-flash-app"
 description = "RadioPost Flash, the window: makes a USB stick of an operator's ham programs and starts them from it."
-version = "0.1.0-beta.76"
+version = "0.1.0-beta.75"
 edition = "2024"
 rust-version = "1.85"
 license = "MIT OR Apache-2.0"
