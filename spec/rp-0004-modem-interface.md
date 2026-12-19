@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | **Status** | Stable |
-| **Version** | 1.11.4 |
-| **Updated** | 2026-12-16 |
+| **Version** | 1.12.0 |
+| **Updated** | 2026-12-19 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | **Depends on** | RP-0 |
@@ -165,6 +165,7 @@ The adapter answers:
 | `dial` | The adapter reads and sets the radio's dial (§4.1). Absent means false. |
 | `scan` | The adapter scans the radio over a list of dials (§4.2). Absent means false. Only with `dial`. |
 | `call_s` | The adapter keeps a call going as long as `connect`'s `call_s` asks (§4). Absent means false. |
+| `via` | The most digipeaters a `connect` may go through (§4), an integer, 1 or above. Absent means 0: calls go direct only. |
 | `arriving` | The adapter says when a call to this host may be arriving, before the modem has answered it (`arriving`, §5). Absent means false. |
 | `tone` | The adapter keys a tuner tone (§4.3). Absent means false. |
 | `heard` | The adapter reports the stations the modem hears with `heard` (§5) and answers `stations` (§4.4). Absent means false. |
@@ -192,7 +193,7 @@ it is sent, such as `busy`.
 | `hello` | `version`, `app` | §3. |
 | `callsigns` | `callsigns` (list) | The callsigns this host answers to and may call as; the first is the default. They replace the host's earlier list. `error` `claimed` if another program holds one (§1.1). |
 | `listen` | `on` (bool) | Whether calls to this host's callsigns are answered. Off until the host turns it on. |
-| `connect` | `remote`, `as`?, `bandwidth`?, `call_s`?, `id` | Calls `remote` as `as`, one of this host's callsigns (default: the first). `ok` means the call is under way; `connected` or `failed` follows. With `call_s` and `caps.call_s`, the call's tries keep starting for at least `call_s` seconds: a call to a gateway that scans (RP-5 §4.4). |
+| `connect` | `remote`, `as`?, `bandwidth`?, `call_s`?, `via`?, `id` | Calls `remote` as `as`, one of this host's callsigns (default: the first). `ok` means the call is under way; `connected` or `failed` follows. With `call_s` and `caps.call_s`, the call's tries keep starting for at least `call_s` seconds: a call to a gateway that scans (RP-5 §4.4). With `via`, the call and its link go through those digipeaters, in order, and the link's ends are still `remote` and the host: a digipeater relays and keeps nothing. More than `caps.via` names, or any `via` without it, is `unsupported`. An empty `via` is a direct call. |
 | `send` | `link`, `data`, `ref`? | Queues bytes on one of this host's links. With `ref`, the adapter later reports `delivered` (if it can) for the last byte of this send. |
 | `disconnect` | `link` | Closes this host's link in order: what is queued goes first, then the modem disconnects. |
 | `abort` | `link`? | Ends this host's link, or its call under way, now. Queued bytes are dropped. A call ended this way ends with `failed` `aborted`; with no call under way, `error` `not-connected`. |
@@ -207,7 +208,7 @@ it is sent, such as `busy`.
 
 **Types.** `version` is a list of two integers, the lowest and the highest version the host
 speaks; `callsigns` is a list of strings; `on` is true or false; `bandwidth` and `dial_hz` are
-integers, `dial_hz` above 0; `dials` is a list of integers, each above 0; `stay` is true or false; `call_s` is an
+integers, `dial_hz` above 0; `dials` is a list of integers, each above 0; `via` is a list of strings; `stay` is true or false; `call_s` is an
 integer, 0 or above; `seconds` is an integer from 0 to 10; `within_s` is an integer from 1 to
 600; `position` is an object (§4.4); `app`,
 `remote`, `as` and `link` are strings. `ref`, like `id`, is a string or an integer, and the adapter
@@ -581,6 +582,7 @@ Internet.
 | `scan` | `scan.start {dials}`, or `scan.stop` for no dials (`scan.stop {stay: true}` with `stay`), on the host's own connection to Aether, which the scan belongs to (its ADR-0129). An Aether of 0.2.0-beta.190 or older reads no `stay` and sends the radio home. From the next, its scan also keeps the radio still while the radio says it transmits for another program, and for 10 s after (its ADR-0129 §18). Aether scans two to four dials (its ADR-0129 §11): about 4 s on a dial where it hears nothing, and a caller's gap between tries where it hears a call under way. `scan_s` is the answer's, rounded up to whole seconds. `caps.call_s` is true when `status` has `scan` (Aether 0.2.0-beta.162 and later), and `caps.scan` when it also has `can_tune`. Aether's `claimed` is `busy`; its `regulatory` and `bad_params` are `refused`, its `unsupported` `unsupported`. With no scan of its own the host's empty `scan` is answered without asking Aether: a `scan.stop` from a connection that holds no claim stops another program's scan as the operator's. |
 | `scan` event | Aether's `scan` event, with its `why`: `connection closed` is `left`, `tuned by another program` is `tuned`, and `asked`, `knob`, `operator` and `radio` are themselves. |
 | `call_s` (in `connect`) | `connect {…, call_s}` with `caps.call_s`; Aether makes the fewest tries that keep starting that long, and answers how many. Without it, the call is Aether's own length. |
+| `via` (in `connect`) | `connect {…, via}`, Aether's call through a digipeater (its ADR-0152): `caps.via` is 1 on its FM air (`capabilities.phy` `aether-fm`) and absent on HF, where Aether relays nothing. Aether's `bad_params` for a digipeater it cannot use is `refused`. |
 | `bandwidth` (in `connect`) | A `connect` that names a bandwidth is sent with `keep_bandwidth`, so Aether does not move for the call by itself (its ADR-0102). One that names a bandwidth Aether runs but is not running now moves the station first, as §1.1 says: `status` (`busy` unless `state` is `idle`; `bandwidth.host_hz` is kept), then `bandwidth.set {hz}` (Aether's refusal, something under way on the air, is `busy`), then `connect`. When the call fails, its link ends or the host leaves, `bandwidth.set` puts back the `host_hz` kept, `null` for the station's own; withdrawing always succeeds, and Aether goes back once it is idle. From 0.2.0-beta.174 the call's request is this connection's alone, so the adapter puts back this connection's own instead: the request for listening while the host listens, `null` otherwise. Aether may move between calls (a `bandwidth` event): `connected` carries the bandwidth in use. |
 | `heard` | Aether's `heard` events, each the entry its stations heard keep: `activity` as `kind` (`beacon`; `calling` is `call`, `answering` is `answer`, `probing` is `probe`, `connected` is `session`, `identified` is `id`, `datagram`), `detail` as `to`, `frequency_hz` as `dial_hz`, `last_heard_ms` as `at` (whole seconds), `snr_db`, `bandwidth_hz` as `bandwidth`, and, from the Aether whose beacons carry them (its ADR-0140 and ADR-0142), `answering` as `answers` and `position`; for a beacon, the entry's `mode` named in `capabilities.modes` as `form` (`rung 0, tone-24`), with that mode's `width_hz` (0.2.0-beta.184) as `width_hz`. An entry whose activity is `connected` is passed only while the host's own link with that station is up. `caps.heard` is true when Aether answers `heard.list`. |
 | `stations` | `heard.list`, each entry as `heard` above; one whose last activity was another program's session is listed without `kind`. |
@@ -946,3 +948,4 @@ Data2G's broadcast groups and its KISS port are not carried by the adapter.
 | 1.11.2 | 2026-12-05 | §9.6: which Mercury releases connect to which, read from Mercury's source (`ARQ_CONNECT_MINOR_MIN`): 1.9.20 to 1.9.24, 1.9.25 and 1.9.26, and 1.9.27 alone. The sentence it replaces said 1.9.20 and later all connect. Found when a caller on Mercury 1.9.27 could not reach a gateway on an older Mercury. PATCH, announced (RP-0 §8.4): nothing for an implementation to do. |
 | 1.11.3 | 2026-12-12 | §9.1: an Aether on its FM air (`capabilities.phy` `aether-fm`, 0.2.0-beta.200 with `--air fm`) is named `Aether FM` in `hello`'s `modem`, and its one bandwidth, 2400 Hz, is `caps.bandwidths`. Found by running the conformance tester's A-01 to A-04 over two Aether FM daemons, which pass. PATCH: `modem` is free text for a host to show. |
 | 1.11.4 | 2026-12-16 | §9.1: Aether as its own adapter (its ADR-0153, 0.3.0-beta.6): an RPMI port on loopback at its control port plus 85, named in `status.rpmi`, which a program on the same computer reaches with no adapter between. The adapter stays for older Aethers and for Aether on another computer. PATCH: a modem may be its own adapter (§1); nothing for an implementation to do. |
+| 1.12.0 | 2026-12-19 | A call through a digipeater (§3, §4): `connect`'s `via` and `caps.via`, the most digipeaters a call may name. §9.1: Aether's FM air relays through one (its ADR-0152), its HF air through none. Asked for by RadioPost for Android, whose FM calls from a handheld reach farther through a digipeater on a hill. Every other adapter in §9 answers a `via` `unsupported`; AX.25's own digipeaters (§9.4) are not mapped yet. MINOR, announced (RP-0 §8.4): nothing for an implementation to do; a host that sends no `via` calls as before. |

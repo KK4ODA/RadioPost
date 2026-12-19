@@ -32,6 +32,7 @@ fn scanning(shared: bool) -> (Server, String) {
             beacon: false,
             position: false,
             arriving: false,
+            via: 0,
         },
         prefix: "g".into(),
         frame_bytes: 128,

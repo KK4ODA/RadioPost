@@ -199,6 +199,9 @@ pub enum Request {
         /// How long the call's tries keep starting, in seconds, with `caps.call_s` (§4): a call
         /// to a gateway that scans.
         call_s: Option<u64>,
+        /// The digipeaters the call goes through, in order, with `caps.via` (§4): empty for a
+        /// direct call.
+        via: Vec<String>,
     },
     /// Bytes to queue on a link.
     Send {
@@ -440,11 +443,21 @@ impl Request {
                     None => None,
                     Some(v) => Some(natural(v).ok_or("`call_s` is not an integer, 0 or above")?),
                 };
+                let via = match m.get("via") {
+                    None => Vec::new(),
+                    Some(Value::Array(a)) => a
+                        .iter()
+                        .map(|v| v.as_str().map(str::to_owned))
+                        .collect::<Option<Vec<_>>>()
+                        .ok_or("`via` is not a list of callsigns")?,
+                    Some(_) => return Err("`via` is not a list of callsigns".into()),
+                };
                 Request::Connect {
                     remote: text(m, "remote")?,
                     as_call: optional_text(m, "as")?,
                     bandwidth,
                     call_s,
+                    via,
                 }
             }
             "send" => Request::Send {
@@ -537,6 +550,8 @@ pub struct Caps {
     pub position: bool,
     /// The adapter says when a call to the host may be arriving, before it is answered (§5).
     pub arriving: bool,
+    /// The most digipeaters a `connect`'s `via` may name (§4); 0 when calls go direct only.
+    pub via: u64,
 }
 
 impl Caps {
@@ -568,6 +583,9 @@ impl Caps {
             if set {
                 caps[key] = Value::Bool(true);
             }
+        }
+        if self.via > 0 {
+            caps["via"] = self.via.into();
         }
         caps
     }
@@ -603,6 +621,7 @@ impl Caps {
             beacon: flag("beacon"),
             position: flag("position"),
             arriving: flag("arriving"),
+            via: v.get("via").and_then(Value::as_u64).unwrap_or(0),
         }
     }
 }
@@ -624,6 +643,7 @@ mod tests {
                 as_call: None,
                 bandwidth: Some(2300),
                 call_s: None,
+                via: Vec::new(),
             }))
         );
         assert_eq!(
@@ -633,8 +653,20 @@ mod tests {
                 as_call: None,
                 bandwidth: None,
                 call_s: Some(14),
+                via: Vec::new(),
             }))
         );
+        assert_eq!(
+            read(r#"{"op":"connect","id":3,"remote":"N1CALL","via":["N1DIG-4"]}"#),
+            Ok(Some(Request::Connect {
+                remote: "N1CALL".into(),
+                as_call: None,
+                bandwidth: None,
+                call_s: None,
+                via: vec!["N1DIG-4".into()],
+            }))
+        );
+        assert!(read(r#"{"op":"connect","id":3,"remote":"N1CALL","via":"N1DIG-4"}"#).is_err());
         assert_eq!(
             read(r#"{"op":"scan","id":4,"dials":[3590000,7101000]}"#),
             Ok(Some(Request::Scan {

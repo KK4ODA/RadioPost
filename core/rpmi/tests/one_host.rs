@@ -95,6 +95,7 @@ fn the_simulated_modem_takes_a_host_that_comes_as_another_leaves() {
             beacon: false,
             position: false,
             arriving: false,
+            via: 0,
         },
         prefix: "c".into(),
         frame_bytes: 128,

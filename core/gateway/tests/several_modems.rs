@@ -142,6 +142,7 @@ fn channel_scanning(user: &str, scans: bool) -> (Server, SocketAddr, SocketAddr)
         beacon: false,
         position: false,
         arriving: false,
+        via: 0,
     };
     let station = |name: &str, prefix: &str, scans: bool| StationConfig {
         name: name.into(),

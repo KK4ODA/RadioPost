@@ -84,6 +84,19 @@ impl Host {
         bandwidth: Option<i64>,
         call_s: Option<u64>,
     ) -> Message {
+        self.connect_via(remote, as_call, bandwidth, call_s, &[])
+    }
+
+    /// `connect` through the digipeaters `via` names, in order, with `caps.via` (§4); an empty
+    /// `via` is a direct call and goes without the member.
+    pub fn connect_via(
+        &mut self,
+        remote: &str,
+        as_call: Option<&str>,
+        bandwidth: Option<i64>,
+        call_s: Option<u64>,
+        via: &[String],
+    ) -> Message {
         let mut members = vec![("remote", Value::from(remote))];
         if let Some(a) = as_call {
             members.push(("as", a.into()));
@@ -93,6 +106,9 @@ impl Host {
         }
         if let Some(s) = call_s {
             members.push(("call_s", s.into()));
+        }
+        if !via.is_empty() {
+            members.push(("via", via.into()));
         }
         self.with_id("connect", &members)
     }

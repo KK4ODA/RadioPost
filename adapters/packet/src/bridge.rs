@@ -246,11 +246,16 @@ impl Bridge {
                     self.settle(rid, &mut out);
                 }
             }
+            Request::Connect { via, .. } if !via.is_empty() => {
+                let text = "no digipeaters on this TNC";
+                out.push(Out::Host(error(rid_ref, "unsupported", text)));
+            }
             Request::Connect {
                 remote,
                 as_call,
                 bandwidth,
                 call_s: _,
+                via: _,
             } => self.on_connect(&remote, as_call, bandwidth, rid, &mut out),
             Request::Send {
                 link,
@@ -301,6 +306,7 @@ impl Bridge {
             beacon: false,
             position: false,
             arriving: false,
+            via: 0,
         };
         out.push(Out::Host(answer_with(
             "hello",

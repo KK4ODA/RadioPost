@@ -289,11 +289,16 @@ impl Bridge {
                     self.command(line, Waiting::Listen { rid }, &mut out);
                 }
             }
+            Request::Connect { via, .. } if !via.is_empty() => {
+                let text = "no digipeaters on ARDOP";
+                out.push(Out::Host(error(rid_ref, "unsupported", text)));
+            }
             Request::Connect {
                 remote,
                 as_call,
                 bandwidth,
                 call_s: _,
+                via: _,
             } => self.on_connect(&remote, as_call, bandwidth, rid, &mut out),
             Request::Send { link, data, .. } => self.on_send(&link, &data, rid_ref, &mut out),
             Request::Disconnect { link } => self.on_disconnect(&link, rid_ref, &mut out),
@@ -341,6 +346,7 @@ impl Bridge {
             position: false,
             // ARDOP's PENDING and CANCELPENDING bracket a call it is answering
             arriving: true,
+            via: 0,
         };
         out.push(Out::Host(answer_with(
             "hello",

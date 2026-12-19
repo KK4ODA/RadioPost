@@ -1875,3 +1875,52 @@ fn the_panels_repeating_beacon_is_said_and_a_beacon_waits_for_aether() {
     let said = line(&mut b, &mut a, r#"{"op":"beacon","id":6}"#);
     assert_eq!(lines(&said)[0]["code"], "unsupported");
 }
+
+#[test]
+fn a_call_goes_through_one_digipeater_on_the_fm_air() {
+    let mut b = Bridge::new();
+    let mut a = Aether::new(true);
+    a.fm = true;
+    let said = line(
+        &mut b,
+        &mut a,
+        r#"{"op":"hello","id":1,"version":[1,1],"app":"RadioPost client 0.1.0"}"#,
+    );
+    assert_eq!(lines(&said)[0]["caps"]["via"], 1);
+    line(
+        &mut b,
+        &mut a,
+        r#"{"op":"callsigns","id":2,"callsigns":["KK4ODA"]}"#,
+    );
+    // two digipeaters are more than Aether relays through
+    a.asked.clear();
+    let said = line(
+        &mut b,
+        &mut a,
+        r#"{"op":"connect","id":3,"remote":"N1CALL","via":["WD5EMA-4","N1DIG-4"]}"#,
+    );
+    assert_eq!(lines(&said)[0]["code"], "unsupported");
+    assert!(a.asked.iter().all(|m| m["method"] != "connect"));
+    // one goes to Aether's own `via`
+    line(
+        &mut b,
+        &mut a,
+        r#"{"op":"connect","id":4,"remote":"N1CALL","via":["WD5EMA-4"]}"#,
+    );
+    let connect = a.asked.iter().find(|m| m["method"] == "connect");
+    assert_eq!(
+        connect.map(|m| m["params"]["via"].clone()),
+        Some(json!(["WD5EMA-4"]))
+    );
+
+    // on HF there is no digipeater: `caps.via` is absent and a call through one is refused
+    let (mut b, mut a) = opened(true, false);
+    a.asked.clear();
+    let said = line(
+        &mut b,
+        &mut a,
+        r#"{"op":"connect","id":5,"remote":"N1CALL","via":["WD5EMA-4"]}"#,
+    );
+    assert_eq!(lines(&said)[0]["code"], "unsupported");
+    assert!(a.asked.is_empty(), "{:?}", a.asked);
+}

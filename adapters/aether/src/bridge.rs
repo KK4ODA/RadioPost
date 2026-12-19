@@ -206,6 +206,9 @@ pub struct Bridge {
     /// Aether scans (`caps.scan`) and keeps a call going as long as asked (`caps.call_s`).
     scans: bool,
     lasts: bool,
+    /// The digipeaters a call may go through (`caps.via`): one on Aether's FM air (its ADR-0152),
+    /// none on HF.
+    relays: u64,
     /// The host's scan as it was told it (§4.2), and Aether's `owner` for it: this connection.
     scan: Option<Vec<u64>>,
     scan_owner: Option<u64>,
@@ -513,7 +516,8 @@ impl Bridge {
                 as_call,
                 bandwidth,
                 call_s,
-            } => self.on_connect(&remote, as_call, bandwidth, call_s, rid, &mut out),
+                via,
+            } => self.on_connect(&remote, as_call, bandwidth, (call_s, via), rid, &mut out),
             Request::Send {
                 link,
                 data,
@@ -923,11 +927,23 @@ impl Bridge {
         remote: &str,
         as_call: Option<String>,
         bandwidth: Option<i128>,
-        call_s: Option<u64>,
+        (call_s, via): (Option<u64>, Vec<String>),
         rid: Option<Value>,
         out: &mut Vec<Out>,
     ) {
         let rid_ref = rid.as_ref();
+        if u64::try_from(via.len()).unwrap_or(u64::MAX) > self.relays {
+            let text = if self.relays == 0 {
+                "Aether relays only on its FM air".to_owned()
+            } else {
+                format!(
+                    "Aether's calls go through {} digipeater at most",
+                    self.relays
+                )
+            };
+            out.push(Out::Host(error(rid_ref, "unsupported", &text)));
+            return;
+        }
         let Some(first) = self.callsigns.first() else {
             out.push(Out::Host(error(rid_ref, "refused", "no callsigns yet")));
             return;
@@ -970,6 +986,10 @@ impl Bridge {
         // without `caps.call_s` the call is the modem's own length (§4)
         if let Some(s) = call_s.filter(|_| self.lasts) {
             params["call_s"] = s.into();
+        }
+        // through a digipeater: Aether takes a list of one (its ADR-0152)
+        if !via.is_empty() {
+            params["via"] = via.into();
         }
         match moving {
             // another program's call is no event of Aether's: its state says so, and what a host
@@ -1124,6 +1144,14 @@ impl Bridge {
                 // `status.scan` is there, null or not, from 0.2.0-beta.162 (its ADR-0129)
                 self.lasts = status.as_object().is_some_and(|s| s.contains_key("scan"));
                 self.scans = self.lasts && self.dial;
+                // the air Aether runs: `capabilities.phy` names it (`aether-fm` on its FM air)
+                let air = if result["phy"] == "aether-fm" {
+                    "FM"
+                } else {
+                    "HF"
+                };
+                // a call through one digipeater, on the FM air only (Aether's ADR-0152)
+                self.relays = u64::from(air == "FM");
                 self.hello = true;
                 let caps = Caps {
                     bandwidths: self.bandwidths.clone(),
@@ -1144,12 +1172,7 @@ impl Bridge {
                     beacon: self.beacons,
                     position: self.positions,
                     arriving: false,
-                };
-                // the air Aether runs: `capabilities.phy` names it (`aether-fm` on its FM air)
-                let air = if result["phy"] == "aether-fm" {
-                    "FM"
-                } else {
-                    "HF"
+                    via: self.relays,
                 };
                 let modem = format!(
                     "Aether {air} {}",

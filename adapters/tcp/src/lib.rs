@@ -81,6 +81,7 @@ pub fn caps() -> Caps {
         beacon: false,
         position: false,
         arriving: false,
+        via: 0,
     }
 }
 
@@ -449,11 +450,15 @@ impl Adapter {
                     conn.ok(id);
                 }
             }
+            Request::Connect { via, .. } if !via.is_empty() => {
+                conn.emit(error(id, "unsupported", "no digipeaters over TCP"));
+            }
             Request::Connect {
                 remote,
                 as_call,
                 bandwidth,
                 call_s: _,
+                via: _,
             } => self.connect(c, conn, &remote, as_call, bandwidth, id),
             Request::Send { link, data, .. } => match conn.link.as_mut() {
                 Some(l) if l.name == link => {

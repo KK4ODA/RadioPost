@@ -148,6 +148,9 @@ pub struct Options {
     /// On a channel a gateway scans (RP-5 §4.4, `scan_s`), how long the call's tries must keep
     /// starting to find it there: asked of a modem with `caps.call_s` (RP-4 §4).
     pub call_s: Option<u64>,
+    /// The digipeaters a station call goes through, in order, with `caps.via` (RP-4 §4): empty
+    /// for a direct call.
+    pub via: Vec<String>,
     /// The longest the adapter may say nothing before the session is given up (RP-3 §8).
     pub quiet: Duration,
     /// Set, it stops a station listening for a call: how a program's window says "stop".
@@ -277,6 +280,7 @@ impl Options {
             dial_hz: None,
             tune_back: true,
             call_s: None,
+            via: Vec::new(),
             quiet: QUIET,
             stop: None,
             hang_up: None,
@@ -1991,14 +1995,20 @@ fn place(
     modem: &mut Modem,
     remote: &str,
     (bandwidth, call_s): (Option<i64>, Option<u64>),
+    via: &[String],
     hang_up: Option<&HangUp>,
     report: &mut Report,
     say: &mut dyn FnMut(&str),
 ) -> Result<Option<Event>, Error> {
-    let connect = modem.host.connect_lasting(remote, None, bandwidth, call_s);
+    let connect = modem.host.connect_via(remote, None, bandwidth, call_s, via);
     let id = connect.get("id").cloned();
     modem.ask(&connect)?;
-    say_at(say, &format!("calling {remote}"), bandwidth);
+    let calling = if via.is_empty() {
+        format!("calling {remote}")
+    } else {
+        format!("calling {remote} via {}", via.join(", "))
+    };
+    say_at(say, &calling, bandwidth);
     modem.polling(|modem| {
         let mut spoke = Instant::now();
         // when the operator's word went to the modem as `abort`
@@ -2097,7 +2107,7 @@ fn call_on(
         ..Report::default()
     };
     let hang_up = opts.hang_up.as_ref();
-    let Some(connected) = place(modem, remote, asked, hang_up, &mut report, say)? else {
+    let Some(connected) = place(modem, remote, asked, &opts.via, hang_up, &mut report, say)? else {
         return Ok(report);
     };
     let now = opts.now();

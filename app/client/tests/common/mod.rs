@@ -144,6 +144,7 @@ fn loopback_caps(
         beacon: beacons,
         position: beacons,
         arriving: false,
+        via: 0,
     };
     let station = |name: &str, prefix: &str| StationConfig {
         name: name.into(),

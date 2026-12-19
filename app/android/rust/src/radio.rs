@@ -579,16 +579,21 @@ impl Radio {
         dial_hz: u64,
         scan_s: Option<u64>,
     ) -> Result<String, PhoneError> {
-        self.call(&callsign, Kind::Gateway, Some(dial_hz), scan_s)
+        self.call(&callsign, Kind::Gateway, Some(dial_hz), scan_s, None)
     }
 
-    /// Calls the station `callsign` (P2P) on `dial_hz`, or where the radio is.
+    /// Calls the station `callsign` (P2P) on `dial_hz`, or where the radio is, through the
+    /// digipeater `via` when one is named (Aether FM's, its ADR-0152).
     pub fn call_station(
         &self,
         callsign: String,
         dial_hz: Option<u64>,
+        via: Option<String>,
     ) -> Result<String, PhoneError> {
-        self.call(&callsign, Kind::Station, dial_hz, None)
+        let via = via
+            .map(|v| v.trim().to_ascii_uppercase())
+            .filter(|v| !v.is_empty());
+        self.call(&callsign, Kind::Station, dial_hz, None, via)
     }
 
     /// Ends the call or session under way: `now` aborts, else it closes when what is under way
@@ -673,6 +678,7 @@ impl Radio {
         kind: Kind,
         dial_hz: Option<u64>,
         scan_s: Option<u64>,
+        via: Option<String>,
     ) -> Result<String, PhoneError> {
         if !self.running() {
             return Err(failed("start the radio first"));
@@ -691,11 +697,15 @@ impl Radio {
             opts.dial_hz = dial_hz;
             opts.tune_back = false;
             opts.call_s = scan_s;
+            opts.via = via.iter().cloned().collect();
             self.hang_up.clear();
             if let Ok(mut s) = self.shared.lock() {
                 s.calling = Some(remote.clone());
                 s.say(&format!(
-                    "calling {remote}{}",
+                    "calling {remote}{}{}",
+                    via.as_ref()
+                        .map(|v| format!(" via {v}"))
+                        .unwrap_or_default(),
                     dial_hz
                         .map(|h| format!(" on {}", mhz(h)))
                         .unwrap_or_default()

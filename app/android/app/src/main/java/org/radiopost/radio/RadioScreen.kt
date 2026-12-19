@@ -68,6 +68,7 @@ fun RadioScreen() {
     var opened by remember { mutableStateOf<RadioMessage?>(null) }
     var peer by remember { mutableStateOf(prefs.getString("peer", "") ?: "") }
     var p2pMhz by remember { mutableStateOf(prefs.getString("p2p_mhz", "") ?: "") }
+    var via by remember { mutableStateOf(prefs.getString("via", "") ?: "") }
     var level by remember { mutableFloatStateOf(prefs.getFloat("tx_db", -20f)) }
     var tick by remember { mutableStateOf(0) }
 
@@ -170,10 +171,12 @@ fun RadioScreen() {
             OutlinedTextField(p2pMhz, { p2pMhz = it.trim(); prefs.edit().putString("p2p_mhz", p2pMhz).apply() },
                 Modifier.weight(1f), label = { Text("MHz (optional)") }, singleLine = true)
         }
+        OutlinedTextField(via, { via = it.trim().uppercase(); prefs.edit().putString("via", via).apply() },
+            Modifier.fillMaxWidth(), label = { Text("Via digipeater (optional)") }, singleLine = true)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = {
                 val hz = p2pMhz.toDoubleOrNull()?.let { (it * 1e6).toULong() }
-                work { radio.callStation(peer, hz) }
+                work { radio.callStation(peer, hz, via.ifEmpty { null }) }
             }, enabled = running && peer.isNotEmpty() && s?.calling == null) { Text("Call") }
             Text("Listen for P2P")
             Switch(s?.listening == true, { on -> radio.listen(on) }, enabled = running)

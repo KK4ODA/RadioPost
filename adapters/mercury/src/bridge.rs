@@ -684,6 +684,7 @@ impl Bridge {
             position: false,
             // the modem's PENDING and CANCELPENDING bracket a call it is answering
             arriving: true,
+            via: 0,
         };
         out.push(Out::Host(answer_with(
             "hello",
@@ -804,7 +805,8 @@ impl Bridge {
                 as_call,
                 bandwidth,
                 call_s,
-            } => self.on_connect(&remote, as_call, (bandwidth, call_s), rid, &mut out),
+                via,
+            } => self.on_connect(&remote, as_call, (bandwidth, call_s, &via), rid, &mut out),
             Request::Send {
                 link,
                 data,
@@ -908,12 +910,16 @@ impl Bridge {
         &mut self,
         remote: &str,
         as_call: Option<String>,
-        (bandwidth, call_s): (Option<i128>, Option<u64>),
+        (bandwidth, call_s, via): (Option<i128>, Option<u64>, &[String]),
         rid: Option<Value>,
         out: &mut Vec<Out>,
     ) {
         let rid_ref = rid.as_ref();
         let refuse = |code: &str, text: &str| Out::Host(error(rid_ref, code, text));
+        if !via.is_empty() {
+            out.push(refuse("unsupported", "no digipeaters on Mercury"));
+            return;
+        }
         let Some(first) = self.callsigns.first() else {
             out.push(refuse("refused", "no callsigns yet"));
             return;

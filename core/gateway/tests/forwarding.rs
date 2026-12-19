@@ -58,6 +58,7 @@ fn air_dialled(dial_hz: Option<u64>) -> (Server, SocketAddr, SocketAddr, SocketA
         beacon: false,
         position: false,
         arriving: false,
+        via: 0,
     };
     let station = |name: &str, prefix: &str| StationConfig {
         name: name.into(),

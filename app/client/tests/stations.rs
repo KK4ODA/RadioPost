@@ -81,6 +81,7 @@ fn stations_heard_before_and_after_the_panel_connects_reach_its_list() {
         beacon: true,
         position: true,
         arriving: false,
+        via: 0,
     };
     let station = |name: &str, prefix: &str| StationConfig {
         name: name.into(),

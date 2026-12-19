@@ -512,6 +512,7 @@ impl TestAdapter {
             beacon: false,
             position: false,
             arriving: false,
+            via: 0,
         };
         let station = |name: &str, prefix: &str, frame| StationConfig {
             name: name.into(),

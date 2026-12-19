@@ -310,7 +310,16 @@ impl Channel {
                 as_call,
                 bandwidth,
                 call_s: _,
-            } => self.on_connect(station, h, &remote, as_call, bandwidth, id),
+                via,
+            } => {
+                if via.is_empty() {
+                    self.on_connect(station, h, &remote, as_call, bandwidth, id);
+                } else {
+                    let name = self.stations[station].hosts[h].name.clone();
+                    let m = error(id, "unsupported", "no digipeaters on this modem");
+                    self.emit(station, &name, m);
+                }
+            }
             Request::Send {
                 link,
                 data,
@@ -1179,6 +1188,7 @@ mod tests {
                 beacon: false,
                 position: false,
                 arriving: false,
+                via: 0,
             },
             prefix: "c".into(),
             frame_bytes: 128,
