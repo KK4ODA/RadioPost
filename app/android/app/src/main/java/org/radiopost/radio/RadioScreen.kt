@@ -199,8 +199,9 @@ fun RadioScreen(message: (String) -> Unit) {
     }
     val project: @Composable () -> Unit = { ProjectPanel(radio, work = ::work) }
     val log: @Composable () -> Unit = { LogPanel() }
+    val signal: @Composable () -> Unit = { SignalPanel(running) }
     // The station and its audio first, then whom to call, then APRS; the log and files last.
-    val first = listOfNotNull(stationPanel, audio.takeIf { running })
+    val first = listOfNotNull(stationPanel, audio.takeIf { running }, signal.takeIf { running })
     val calls = listOf(gateways, direct)
     val fm = if (hf) emptyList() else listOf(aprs, heard)
     val last = listOfNotNull(project.takeIf { running }, log)
@@ -588,8 +589,9 @@ private fun CallScreen(who: String, hangUp: (Boolean) -> Unit) {
                 )
             }
         }
+        val signal: @Composable () -> Unit = { SignalPanel(true, tall = sideBySide) }
         Columns(
-            if (sideBySide) listOf(listOf(head), listOf(latest)) else listOf(listOf(head, latest)),
+            if (sideBySide) listOf(listOf(head, latest), listOf(signal)) else listOf(listOf(head, signal, latest)),
             Modifier.fillMaxSize().background(Ink.page).verticalScroll(rememberScrollState()).padding(20.dp),
         )
     }

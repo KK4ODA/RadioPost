@@ -108,6 +108,35 @@ open class AppScreens {
             "received 2 messages",
         ))
         if (calling != null) set(Live, "callingSince", System.currentTimeMillis() - 83_000)
+        signal(calling)
+    }
+
+    /**
+     * A made-up waterfall and session for the Signal panel: noise, with a data signal in the
+     * channel half the time, and a session's numbers when a call is up. Sample data for the
+     * screenshots only; the app reads the station's own.
+     */
+    private fun signal(calling: String?) {
+        val r = java.util.Random(7)
+        val bin = 48000.0 / 4096
+        org.radiopost.radio.Signal.binHz = bin
+        org.radiopost.radio.Signal.passband = 400.0 to 2600.0
+        org.radiopost.radio.Signal.rows = List(org.radiopost.radio.Signal.ROWS) { y ->
+            val on = calling != null && (y / 14) % 2 == 0
+            DoubleArray(342) { x ->
+                val hz = x * bin
+                val noise = -96 + r.nextGaussian() * 2.5 - (if (hz > 3000) (hz - 3000) / 60 else 0.0)
+                if (on && hz in 500.0..2500.0) noise + 24 + r.nextGaussian() * 2 else noise
+            }
+        }
+        val now = System.currentTimeMillis()
+        org.radiopost.radio.Signal.metrics = if (calling == null) org.radiopost.radio.Signal.Metrics(
+            null, null, 0.0, null, null, null, null, null, false,
+        ) else org.radiopost.radio.Signal.Metrics(18.4, 15.1, 412.0, 9, 7, null, 0, calling, false)
+        org.radiopost.radio.Signal.history = if (calling == null) emptyList() else List(83) { i ->
+            org.radiopost.radio.Signal.Point(now - (82 - i) * 1000L, if (i < 12) 0.0 else 300.0 + 140 * Math.sin(i / 9.0),
+                17.0 + 2 * Math.sin(i / 7.0), if (i < 12) null else 14.5 + 1.5 * Math.cos(i / 6.0))
+        }
     }
 
     /** Lets a tap's state change through: the snapshot applied, then a second of frames. */
