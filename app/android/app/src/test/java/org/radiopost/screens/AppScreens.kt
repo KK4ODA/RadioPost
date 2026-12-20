@@ -61,6 +61,7 @@ open class AppScreens {
     private fun seed(calling: String? = null, running: Boolean = false) {
         compose.mainClock.autoAdvance = false
         Live.sample = true
+        org.radiopost.radio.BluetoothTnc.sample(null, null)
         val m = model()
         set(m, "account", Account(true, "kk4oda@radiopost.org", "KK4ODA", 7UL, (now + 75 * 86400).toULong(), 75UL,
             "https://api.radiopost.org", "https://po.radiopost.org/jmap", 6u, 1u))
@@ -195,6 +196,14 @@ open class AppScreens {
     }
     @Test fun radioOff() { seed(); tap("Radio"); shot("04-radio-off") }
     @Test fun radioOn() { seed(running = true); tap("Radio"); live(null, true); shot("05-radio-on") }
+    /** APRS through a radio's own TNC: the panel says it is connected and the APRS panel drops the frequency switch. */
+    @Test fun radioTnc() {
+        seed(running = true)
+        org.radiopost.radio.BluetoothTnc.sample("TH-D74", "connected: APRS goes through TH-D74")
+        tap("Radio"); live(null, true)
+        org.junit.Assert.assertTrue(compose.onAllNodesWithText("Disconnect TH-D74").fetchSemanticsNodes().isNotEmpty())
+        shot("05b-radio-tnc")
+    }
     @Test fun inCall() { seed(calling = "N1CALL-10", running = true); tap("Radio"); live("N1CALL-10", true); shot("06-in-call") }
     @Test fun settings() { seed(); tap("Settings"); shot("07-settings") }
     /** A grid square kept on Settings shows at once in the strip at the top, which had read "no grid" until a restart. */

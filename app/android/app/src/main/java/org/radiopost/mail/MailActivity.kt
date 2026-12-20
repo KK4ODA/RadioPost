@@ -561,8 +561,8 @@ private fun AprsMessages(model: MailModel, startTo: String) {
         LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
             if (messages.isEmpty()) item {
                 Text(
-                    "No APRS messages yet. They come and go on ${org.radiopost.radio.AprsBeacons.APRS_MHZ} MHz while the station runs; " +
-                        "say the radio is there on the Radio tab.",
+                    "No APRS messages yet. They come and go on ${org.radiopost.radio.AprsBeacons.APRS_MHZ} MHz while the station runs " +
+                        "(say the radio is there on the Radio tab), or through a radio's TNC connected there.",
                     Modifier.padding(16.dp), color = Ink.second, style = MaterialTheme.typography.bodyMedium,
                 )
             }
@@ -596,7 +596,7 @@ private fun AprsMessages(model: MailModel, startTo: String) {
             OutlinedTextField(text, { text = it.take(67) }, Modifier.weight(1f), label = { Text("Message, 67 at most") }, singleLine = true)
             IconButton(
                 onClick = { model.aprsSend(to, text) { text = "" } },
-                enabled = Live.running && to.isNotBlank() && text.isNotBlank(),
+                enabled = (Live.running || org.radiopost.radio.BluetoothTnc.connected != null) && to.isNotBlank() && text.isNotBlank(),
             ) { Icon(Icons.AutoMirrored.Filled.Send, "Send") }
         }
     }

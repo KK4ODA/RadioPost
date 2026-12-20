@@ -48,7 +48,7 @@ class RadioService : Service() {
     }
 
     override fun onDestroy() {
-        AprsBeacons.stop()
+        if (BluetoothTnc.connected == null) AprsBeacons.stop()
         Station.stop()
         wake?.let { if (it.isHeld) it.release() }
         wake = null

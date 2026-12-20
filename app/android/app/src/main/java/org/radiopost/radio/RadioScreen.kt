@@ -194,6 +194,7 @@ fun RadioScreen(message: (String) -> Unit) {
     }
     val direct: @Composable () -> Unit = { StationToStation(running) { peer, hz, via -> work { radio.callStation(peer, hz, via) } } }
     val aprs: @Composable () -> Unit = { AprsPanel(running) }
+    val tnc: @Composable () -> Unit = { TncPanel() }
     val heard: @Composable () -> Unit = {
         AprsHeard(running, call = { st -> work { radio.callStation(st.callsign, st.p2pHz, null) } }, message = message)
     }
@@ -203,11 +204,13 @@ fun RadioScreen(message: (String) -> Unit) {
     // The station and its audio first, then whom to call, then APRS; the log and files last.
     val first = listOfNotNull(stationPanel, audio.takeIf { running }, signal.takeIf { running })
     val calls = listOf(gateways, direct)
-    val fm = if (hf) emptyList() else listOf(aprs, heard)
+    // A radio's own TNC carries APRS on either air; on HF its panels show once one is connected.
+    val fm = if (!hf) listOf(tnc, aprs, heard)
+    else if (BluetoothTnc.connected != null) listOf(tnc, aprs, heard) else listOf(tnc)
     val last = listOfNotNull(project.takeIf { running }, log)
     BoxWithConstraints(Modifier.fillMaxSize()) {
     val groups = when (columnsFor(maxWidth)) {
-        3 -> if (hf) listOf(first, calls, last) else listOf(first + log, calls + listOfNotNull(project.takeIf { running }), fm)
+        3 -> if (hf) listOf(first, calls + fm, last) else listOf(first + log, calls + listOfNotNull(project.takeIf { running }), fm)
         2 -> listOf(first + gateways, listOf(direct) + fm + last)
         else -> listOf(first + calls + fm + last)
     }
@@ -456,17 +459,23 @@ private fun AprsPanel(running: Boolean) {
     var tag by remember { mutableStateOf(prefs.getBoolean("aprs_tag", false)) }
     var said by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    val viaTnc = BluetoothTnc.connected != null
     Panel("APRS", trailing = {
-        Text("Radio on ${AprsBeacons.APRS_MHZ}", style = MaterialTheme.typography.titleSmall)
-        Spacer(Modifier.width(8.dp))
-        Switch(onFreq, { onFreq = it; prefs.edit().putBoolean("aprs_freq", it).apply() })
+        if (!viaTnc) {
+            Text("Radio on ${AprsBeacons.APRS_MHZ}", style = MaterialTheme.typography.titleSmall)
+            Spacer(Modifier.width(8.dp))
+            Switch(onFreq, { onFreq = it; prefs.edit().putBoolean("aprs_freq", it).apply() })
+        }
     }) {
-        Text(
+        if (viaTnc) Text(
+            "APRS goes through ${BluetoothTnc.connected}'s own TNC, on the frequency set on the radio.",
+            style = MaterialTheme.typography.bodySmall, color = Ink.second,
+        ) else Text(
             "APRS shares one channel, ${AprsBeacons.APRS_MHZ} MHz. Turn the switch on only while the radio is tuned there: " +
                 "the app cannot tune an HT, and a beacon elsewhere lands on someone's channel.",
             style = MaterialTheme.typography.bodySmall, color = Ink.second,
         )
-        if (AudioWatch.radioName == "FT5D" || AudioWatch.radioName == "ID-52") Text(
+        if (!viaTnc && (AudioWatch.radioName == "FT5D" || AudioWatch.radioName == "ID-52")) Text(
             "Your ${AudioWatch.radioName} has APRS of its own on its second receiver; you may prefer it for beacons and keep this radio on RadioPost's channel.",
             style = MaterialTheme.typography.bodySmall, color = Ink.third,
         )
@@ -495,10 +504,56 @@ private fun AprsPanel(running: Boolean) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = {
                 scope.launch { said = withContext(Dispatchers.IO) { AprsBeacons.sendNow(context) } ?: "position sent" }
-            }, enabled = running && onFreq && fix != null) { Text("Send position now") }
+            }, enabled = (running || viaTnc) && (onFreq || viaTnc) && fix != null) { Text("Send position now") }
             if (AprsBeacons.lastSent > 0) Text("last sent ${ago(AprsBeacons.lastSent)}", style = MaterialTheme.typography.bodySmall, color = Ink.third)
         }
         said?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Ink.action) }
+    }
+}
+
+/** A radio's own TNC over Bluetooth, for APRS: the paired radios, Connect, and how it went. */
+@Composable
+private fun TncPanel() {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
+    var allowed by remember { mutableStateOf(BluetoothTnc.allowed(context)) }
+    var tick by remember { mutableIntStateOf(0) }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { got -> allowed = got; tick++ }
+    val paired = remember(allowed, tick) { BluetoothTnc.paired(context) }
+    var pick by remember { mutableStateOf(prefs.getString("tnc_address", null)) }
+    val connected = BluetoothTnc.connected
+    Panel("Radio's TNC", trailing = {
+        if (connected != null) Tag("connected", Ink.good, Ink.goodBack)
+    }) {
+        if (connected == null) Text(
+            "A TH-D74 or TH-D75, a VR-N76 or VR-N7600, or a UV-PRO makes the APRS packets itself. " +
+                "Pair it in Android's Bluetooth settings, turn its KISS mode on, then connect here. No USB interface needed.",
+            style = MaterialTheme.typography.bodySmall, color = Ink.second,
+        )
+        when {
+            connected != null -> OutlinedButton(onClick = { BluetoothTnc.disconnect(context) }) { Text("Disconnect $connected") }
+            !allowed -> Button(onClick = { ask.launch(Manifest.permission.BLUETOOTH_CONNECT) }) { Text("Allow Bluetooth") }
+            !BluetoothTnc.bluetoothOn(context) -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Bluetooth is off.", style = MaterialTheme.typography.bodyMedium, color = Ink.second)
+                TextButton(onClick = { tick++ }) { Text("Look again") }
+            }
+            paired.isEmpty() -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("No paired radio yet.", style = MaterialTheme.typography.bodyMedium, color = Ink.second)
+                TextButton(onClick = { tick++ }) { Text("Look again") }
+            }
+            else -> {
+                Label("Paired")
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (d in paired) Pill(d.name, pick == d.address, { pick = d.address })
+                }
+                val device = paired.firstOrNull { it.address == pick }
+                Button(onClick = { device?.let { BluetoothTnc.connect(context, it) } }, enabled = device != null && !BluetoothTnc.connecting) {
+                    Text(if (BluetoothTnc.connecting) "Connecting…" else "Connect")
+                }
+            }
+        }
+        BluetoothTnc.line?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = if (connected != null) Ink.second else Ink.action) }
     }
 }
 
@@ -506,7 +561,10 @@ private fun AprsPanel(running: Boolean) {
 private fun AprsHeard(running: Boolean, call: (uniffi.radiopost_android.AprsStation) -> Unit, message: (String) -> Unit) {
     val heard = Live.heard
     Panel("APRS heard", trailing = { Text("${heard.size}", style = MaterialTheme.typography.labelSmall, color = Ink.third) }) {
-        if (heard.isEmpty()) Text("Nothing heard yet. The station hears APRS whenever the radio is on ${AprsBeacons.APRS_MHZ} MHz.", style = MaterialTheme.typography.bodySmall, color = Ink.second)
+        if (heard.isEmpty()) Text(
+            if (BluetoothTnc.connected != null) "Nothing heard yet through ${BluetoothTnc.connected}."
+            else "Nothing heard yet. The station hears APRS whenever the radio is on ${AprsBeacons.APRS_MHZ} MHz.",
+            style = MaterialTheme.typography.bodySmall, color = Ink.second)
         for ((i, st) in heard.take(30).withIndex()) {
             if (i > 0) HorizontalDivider(color = Ink.hairline)
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {

@@ -29,12 +29,18 @@ object AprsBeacons {
 
     fun stop() { running = false }
 
+    /** A radio's own TNC keeps its own APRS frequency; through the sound card the user says so. */
+    fun onFrequency(prefs: android.content.SharedPreferences) =
+        BluetoothTnc.connected != null || prefs.getBoolean("aprs_freq", false)
+
     private fun tick(context: Context) {
         val prefs = context.getSharedPreferences("radio", Context.MODE_PRIVATE)
         val every = prefs.getInt("aprs_every_min", 0)
-        if (every == 0 || !prefs.getBoolean("aprs_freq", false)) return
-        val st = Station.radioOf(context).state()
-        if (!st.running || st.calling != null) return
+        if (every == 0 || !onFrequency(prefs)) return
+        if (BluetoothTnc.connected == null) {
+            val st = Station.radioOf(context).state()
+            if (!st.running || st.calling != null) return
+        }
         if (System.currentTimeMillis() - lastSent < every * 60_000L) return
         sendNow(context)
     }
@@ -42,7 +48,7 @@ object AprsBeacons {
     /** Sends a position beacon now; what to tell the user, or null when it went. */
     fun sendNow(context: Context): String? {
         val prefs = context.getSharedPreferences("radio", Context.MODE_PRIVATE)
-        if (!prefs.getBoolean("aprs_freq", false)) return "put the radio on $APRS_MHZ MHz first, and say so with the switch"
+        if (!onFrequency(prefs)) return "put the radio on $APRS_MHZ MHz first, and say so with the switch"
         val fix = Where.fix ?: return "no position yet: press Use GPS on the Settings tab"
         val radio = Station.radioOf(context)
         val precision = prefs.getString("aprs_precision", "grid6") ?: "grid6"

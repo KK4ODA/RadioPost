@@ -83,6 +83,21 @@ impl Ptt for AppPtt {
 
 /// The radio's CAT port, done by the app: the serial data of the interface's CP210x (the
 /// DigiRig Mobile's), which the app holds since Android gives USB devices to apps only.
+/// A radio's own TNC, reached by the app over Bluetooth: KISS bytes out to it.
+#[uniffi::export(with_foreign)]
+pub trait Tnc: Send + Sync {
+    /// Send these bytes to the radio; `None` when sent, or why not.
+    fn write(&self, bytes: Vec<u8>) -> Option<String>;
+    /// The radio, in a few words, for the log.
+    fn describe(&self) -> String;
+}
+
+/// A radio's TNC in use: where the bytes go and the stream read from it.
+struct TncLink {
+    port: Arc<dyn Tnc>,
+    link: crate::tnc::Link,
+}
+
 #[uniffi::export(with_foreign)]
 pub trait CatPort: Send + Sync {
     /// Send these bytes; `None` when sent, or why not.
@@ -448,6 +463,8 @@ pub struct Radio {
     aprs: Arc<Mutex<Book>>,
     /// The setup the station runs on.
     setup: Mutex<Option<StationSetup>>,
+    /// A radio's own TNC, when one is connected: APRS then goes through it, not the station.
+    tnc: Arc<Mutex<Option<TncLink>>>,
 }
 
 fn station_dir(home: &Path) -> PathBuf {
@@ -676,6 +693,7 @@ impl Radio {
             shared: Arc::new(Mutex::new(Shared::default())),
             mailbox: Mutex::new(()),
             aprs: Arc::new(Mutex::new(Book::open(Path::new(&home)))),
+            tnc: Arc::new(Mutex::new(None)),
             setup: Mutex::new(None),
         })
     }
@@ -770,9 +788,10 @@ impl Radio {
             .map_err(failed)?;
         *self.station.lock().map_err(failed)? = Some(thread);
         let (book, shared, me) = (Arc::clone(&self.aprs), Arc::clone(&self.shared), callsign);
+        let tnc = Arc::clone(&self.tnc);
         let _ = std::thread::Builder::new()
             .name("aprs".into())
-            .spawn(move || hear_aprs(&aprs_stop, &book, &shared, &me));
+            .spawn(move || hear_aprs(&aprs_stop, &book, &shared, &tnc, &me));
         Ok(())
     }
 
@@ -1252,7 +1271,12 @@ impl Radio {
         let precision = Precision::of(&precision)
             .ok_or_else(|| failed("precision is exact, grid6 or grid4"))?;
         let me = self.callsign()?;
-        send_aprs(&me, &aprs::position_info(lat, lon, precision, &comment)).map_err(failed)?;
+        send_routed(
+            &self.tnc,
+            &me,
+            &aprs::position_info(lat, lon, precision, &comment),
+        )
+        .map_err(failed)?;
         if let Ok(mut s) = self.shared.lock() {
             s.say("APRS position sent");
         }
@@ -1274,7 +1298,7 @@ impl Radio {
             .lock()
             .map_err(failed)?
             .outgoing(&me, &to, text.trim(), now());
-        send_aprs(&me, &info).map_err(failed)
+        send_routed(&self.tnc, &me, &info).map_err(failed)
     }
 
     /// The APRS stations heard, newest first, with distance and bearing from `lat`, `lon`.
@@ -1291,6 +1315,61 @@ impl Radio {
             .lock()
             .map(|b| b.messages.iter().cloned().collect())
             .unwrap_or_default()
+    }
+
+    /// Sends APRS through a radio's own TNC from now on (its KISS mode, over Bluetooth), the
+    /// station or no station. Needs the phone enrolled: the frames go as its callsign.
+    pub fn tnc_attach(&self, port: Arc<dyn Tnc>) -> Result<(), PhoneError> {
+        self.callsign()?;
+        let name = port.describe();
+        *self.tnc.lock().map_err(failed)? = Some(TncLink {
+            port,
+            link: crate::tnc::Link::default(),
+        });
+        if let Ok(mut s) = self.shared.lock() {
+            s.say(&format!("APRS through {name}"));
+        }
+        Ok(())
+    }
+
+    /// Stops using the radio's TNC: APRS goes through the station again.
+    pub fn tnc_detach(&self, why: Option<String>) {
+        let gone = self.tnc.lock().ok().and_then(|mut t| t.take());
+        if let (Some(t), Ok(mut s)) = (gone, self.shared.lock()) {
+            s.say(&match why {
+                Some(w) => format!("{} disconnected: {w}", t.port.describe()),
+                None => format!("{} disconnected", t.port.describe()),
+            });
+        }
+    }
+
+    /// Bytes the radio's TNC sent (empty on a tick, about every two seconds): frames heard go
+    /// into the APRS book, messages to this station are acknowledged, and messages not yet
+    /// acknowledged go again when due.
+    pub fn tnc_heard(&self, bytes: Vec<u8>) {
+        let Ok(me) = self.callsign() else { return };
+        let (heard, port) = {
+            let Ok(mut t) = self.tnc.lock() else { return };
+            let Some(t) = t.as_mut() else { return };
+            let Ok(mut book) = self.aprs.lock() else {
+                return;
+            };
+            (
+                t.link.heard(&bytes, &mut book, &me, now()),
+                Arc::clone(&t.port),
+            )
+        };
+        let mut said = heard.said;
+        for frame in heard.replies {
+            if let Some(why) = port.write(frame) {
+                said.push(format!("APRS frame not sent to the radio's TNC: {why}"));
+            }
+        }
+        if let Ok(mut s) = self.shared.lock() {
+            for line in &said {
+                s.say(line);
+            }
+        }
     }
 
     /// Turns P2P listening on or off: while on, calls to this callsign are answered, one after
@@ -1496,6 +1575,23 @@ pub fn set_engine(dir: String) -> Option<String> {
     why
 }
 
+/// Puts an APRS frame with `info` on the air as `me`: through the radio's TNC when one is
+/// connected, else through the station.
+fn send_routed(tnc: &Mutex<Option<TncLink>>, me: &str, info: &str) -> Result<(), String> {
+    let port = tnc
+        .lock()
+        .map_err(|e| e.to_string())?
+        .as_ref()
+        .map(|t| Arc::clone(&t.port));
+    match port {
+        Some(p) => match p.write(crate::tnc::frame_of(me, info)?) {
+            None => Ok(()),
+            Some(why) => Err(format!("the radio's TNC: {why}")),
+        },
+        None => send_aprs(me, info),
+    }
+}
+
 /// Puts an APRS frame with `info` on the air as `me`: plain AX.25 as 1200 Bd packet.
 fn send_aprs(me: &str, info: &str) -> Result<(), String> {
     let frame = aether_packet::ax25::ui_frame(me, aprs::TOCALL, info.as_bytes(), &aprs::PATH)
@@ -1507,7 +1603,13 @@ fn send_aprs(me: &str, info: &str) -> Result<(), String> {
 
 /// Hears the station's `packet` events while it runs: APRS frames into the book, an
 /// acknowledgement for each message to `me`, and messages not yet acknowledged sent again.
-fn hear_aprs(stop: &AtomicBool, book: &Mutex<Book>, shared: &Mutex<Shared>, me: &str) {
+fn hear_aprs(
+    stop: &AtomicBool,
+    book: &Mutex<Book>,
+    shared: &Mutex<Shared>,
+    tnc: &Mutex<Option<TncLink>>,
+    me: &str,
+) {
     use base64::Engine as _;
     use std::net::TcpStream;
     let say = |line: &str| {
@@ -1527,7 +1629,13 @@ fn hear_aprs(stop: &AtomicBool, book: &Mutex<Book>, shared: &Mutex<Shared>, me: 
             continue;
         };
         while !stop.load(Ordering::SeqCst) {
-            let due = book.lock().map(|mut b| b.due(now())).unwrap_or_default();
+            // with a radio's TNC connected, its own ticks send the messages due
+            let through_tnc = tnc.lock().is_ok_and(|t| t.is_some());
+            let due = if through_tnc {
+                Vec::new()
+            } else {
+                book.lock().map(|mut b| b.due(now())).unwrap_or_default()
+            };
             for info in due {
                 if let Err(e) = send_aprs(me, &info) {
                     say(&format!("APRS message not sent again: {e}"));
