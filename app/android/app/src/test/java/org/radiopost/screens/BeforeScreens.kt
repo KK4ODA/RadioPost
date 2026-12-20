@@ -33,7 +33,8 @@ import uniffi.radiopost_android.Summary
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w411dp-h891dp-xxhdpi")
-class BeforeScreens {
+open class BeforeScreens {
+    open val dir = "before"
     @get:Rule val compose = createAndroidComposeRule<MailActivity>()
 
     private fun model(): MailModel =
@@ -82,7 +83,7 @@ class BeforeScreens {
 
     private fun shot(name: String) {
         compose.mainClock.advanceTimeByFrame()
-        compose.onRoot().captureRoboImage("build/outputs/roborazzi/before/$name.png")
+        compose.onRoot().captureRoboImage("build/outputs/roborazzi/$dir/$name.png")
     }
 
     private fun tap(text: String, substring: Boolean = false) {

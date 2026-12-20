@@ -347,3 +347,435 @@ fun AGateways(c: Palette) = PhoneFrame(c.ground, c.ink) {
         }
     }
 }
+
+// ---- Concept A on a tablet (Galaxy Tab A9+, 1280 x 800 dp) ----------------------------------
+// Rules: a navigation rail in place of the bottom bar; panes side by side so a screen fits
+// without scrolling; a button is as wide as its words; a field as wide as what it holds; a
+// line of text no wider than about 70 characters.
+
+private val ButtonH = 40.dp
+
+@Composable
+private fun Btn(c: Palette, text: String, primary: Boolean = false, enabled: Boolean = true, danger: Boolean = false) {
+    val ink = when {
+        !enabled -> c.ink3
+        primary -> c.onAccent
+        danger -> c.fault
+        else -> c.ink
+    }
+    Box(
+        Modifier.height(ButtonH)
+            .then(if (primary && enabled) Modifier.background(c.accent, androidx.compose.foundation.shape.RoundedCornerShape(4.dp))
+                  else Modifier.border(1.dp, if (danger) c.fault.copy(alpha = 0.6f) else c.hair2, androidx.compose.foundation.shape.RoundedCornerShape(4.dp)))
+            .padding(horizontal = 18.dp),
+        contentAlignment = Alignment.Center,
+    ) { T(text, ink, 14.sp, FontWeight.Medium) }
+}
+
+@Composable
+private fun Field(c: Palette, label: String, value: String, width: Int, mono: Boolean = true) {
+    Column(Modifier.width(width.dp)) {
+        T(label, c.ink3, 12.sp)
+        Spacer(Modifier.height(4.dp))
+        Box(Modifier.fillMaxWidth().height(ButtonH).border(1.dp, c.hair2, androidx.compose.foundation.shape.RoundedCornerShape(4.dp)).padding(horizontal = 10.dp), contentAlignment = Alignment.CenterStart) {
+            if (value.isEmpty()) T("", c.ink3) else T(value, c.ink, 15.sp, family = if (mono) PlexMono else Plex)
+        }
+    }
+}
+
+@Composable
+private fun Switch(c: Palette, on: Boolean) {
+    Box(Modifier.width(36.dp).height(20.dp).background(if (on) c.accent else c.sunk, androidx.compose.foundation.shape.RoundedCornerShape(10.dp)).border(1.dp, if (on) c.accent else c.hair2, androidx.compose.foundation.shape.RoundedCornerShape(10.dp)),
+        contentAlignment = if (on) Alignment.CenterEnd else Alignment.CenterStart) {
+        Box(Modifier.padding(3.dp).size(14.dp).background(if (on) c.onAccent else c.ink3, androidx.compose.foundation.shape.CircleShape))
+    }
+}
+
+@Composable
+private fun SwitchRow(c: Palette, text: String, on: Boolean, detail: String? = null) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            T(text, c.ink, 14.sp)
+            if (detail != null) T(detail, c.ink3, 12.sp, lines = 2)
+        }
+        Spacer(Modifier.width(12.dp)); Switch(c, on)
+    }
+}
+
+@Composable
+private fun Choice(c: Palette, options: List<String>, selected: Int) {
+    Row(Modifier.border(1.dp, c.hair2, androidx.compose.foundation.shape.RoundedCornerShape(4.dp))) {
+        options.forEachIndexed { i, o ->
+            if (i > 0) Box(Modifier.width(1.dp).height(34.dp).background(c.hair2))
+            Box(Modifier.height(34.dp).background(if (i == selected) c.sunk else Color.Transparent).padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
+                T(o, if (i == selected) c.ink else c.ink2, 13.sp, if (i == selected) FontWeight.Medium else FontWeight.Normal)
+            }
+        }
+    }
+}
+
+/** A section: a small heading on a hairline, then its body. No card, no box. */
+@Composable
+private fun Section(c: Palette, title: String, aside: String? = null, body: @Composable () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(bottom = 22.dp)) {
+        Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalAlignment = Alignment.Bottom) {
+            T(title, c.ink2, 13.sp, FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            if (aside != null) T(aside, c.ink3, 12.sp)
+        }
+        Hair(c)
+        Spacer(Modifier.height(8.dp))
+        body()
+    }
+}
+
+@Composable
+private fun Rail(c: Palette, selected: Int) {
+    Row(Modifier.fillMaxHeight()) {
+        Column(Modifier.width(88.dp).fillMaxHeight().background(c.ground).padding(top = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.size(52.dp).background(c.accent, androidx.compose.foundation.shape.RoundedCornerShape(4.dp)), contentAlignment = Alignment.Center) {
+                Icon(Icons.Outlined.Edit, "Write", Modifier.size(22.dp), tint = c.onAccent)
+            }
+            Spacer(Modifier.height(4.dp)); T("Write", c.ink2, 12.sp)
+            Spacer(Modifier.height(28.dp))
+            listOf(Icons.Outlined.Mail to "Mail", Icons.Outlined.CellTower to "Stations", Icons.Outlined.Radio to "Radio", Icons.Outlined.Settings to "Settings")
+                .forEachIndexed { i, (icon, label) ->
+                    val on = i == selected
+                    Column(Modifier.padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(Modifier.width(56.dp).height(30.dp).background(if (on) c.sunk else Color.Transparent, androidx.compose.foundation.shape.RoundedCornerShape(15.dp)), contentAlignment = Alignment.Center) {
+                            Icon(icon, null, Modifier.size(22.dp), tint = if (on) c.accent else c.ink3)
+                        }
+                        Spacer(Modifier.height(3.dp))
+                        T(label, if (on) c.accent else c.ink3, 12.sp, if (on) FontWeight.Medium else FontWeight.Normal)
+                    }
+                }
+        }
+        Box(Modifier.width(1.dp).fillMaxHeight().background(c.hair))
+    }
+}
+
+@Composable
+fun TabletFrame(c: Palette, content: @Composable () -> Unit) {
+    Column(Modifier.fillMaxSize().background(c.ground)) {
+        Row(Modifier.fillMaxWidth().height(24.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            T("14:32", c.ink, 12.sp, FontWeight.Medium); Spacer(Modifier.weight(1f)); T("USB  ·  Wi-Fi  ·  82 %", c.ink2, 12.sp)
+        }
+        Box(Modifier.weight(1f).fillMaxWidth()) { content() }
+    }
+}
+
+/** The screen's own top bar on a tablet: title left, the station in words on the right. */
+@Composable
+private fun TabletTop(c: Palette, title: String, shape: Shape, color: Color, words: String, detail: String) {
+    Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
+        T(title, c.ink, 20.sp, FontWeight.Medium, modifier = Modifier.weight(1f))
+        StatusShape(shape, color); Spacer(Modifier.width(8.dp))
+        T(words, c.ink, 13.sp, FontWeight.Medium); Spacer(Modifier.width(8.dp))
+        T(detail, c.ink3, 13.sp, family = PlexMono)
+    }
+    Hair(c)
+}
+
+@Composable
+fun AMailTablet(c: Palette, listWidth: Int = 380) = TabletFrame(c) {
+    Row(Modifier.fillMaxSize()) {
+        Rail(c, 0)
+        Column(Modifier.weight(1f)) {
+            TabletTop(c, "Mail", Shape.LISTENING, c.listen, "Listening", "N1CALL-10  145.530")
+            Row(Modifier.weight(1f)) {
+                Column(Modifier.width(listWidth.dp).fillMaxHeight()) {
+                    FolderTabs(c, listOf("Inbox", "Outbox  3", "Sent"), 0)
+                    Sample.inbox.forEachIndexed { i, m ->
+                        Box(Modifier.background(if (i == 1) c.sunk else Color.Transparent)) { Column { MailRow(c, m) } }
+                    }
+                }
+                Box(Modifier.width(1.dp).fillMaxHeight().background(c.hair))
+                val m = Sample.inbox[1]
+                Column(Modifier.weight(1f).padding(horizontal = 40.dp, vertical = 24.dp)) {
+                    Column(Modifier.width(620.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            T("Priority", c.caution, 13.sp, FontWeight.Medium, modifier = Modifier.weight(1f))
+                            Btn(c, "Reply"); Spacer(Modifier.width(8.dp)); Btn(c, "Forward")
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        T(m.subject, c.ink, 24.sp, FontWeight.Medium, lines = 2)
+                        Spacer(Modifier.height(12.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            T(m.fromName!!, c.ink, 15.sp, FontWeight.Medium); Spacer(Modifier.width(8.dp)); T(m.from, c.ink3, 13.sp, family = PlexMono)
+                            Spacer(Modifier.weight(1f)); WayGlyph(Way.INTERNET, c.ink3, 13.dp); Spacer(Modifier.width(6.dp))
+                            T("By Internet  ·  today 13:05", c.ink3, 13.sp)
+                        }
+                        Spacer(Modifier.height(16.dp)); Hair(c); Spacer(Modifier.height(16.dp))
+                        T(
+                            "Shelter at the high school opened at 14:00 with 42 occupants. The generator is running and water is fine. " +
+                                "We need cots and two more radio operators for the night shift. Please confirm by 18:00.",
+                            c.ink, 16.sp, lines = 12,
+                        )
+                        Spacer(Modifier.height(20.dp))
+                        Row(Modifier.width(360.dp).border(1.dp, c.hair2).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) { T("ICS-213 General message", c.ink, 14.sp, FontWeight.Medium); T("Form, 9 fields", c.ink3, 13.sp) }
+                            T("Open", c.accent, 14.sp, FontWeight.Medium)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LayersIdle(c: Palette) {
+    Layer(c, "Modem", Shape.STOPPED, c.none, "Not running", "${Live.modem} starts with the station")
+    Layer(c, "Radio link", Shape.LISTENING, c.listen, "Interface found", "${Live.interfaceName} on USB; ${Live.radio} picked")
+    Layer(c, "Gateway", Shape.STOPPED, c.none, "None", "No call yet")
+    Layer(c, "Internet", Shape.LISTENING, c.listen, "Wi-Fi", "Post office reached 2 min ago")
+}
+
+@Composable
+private fun GatewayPick(c: Palette) {
+    Sample.gateways.forEachIndexed { i, g ->
+        Row(Modifier.fillMaxWidth().background(if (i == 0) c.sunk else Color.Transparent).padding(horizontal = 8.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(16.dp).border(1.5.dp, if (i == 0) c.accent else c.hair2, androidx.compose.foundation.shape.CircleShape), contentAlignment = Alignment.Center) {
+                if (i == 0) Box(Modifier.size(8.dp).background(c.accent, androidx.compose.foundation.shape.CircleShape))
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    T(g.callsign, c.ink, 15.sp, FontWeight.Medium, PlexMono); Spacer(Modifier.width(8.dp)); T(g.mhz, c.ink2, 13.sp, family = PlexMono)
+                }
+                T(listOfNotNull(g.air, g.note, g.lastWorked?.let { "worked $it" }).joinToString("  ·  "), c.ink3, 12.sp)
+            }
+            T("${g.km} km ${g.bearing}", c.ink2, 13.sp, family = PlexMono)
+        }
+    }
+}
+
+@Composable
+private fun StationToStation(c: Palette) {
+    Row(verticalAlignment = Alignment.Bottom) {
+        Field(c, "Callsign", "", 130); Spacer(Modifier.width(10.dp))
+        Field(c, "MHz", "145.530", 100); Spacer(Modifier.width(10.dp))
+        Field(c, "Via digipeater", "", 130); Spacer(Modifier.width(10.dp))
+        Btn(c, "Call", enabled = false)
+    }
+    SwitchRow(c, "Listen for calls", false, "Answers a station calling KK4ODA while the station runs")
+}
+
+@Composable
+private fun AprsBlock(c: Palette) {
+    SwitchRow(c, "Radio is on 144.390", false, "APRS needs the HT tuned there; the app cannot tune it")
+    Row(Modifier.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        T("Beacon", c.ink2, 13.sp, modifier = Modifier.width(72.dp)); Choice(c, listOf("Off", "10", "20", "30"), 0); Spacer(Modifier.width(8.dp)); T("min", c.ink3, 13.sp)
+    }
+    Row(Modifier.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        T("Position", c.ink2, 13.sp, modifier = Modifier.width(72.dp)); Choice(c, listOf("Exact", "Grid 6", "Grid 4"), 1)
+    }
+    SwitchRow(c, "Say my P2P channel in the comment", false)
+    Btn(c, "Send position now", enabled = false)
+}
+
+@Composable
+fun ARadioIdleTablet(c: Palette) = TabletFrame(c) {
+    Row(Modifier.fillMaxSize()) {
+        Rail(c, 2)
+        Column(Modifier.weight(1f)) {
+            TabletTop(c, "Radio", Shape.STOPPED, c.none, "Station off", Live.radio)
+            Row(Modifier.weight(1f).padding(start = 24.dp, end = 24.dp, top = 20.dp), horizontalArrangement = Arrangement.spacedBy(32.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Section(c, "Station") {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Btn(c, "Start station", primary = true); Spacer(Modifier.width(12.dp))
+                            T("${Live.radio} on ${Live.interfaceName}", c.ink2, 13.sp)
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Column(Modifier.padding(start = 0.dp)) { LayersIdleCompact(c) }
+                    }
+                    Section(c, "Log", "All") {
+                        listOf("14:20 station stopped", "14:19 sent 1 message, 412 bytes", "14:18 connected N1CALL-10 at 2400 Hz").forEach { T(it, c.ink3, 12.sp, family = PlexMono) }
+                    }
+                }
+                Column(Modifier.weight(1f)) {
+                    Section(c, "Gateways on FM", "nearest from ${Sample.grid}") {
+                        GatewayPick(c)
+                        Spacer(Modifier.height(10.dp))
+                        Btn(c, "Call N1CALL-10", enabled = false)
+                        T("Start the station to call", c.ink3, 12.sp, modifier = Modifier.padding(top = 4.dp))
+                    }
+                    Section(c, "Station to station") { StationToStation(c) }
+                }
+                Column(Modifier.weight(1f)) {
+                    Section(c, "APRS") { AprsBlock(c) }
+                    Section(c, "APRS heard", "0") { T("Nothing heard yet", c.ink3, 13.sp) }
+                    Section(c, "Files for the project") {
+                        Row(verticalAlignment = Alignment.CenterVertically) { Btn(c, "Record"); Spacer(Modifier.width(8.dp)); Btn(c, "Send to the project") }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LayersIdleCompact(c: Palette) {
+    listOf(
+        Triple("Modem", Shape.STOPPED to c.none, "Not running"),
+        Triple("Radio link", Shape.LISTENING to c.listen, "${Live.interfaceName} on USB"),
+        Triple("Gateway", Shape.STOPPED to c.none, "No call"),
+        Triple("Internet", Shape.LISTENING to c.listen, "Wi-Fi, post office reached"),
+    ).forEach { (name, sc, words) ->
+        Row(Modifier.padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+            T(name, c.ink3, 13.sp, modifier = Modifier.width(84.dp))
+            StatusShape(sc.first, sc.second, 8.dp); Spacer(Modifier.width(8.dp)); T(words, c.ink, 13.sp)
+        }
+    }
+}
+
+@Composable
+fun ARadioIdleTabletPortrait(c: Palette) = TabletFrame(c) {
+    Row(Modifier.fillMaxSize()) {
+        Rail(c, 2)
+        Column(Modifier.weight(1f)) {
+            TabletTop(c, "Radio", Shape.STOPPED, c.none, "Station off", Live.radio)
+            Row(Modifier.weight(1f).padding(start = 24.dp, end = 24.dp, top = 20.dp), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Section(c, "Station") {
+                        Btn(c, "Start station", primary = true)
+                        T("${Live.radio} on ${Live.interfaceName}", c.ink2, 13.sp, modifier = Modifier.padding(vertical = 6.dp))
+                        LayersIdleCompact(c)
+                    }
+                    Section(c, "Gateways on FM", "nearest") {
+                        GatewayPick(c); Spacer(Modifier.height(10.dp)); Btn(c, "Call N1CALL-10", enabled = false)
+                    }
+                    Section(c, "Log", "All") {
+                        listOf("14:20 station stopped", "14:19 sent 1 message, 412 bytes", "14:18 connected N1CALL-10").forEach { T(it, c.ink3, 12.sp, family = PlexMono) }
+                    }
+                }
+                Column(Modifier.weight(1f)) {
+                    Section(c, "Station to station") {
+                        Row(verticalAlignment = Alignment.Bottom) { Field(c, "Callsign", "", 130); Spacer(Modifier.width(10.dp)); Field(c, "MHz", "145.530", 100) }
+                        Spacer(Modifier.height(8.dp))
+                        Row(verticalAlignment = Alignment.Bottom) { Field(c, "Via digipeater", "", 130); Spacer(Modifier.width(10.dp)); Btn(c, "Call", enabled = false) }
+                        SwitchRow(c, "Listen for calls", false)
+                    }
+                    Section(c, "APRS") { AprsBlock(c) }
+                    Section(c, "APRS heard", "0") { T("Nothing heard yet", c.ink3, 13.sp) }
+                    Section(c, "Files for the project") {
+                        Row { Btn(c, "Record"); Spacer(Modifier.width(8.dp)); Btn(c, "Send to the project") }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ARadioCallTablet(c: Palette) = TabletFrame(c) {
+    Row(Modifier.fillMaxSize()) {
+        Rail(c, 2)
+        Column(Modifier.weight(1f)) {
+            TabletTop(c, "Radio", Shape.SESSION, c.session, "In a call", "${Live.gateway}  ${Live.elapsed}")
+            Row(Modifier.weight(1f).padding(start = 24.dp, end = 24.dp, top = 20.dp), horizontalArrangement = Arrangement.spacedBy(32.dp)) {
+                Column(Modifier.weight(1.3f)) {
+                    T("In a call with", c.ink3, 13.sp)
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        T(Live.gateway, c.ink, 40.sp, FontWeight.Medium, PlexMono)
+                        Spacer(Modifier.width(12.dp)); T(Live.elapsed, c.ink3, 18.sp, family = PlexMono, modifier = Modifier.padding(bottom = 6.dp))
+                    }
+                    T("${Live.mhz} MHz  ·  ${Live.air}  ·  sending 2 messages", c.ink2, 15.sp)
+                    Spacer(Modifier.height(12.dp))
+                    Row {
+                        Reading(c, "We hear them", Live.snrHere, "dB", Modifier.weight(1f))
+                        Reading(c, "They hear us", Live.snrThere, "dB", Modifier.weight(1f))
+                        Reading(c, "Rate", Live.rate, "bit/s", Modifier.weight(1.2f))
+                    }
+                    Hair(c)
+                    Layer(c, "Modem", Shape.LISTENING, c.listen, "Running", "${Live.modem} on this tablet")
+                    Layer(c, "Radio link", Shape.SESSION, c.session, "Transmitting", "${Live.interfaceName}, keyed by ${Live.keying}, ${Live.radio}")
+                    Layer(c, "Gateway", Shape.SESSION, c.session, "Connected", "${Live.gateway} answered; ${Live.queued} left to send")
+                    Layer(c, "Internet", Shape.LISTENING, c.listen, "Wi-Fi", "Not used by this call")
+                    Spacer(Modifier.height(16.dp))
+                    Row { Btn(c, "Hang up"); Spacer(Modifier.width(12.dp)); Btn(c, "Abort now", danger = true) }
+                }
+                Column(Modifier.weight(1f)) {
+                    Section(c, "In this call") {
+                        Sample.outgoing.take(2).forEach { m ->
+                            Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) { T(m.subject, c.ink, 14.sp); T(m.to, c.ink3, 12.sp, family = PlexMono) }
+                                val (s, col) = if (m.progress == Progress.ON_AIR) Shape.SESSION to c.session else Shape.NOT_HEARD to c.ink3
+                                StatusShape(s, col, 8.dp); Spacer(Modifier.width(6.dp)); T(m.progress.words, col, 13.sp, FontWeight.Medium)
+                            }
+                        }
+                    }
+                    Section(c, "Receive audio") {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.weight(1f).height(6.dp).background(c.sunk)) { Box(Modifier.fillMaxHeight().fillMaxWidth(0.62f).background(c.ink2)) }
+                            Spacer(Modifier.width(10.dp)); T("${Live.inDb} dBFS", c.ink2, 13.sp, family = PlexMono)
+                        }
+                    }
+                    Section(c, "Log", "All") {
+                        listOf("14:31 call N1CALL-10 on 145.530", "14:31 connected at 2400 Hz", "14:32 sending 2 messages, 2.3 kB", "14:32 rung 6 of 9").forEach { T(it, c.ink3, 12.sp, family = PlexMono) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun KV(c: Palette, k: String, v: String, mono: Boolean = false) {
+    Row(Modifier.padding(vertical = 5.dp)) {
+        T(k, c.ink3, 14.sp, modifier = Modifier.width(140.dp))
+        T(v, c.ink, 14.sp, family = if (mono) PlexMono else Plex)
+    }
+}
+
+@Composable
+fun ASettingsTablet(c: Palette) = TabletFrame(c) {
+    Row(Modifier.fillMaxSize()) {
+        Rail(c, 3)
+        Column(Modifier.weight(1f)) {
+            TabletTop(c, "Settings", Shape.STOPPED, c.none, "Station off", Live.radio)
+            Row(Modifier.weight(1f).padding(start = 24.dp, end = 24.dp, top = 20.dp), horizontalArrangement = Arrangement.spacedBy(40.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Section(c, "You") {
+                        T(Sample.address, c.ink, 16.sp, FontWeight.Medium)
+                        KV(c, "Callsign", Sample.me, true)
+                        KV(c, "Post office", "radiopost.org")
+                        KV(c, "Credential", "valid to 5 Mar 2027 (75 days)")
+                        KV(c, "Mail password", "kept, encrypted")
+                        Spacer(Modifier.height(6.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) { Btn(c, "Renew"); Spacer(Modifier.width(16.dp)); T("Forget the mail password", c.accent, 14.sp, FontWeight.Medium) }
+                    }
+                    Section(c, "Where you are") {
+                        Row(verticalAlignment = Alignment.Bottom) {
+                            Field(c, "Grid square", Sample.grid, 120); Spacer(Modifier.width(10.dp)); Btn(c, "Keep"); Spacer(Modifier.width(8.dp)); Btn(c, "Use GPS")
+                        }
+                        T("Asked only when you press Use GPS. Goes in the station's beacon.", c.ink3, 12.sp, lines = 2, modifier = Modifier.padding(top = 6.dp))
+                    }
+                    Section(c, "Gateway list") {
+                        KV(c, "Gateways kept", "6")
+                        KV(c, "Fetched", "today 09:12")
+                        Btn(c, "Refresh gateways")
+                    }
+                }
+                Column(Modifier.weight(1f)) {
+                    Section(c, "Station") {
+                        Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            T("Radio", c.ink3, 14.sp, modifier = Modifier.width(140.dp)); Choice(c, listOf("FT5D", "ID-52", "Baofeng (K1)"), 0)
+                        }
+                        KV(c, "Interface", "${Live.interfaceName}, keyed by ${Live.keying}")
+                        KV(c, "Modem", Live.modem)
+                        SwitchRow(c, "Keep the station running with the screen off", true)
+                    }
+                    Section(c, "Level by ear") {
+                        T("Plays a guide sound while you set the radio's volume knob.", c.ink2, 13.sp, lines = 2)
+                        Spacer(Modifier.height(8.dp)); Btn(c, "Start level by ear")
+                    }
+                    Section(c, "Updates") {
+                        KV(c, "This version", "0.3.4")
+                        Btn(c, "Check for updates")
+                    }
+                }
+            }
+        }
+    }
+}
