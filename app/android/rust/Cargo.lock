@@ -11,12 +11,12 @@ checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 [[package]]
 name = "aether-chat"
 version = "0.3.0-beta.18"
-source = "git+https://github.com/KK4ODA/aether-hf?rev=62c96d1f6486c4cb7ea285a3745c71c555fca15e#62c96d1f6486c4cb7ea285a3745c71c555fca15e"
+source = "git+https://github.com/KK4ODA/aether-hf?rev=eeb16c2a704f4975e6bf17e3a4048ea686f2f6e7#eeb16c2a704f4975e6bf17e3a4048ea686f2f6e7"
 
 [[package]]
 name = "aether-fec"
 version = "0.3.0-beta.18"
-source = "git+https://github.com/KK4ODA/aether-hf?rev=62c96d1f6486c4cb7ea285a3745c71c555fca15e#62c96d1f6486c4cb7ea285a3745c71c555fca15e"
+source = "git+https://github.com/KK4ODA/aether-hf?rev=eeb16c2a704f4975e6bf17e3a4048ea686f2f6e7#eeb16c2a704f4975e6bf17e3a4048ea686f2f6e7"
 dependencies = [
  "serde_json",
 ]
@@ -24,17 +24,17 @@ dependencies = [
 [[package]]
 name = "aether-link"
 version = "0.3.0-beta.18"
-source = "git+https://github.com/KK4ODA/aether-hf?rev=62c96d1f6486c4cb7ea285a3745c71c555fca15e#62c96d1f6486c4cb7ea285a3745c71c555fca15e"
+source = "git+https://github.com/KK4ODA/aether-hf?rev=eeb16c2a704f4975e6bf17e3a4048ea686f2f6e7#eeb16c2a704f4975e6bf17e3a4048ea686f2f6e7"
 
 [[package]]
 name = "aether-packet"
 version = "0.3.0-beta.18"
-source = "git+https://github.com/KK4ODA/aether-hf?rev=62c96d1f6486c4cb7ea285a3745c71c555fca15e#62c96d1f6486c4cb7ea285a3745c71c555fca15e"
+source = "git+https://github.com/KK4ODA/aether-hf?rev=eeb16c2a704f4975e6bf17e3a4048ea686f2f6e7#eeb16c2a704f4975e6bf17e3a4048ea686f2f6e7"
 
 [[package]]
 name = "aether-phy"
 version = "0.3.0-beta.18"
-source = "git+https://github.com/KK4ODA/aether-hf?rev=62c96d1f6486c4cb7ea285a3745c71c555fca15e#62c96d1f6486c4cb7ea285a3745c71c555fca15e"
+source = "git+https://github.com/KK4ODA/aether-hf?rev=eeb16c2a704f4975e6bf17e3a4048ea686f2f6e7#eeb16c2a704f4975e6bf17e3a4048ea686f2f6e7"
 dependencies = [
  "aether-fec",
  "rustfft",
@@ -44,7 +44,7 @@ dependencies = [
 [[package]]
 name = "aether-phy-fm"
 version = "0.3.0-beta.18"
-source = "git+https://github.com/KK4ODA/aether-hf?rev=62c96d1f6486c4cb7ea285a3745c71c555fca15e#62c96d1f6486c4cb7ea285a3745c71c555fca15e"
+source = "git+https://github.com/KK4ODA/aether-hf?rev=eeb16c2a704f4975e6bf17e3a4048ea686f2f6e7#eeb16c2a704f4975e6bf17e3a4048ea686f2f6e7"
 dependencies = [
  "aether-fec",
  "aether-phy",
@@ -54,7 +54,7 @@ dependencies = [
 [[package]]
 name = "aetherd"
 version = "0.3.0-beta.18"
-source = "git+https://github.com/KK4ODA/aether-hf?rev=62c96d1f6486c4cb7ea285a3745c71c555fca15e#62c96d1f6486c4cb7ea285a3745c71c555fca15e"
+source = "git+https://github.com/KK4ODA/aether-hf?rev=eeb16c2a704f4975e6bf17e3a4048ea686f2f6e7#eeb16c2a704f4975e6bf17e3a4048ea686f2f6e7"
 dependencies = [
  "aether-chat",
  "aether-fec",
@@ -1741,6 +1741,7 @@ dependencies = [
  "radiopost 0.1.0-beta.76",
  "radiopost-api",
  "radiopost-client",
+ "radioprop-geo",
  "serde",
  "serde_json",
  "toml_edit",

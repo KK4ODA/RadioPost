@@ -81,6 +81,232 @@ impl Ptt for AppPtt {
     }
 }
 
+/// The radio's CAT port, done by the app: the serial data of the interface's CP210x (the
+/// DigiRig Mobile's), which the app holds since Android gives USB devices to apps only.
+#[uniffi::export(with_foreign)]
+pub trait CatPort: Send + Sync {
+    /// Send these bytes; `None` when sent, or why not.
+    fn write(&self, bytes: Vec<u8>) -> Option<String>;
+    /// Up to `max` bytes the radio sent, waiting up to `wait_ms` for the first; empty when
+    /// nothing came.
+    fn read(&self, max: u32, wait_ms: u32) -> Vec<u8>;
+    /// Drop what the radio sent and nobody read.
+    fn clear(&self);
+    /// What the port is, for the station's log: "CP2102N at 38400 Bd".
+    fn describe(&self) -> String;
+}
+
+/// [`CatPort`] as the byte stream Aether's CAT keying speaks over.
+struct AppLink(Arc<dyn CatPort>);
+
+impl std::io::Read for AppLink {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        let max = u32::try_from(buffer.len()).unwrap_or(u32::MAX);
+        let got = self.0.read(max, 300);
+        if got.is_empty() {
+            return Err(std::io::ErrorKind::TimedOut.into());
+        }
+        let n = got.len().min(buffer.len());
+        buffer[..n].copy_from_slice(&got[..n]);
+        Ok(n)
+    }
+}
+
+impl std::io::Write for AppLink {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        match self.0.write(bytes.to_vec()) {
+            None => Ok(bytes.len()),
+            Some(why) => Err(std::io::Error::other(why)),
+        }
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl aetherd::ptt::CatLink for AppLink {
+    fn clear_input(&mut self) {
+        self.0.clear();
+    }
+}
+
+/// Keying by the interface's RTS, everything else (the dial, the mode, the meter) by CAT: a
+/// radio whose CAT is on the DigiRig's serial data and whose PTT is on its RTS line.
+struct RtsAndCat {
+    rts: AppPtt,
+    cat: Box<dyn Ptt>,
+}
+
+impl Ptt for RtsAndCat {
+    fn key(&mut self) -> Result<(), PttError> {
+        self.rts.key()
+    }
+    fn unkey(&mut self) -> Result<(), PttError> {
+        self.rts.unkey()
+    }
+    fn describe(&self) -> String {
+        format!("{}; the dial by {}", self.rts.describe(), self.cat.describe())
+    }
+    fn frequency_hz(&mut self) -> Option<u64> {
+        self.cat.frequency_hz()
+    }
+    fn fault(&self) -> Option<String> {
+        self.cat.fault()
+    }
+    fn can_tune(&self) -> bool {
+        self.cat.can_tune()
+    }
+    fn set_frequency_hz(&mut self, hz: u64) -> Result<(), PttError> {
+        self.cat.set_frequency_hz(hz)
+    }
+    fn s_meter(&mut self) -> Option<aetherd::ptt::SMeter> {
+        self.cat.s_meter()
+    }
+    fn reads_meter(&self) -> bool {
+        self.cat.reads_meter()
+    }
+    fn settings(&mut self) -> Vec<(&'static str, String)> {
+        self.cat.settings()
+    }
+    fn radio_transmitting(&mut self) -> Option<bool> {
+        self.cat.radio_transmitting()
+    }
+    fn reads_transmit(&self) -> bool {
+        self.cat.reads_transmit()
+    }
+    fn power_w(&mut self) -> Option<f64> {
+        self.cat.power_w()
+    }
+    fn reads_power(&self) -> bool {
+        self.cat.reads_power()
+    }
+    fn take_notes(&mut self) -> Vec<String> {
+        self.cat.take_notes()
+    }
+    fn rig_mode(&mut self) -> Option<aetherd::ptt::RigMode> {
+        self.cat.rig_mode()
+    }
+    fn reads_mode(&self) -> bool {
+        self.cat.reads_mode()
+    }
+    fn set_rig_mode(
+        &mut self,
+        want: aetherd::ptt::ModeWant,
+    ) -> Result<aetherd::ptt::RigMode, PttError> {
+        self.cat.set_rig_mode(want)
+    }
+    fn request_readings(&mut self, asked: aetherd::ptt::Asked) {
+        self.cat.request_readings(asked);
+    }
+    fn take_readings(&mut self) -> Vec<aetherd::ptt::Readings> {
+        self.cat.take_readings()
+    }
+}
+
+/// How the station is set up: the air, and on HF the radio's CAT and the rules. The app keeps
+/// it (Account, Station) and hands it over at each start.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct StationSetup {
+    /// `fm` (a handheld or an FM mobile) or `hf`.
+    pub air: String,
+    /// On HF: 2300 or 500 Hz.
+    pub bandwidth_hz: u32,
+    /// The rules Aether checks on HF: `us-fcc-part97`, or `none` (another administration's,
+    /// which the operator keeps).
+    pub rules: String,
+    /// The operator's licence class under the US rules: `technician`, `general`, `advanced`,
+    /// `extra`.
+    pub license_class: String,
+    /// The radio's CAT commands: `none`, `yaesu`, `kenwood` or `icom`.
+    pub cat: String,
+    /// An Icom's CI-V address (0x94 for an IC-7300).
+    pub civ_address: u8,
+    /// Key the radio by a CAT command; else by the interface's RTS.
+    pub key_by_cat: bool,
+}
+
+impl StationSetup {
+    fn hf(&self) -> bool {
+        self.air == "hf"
+    }
+
+    fn protocol(&self) -> Option<aetherd::ptt::CatProtocol> {
+        use aetherd::ptt::CatProtocol;
+        match self.cat.as_str() {
+            "yaesu" => Some(CatProtocol::Yaesu),
+            "kenwood" => Some(CatProtocol::Kenwood),
+            "icom" => Some(CatProtocol::Icom {
+                address: self.civ_address,
+            }),
+            _ => None,
+        }
+    }
+}
+
+/// The station's keying for one run: the app's RTS (or VOX, or the CM108), CAT over the app's
+/// port, or RTS with CAT beside it.
+fn keying_for(
+    setup: &StationSetup,
+    keyer: &Arc<dyn Keyer>,
+    cat: Option<&Arc<dyn CatPort>>,
+) -> Result<Box<dyn Ptt>, String> {
+    let rts = AppPtt(Arc::clone(keyer));
+    let (Some(protocol), Some(port), true) = (setup.protocol(), cat, setup.hf()) else {
+        return Ok(Box::new(rts));
+    };
+    let name = port.describe();
+    let ptt = aetherd::ptt::CatPtt::over(
+        &name,
+        Box::new(AppLink(Arc::clone(port))),
+        protocol,
+        aetherd::ptt::CatInput::Data,
+    )
+    .map_err(|e| e.to_string())?;
+    // on a thread of its own, as on a computer: a radio that stops answering must not stop
+    // the modem
+    let cat: Box<dyn Ptt> = Box::new(aetherd::ptt::ThreadedPtt::spawn(ptt));
+    if setup.key_by_cat {
+        Ok(cat)
+    } else {
+        Ok(Box::new(RtsAndCat { rts, cat }))
+    }
+}
+
+/// The setup's settings in the station's file: the air, the HF bandwidth and the rules. `None`
+/// when the file has them already, or does not read as TOML.
+fn with_setup(text: &str, setup: &StationSetup) -> Option<String> {
+    use toml_edit::{DocumentMut, Item, Table, value};
+    let mut doc: DocumentMut = text.parse().ok()?;
+    let before = doc.to_string();
+    for section in ["radio", "regulatory"] {
+        if !doc.contains_table(section) {
+            doc.insert(section, Item::Table(Table::new()));
+        }
+    }
+    let hf = setup.hf();
+    doc["radio"]["air"] = value(if hf { "hf" } else { "fm" });
+    if hf {
+        let hz = if setup.bandwidth_hz == 500 { 500 } else { 2300 };
+        doc["radio"]["bandwidth"] = value(i64::from(hz));
+        let rules = if setup.rules == "none" {
+            "none"
+        } else {
+            "us-fcc-part97"
+        };
+        doc["regulatory"]["profile"] = value(rules);
+        doc["regulatory"]["control"] = value("local");
+        doc["regulatory"]["sideband"] = value("usb");
+        if !setup.license_class.is_empty() {
+            doc["regulatory"]["license_class"] = value(setup.license_class.as_str());
+        }
+    } else {
+        doc["regulatory"]["profile"] = value("none");
+    }
+    let after = doc.to_string();
+    (after != before).then_some(after)
+}
+
 /// What the station is doing, for the screen.
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct RadioState {
@@ -171,6 +397,8 @@ pub struct Radio {
     mailbox: Mutex<()>,
     /// APRS heard and sent (phase 3).
     aprs: Arc<Mutex<Book>>,
+    /// The setup the station runs on.
+    setup: Mutex<Option<StationSetup>>,
 }
 
 fn station_dir(home: &Path) -> PathBuf {
@@ -334,12 +562,22 @@ impl Radio {
             shared: Arc::new(Mutex::new(Shared::default())),
             mailbox: Mutex::new(()),
             aprs: Arc::new(Mutex::new(Book::open(Path::new(&home)))),
+            setup: Mutex::new(None),
         })
     }
 
     /// Starts the station with the enrolled callsign, `grid` (four or six characters, or
     /// empty) and the app's keying. A station already running is left as it is.
-    pub fn start(&self, grid: String, keyer: Arc<dyn Keyer>) -> Result<(), PhoneError> {
+    ///
+    /// `setup` says the air and, on HF, the radio's CAT, which goes over `cat` when the app
+    /// has the interface's serial data.
+    pub fn start(
+        &self,
+        grid: String,
+        keyer: Arc<dyn Keyer>,
+        setup: StationSetup,
+        cat: Option<Arc<dyn CatPort>>,
+    ) -> Result<(), PhoneError> {
         if self.running() {
             return Ok(());
         }
@@ -351,6 +589,13 @@ impl Radio {
                 .operator
         };
         let path = write_station(&station_dir(&self.home), &callsign, &grid).map_err(failed)?;
+        if let Some(text) = std::fs::read_to_string(&path)
+            .ok()
+            .and_then(|t| with_setup(&t, &setup))
+        {
+            std::fs::write(&path, text).map_err(failed)?;
+        }
+        *self.setup.lock().map_err(failed)? = Some(setup.clone());
         let stop = Arc::new(AtomicBool::new(false));
         *self.stop.lock().map_err(failed)? = Some(Arc::clone(&stop));
         let shared = Arc::clone(&self.shared);
@@ -358,12 +603,23 @@ impl Radio {
         let aprs_stop = Arc::clone(&stop);
         if let Ok(mut s) = shared.lock() {
             s.stopped_because = None;
-            s.say(&format!("station starting as {callsign}"));
+            s.say(&format!(
+                "station starting as {callsign} on {}",
+                if setup.hf() {
+                    format!("HF at {} Hz", setup.bandwidth_hz)
+                } else {
+                    "FM".to_owned()
+                }
+            ));
         }
         let thread = std::thread::Builder::new()
-            .name("aether-fm".into())
+            .name("aether".into())
             .spawn(move || {
                 let why = loop {
+                    let ptt = match keying_for(&setup, &keyer, cat.as_ref()) {
+                        Ok(ptt) => ptt,
+                        Err(why) => break Some(format!("the radio's CAT: {why}")),
+                    };
                     // a card a run: a setting that needs a restart starts the station again
                     let (card, feed) =
                         ExternalCard::new(&AudioConfig::default(), "the radio interface (USB)");
@@ -373,7 +629,7 @@ impl Radio {
                     let ended = run_embedded(Embedded {
                         config: path.clone(),
                         audio: Box::new(card),
-                        ptt: Box::new(AppPtt(Arc::clone(&keyer))),
+                        ptt,
                         stop: Arc::clone(&stop),
                     });
                     match ended {
@@ -601,6 +857,88 @@ impl Radio {
             }
         }
         Ok(out)
+    }
+
+    /// The gateways' HF channels (Aether's), with each one's chance of a call connecting now,
+    /// best first: from `lat`, `lon` when given (the phone's position), else from the grid
+    /// square kept. Without the engine ([`set_engine`]) they come nearest first, unpredicted.
+    pub fn hf_channels(
+        &self,
+        lat: Option<f64>,
+        lon: Option<f64>,
+    ) -> Result<Vec<HfChannel>, PhoneError> {
+        let store = Store::open(&self.home).map_err(failed)?;
+        let from = lat.zip(lon);
+        let mut gateways: Vec<Value> = store
+            .gateways_ranked_from(from)
+            .into_iter()
+            .filter_map(|mut g| {
+                let channels: Vec<Value> = g["channels"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter(|c| c["modem"].as_str() == Some("aether"))
+                    .filter(|c| c["dial_hz"].as_u64().is_some_and(|h| h < 30_000_000))
+                    .cloned()
+                    .collect();
+                (!channels.is_empty()).then(|| {
+                    g["channels"] = Value::Array(channels);
+                    g
+                })
+            })
+            .collect();
+        if let Some(hf) = ENGINE.get() {
+            let position =
+                radiopost_client::selection::position::Position::open(&self.home);
+            position.adopt_grid(store.grid.as_deref());
+            let (kept, station, bands) = position.for_hf();
+            let here = from
+                .map(|(lat, lon)| radioprop_geo::LatLon { lat, lon })
+                .or(kept);
+            let when = i64::try_from(now()).unwrap_or(i64::MAX);
+            hf.judge(here, &station, &bands, &mut gateways, (when, true), None);
+        }
+        let mut out = Vec::new();
+        for g in &gateways {
+            let Some(callsign) = g["callsign"].as_str() else {
+                continue;
+            };
+            for c in g["channels"].as_array().into_iter().flatten() {
+                let Some(dial_hz) = c["dial_hz"].as_u64() else {
+                    continue;
+                };
+                let hf = &c["hf"];
+                out.push(HfChannel {
+                    callsign: callsign.to_owned(),
+                    dial_hz,
+                    bandwidth_hz: c["bandwidth_hz"].as_u64(),
+                    scan_s: c["scan_s"].as_u64(),
+                    km: g["km"].as_f64(),
+                    band: hf["band"].as_str().map(str::to_owned),
+                    chance: hf["chance"].as_f64(),
+                    words: hf["words"]
+                        .as_str()
+                        .unwrap_or("No HF prediction: the engine is not set up")
+                        .to_owned(),
+                });
+            }
+        }
+        // best chance first; unpredicted ones after, nearest first as listed
+        out.sort_by(|a, b| {
+            b.chance
+                .unwrap_or(-1.0)
+                .total_cmp(&a.chance.unwrap_or(-1.0))
+        });
+        Ok(out)
+    }
+
+    /// Whether the station runs on HF with no CAT, so its dial must be said for the rules.
+    fn hf_without_cat(&self) -> bool {
+        self.setup
+            .lock()
+            .ok()
+            .and_then(|s| s.clone())
+            .is_some_and(|s| s.hf() && s.protocol().is_none())
     }
 
     /// Puts a message in the radio outbox, for the next call to a gateway or a station.
@@ -876,6 +1214,10 @@ impl Radio {
             std::thread::sleep(Duration::from_millis(500));
         }
         let remote = remote.trim().to_ascii_uppercase();
+        // a radio Aether cannot read: the dial the operator set it to is the one the rules check
+        if let (Some(hz), true) = (dial_hz, self.hf_without_cat()) {
+            let _ = ask_station("config.set", &json!({"regulatory": {"dial_hz": hz}}));
+        }
         let result = {
             let _g = self.mailbox.lock().map_err(failed)?;
             let mut store = Store::open(&self.home).map_err(failed)?;
@@ -941,6 +1283,42 @@ fn ask_station(method: &str, body: &Value) -> Result<Value, String> {
             .as_str()
             .map_or_else(|| v["error"].to_string(), str::to_owned))
     }
+}
+
+/// A gateway's HF channel, from the gateway list, with its prediction now.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct HfChannel {
+    /// The gateway's callsign.
+    pub callsign: String,
+    /// The channel's dial, Hz (USB).
+    pub dial_hz: u64,
+    /// Its bandwidth, Hz (2300 or 500).
+    pub bandwidth_hz: Option<u64>,
+    /// How long a call must keep trying when the gateway scans, seconds.
+    pub scan_s: Option<u64>,
+    /// How far it is, km.
+    pub km: Option<f64>,
+    /// The band ("40m"), when predicted.
+    pub band: Option<String>,
+    /// The chance a call connects now, 0 to 1, when predicted.
+    pub chance: Option<f64>,
+    /// The prediction in words, or why there is none.
+    pub words: String,
+}
+
+/// The VOACAP engine the app unpacked (`bin/voacapl` and `itshfbc` under it), set once.
+static ENGINE: std::sync::OnceLock<radiopost_client::selection::hf::Hf> = std::sync::OnceLock::new();
+
+/// Says where the app put the VOACAP engine: a folder holding `bin/voacapl` (a link to the
+/// app's own `libvoacapl.so`) and `itshfbc`. Answers why the engine cannot run, or `None`.
+#[uniffi::export]
+pub fn set_engine(dir: String) -> Option<String> {
+    let dir = PathBuf::from(dir);
+    let hf = radiopost_client::selection::hf::Hf::bundled(Some(&dir))
+        .with_evidence(radiopost_client::selection::evidence::Evidence::off());
+    let why = hf.status()["why"].as_str().map(str::to_owned);
+    let _ = ENGINE.set(hf);
+    why
 }
 
 /// Puts an APRS frame with `info` on the air as `me`: plain AX.25 as 1200 Bd packet.

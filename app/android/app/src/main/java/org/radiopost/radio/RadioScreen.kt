@@ -160,6 +160,7 @@ fun RadioScreen(message: (String) -> Unit) {
         return
     }
     val running = Live.running
+    val hf = Setup.air(context) == "hf"
     Column(
         Modifier.fillMaxSize().background(Ink.page).verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -178,16 +179,19 @@ fun RadioScreen(message: (String) -> Unit) {
                 } else {
                     OutlinedButton(onClick = { LevelByEar.stop(); RadioService.stop(context); Station.stop() }) { Text("Stop station") }
                 }
-                Text("Radio: ${AudioWatch.radioName}", style = MaterialTheme.typography.bodySmall, color = Ink.third)
+                Text(if (hf) Setup.words(context) else "Radio: ${AudioWatch.radioName}", style = MaterialTheme.typography.bodySmall, color = Ink.third)
             }
             s?.stoppedBecause?.let { if (!running) Text("Stopped: $it", color = Ink.bad, style = MaterialTheme.typography.bodyMedium) }
             Live.said?.let { Text(it, color = Ink.action, style = MaterialTheme.typography.bodyMedium) }
         }
-        if (running) AudioPanel(work = ::work)
-        GatewaysPanel(channels, nearestNote, running) { c -> work { radio.callGateway(c.callsign, c.dialHz, c.scanS) } }
+        if (running) AudioPanel(hf, work = ::work)
+        if (hf) HfGatewaysPanel(running) { c -> work { radio.callGateway(c.callsign, c.dialHz, c.scanS) } }
+        else GatewaysPanel(channels, nearestNote, running) { c -> work { radio.callGateway(c.callsign, c.dialHz, c.scanS) } }
         StationToStation(running) { peer, hz, via -> work { radio.callStation(peer, hz, via) } }
-        AprsPanel(running)
-        AprsHeard(running, call = { st -> work { radio.callStation(st.callsign, st.p2pHz, null) } }, message = message)
+        if (!hf) {
+            AprsPanel(running)
+            AprsHeard(running, call = { st -> work { radio.callStation(st.callsign, st.p2pHz, null) } }, message = message)
+        }
         if (running) ProjectPanel(radio, work = ::work)
         LogPanel()
     }
@@ -267,7 +271,7 @@ internal fun uploadOf(status: String): Upload? {
 }
 
 @Composable
-private fun AudioPanel(work: (() -> String?) -> Unit) {
+private fun AudioPanel(hf: Boolean, work: (() -> String?) -> Unit) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
     val radio = remember { Station.radioOf(context) }
@@ -276,8 +280,8 @@ private fun AudioPanel(work: (() -> String?) -> Unit) {
     val guiding = Live.guiding
     val r = Live.reading
     Panel("Receive audio") {
-        AudioState(r, guiding)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        AudioState(r, guiding, hf)
+        if (!hf) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (guiding) {
                 Button(onClick = { LevelByEar.stop() }) { Text("Done") }
                 Text(LevelByEar.said(r), style = MaterialTheme.typography.titleSmall)
@@ -304,7 +308,7 @@ private fun AudioPanel(work: (() -> String?) -> Unit) {
             })
         }
         HorizontalDivider(color = Ink.hairline)
-        Text("Drive ceiling %.0f dB".format(level), style = MaterialTheme.typography.titleSmall)
+        Text((if (hf) "Drive %.0f dB" else "Drive ceiling %.0f dB").format(level), style = MaterialTheme.typography.titleSmall)
         Slider(level, { level = it }, valueRange = -40f..0f, steps = 39, onValueChangeFinished = {
             prefs.edit().putFloat("tx_db", level).apply()
             val amp = 10.0.pow(level / 20.0)
@@ -326,7 +330,7 @@ private fun AudioPanel(work: (() -> String?) -> Unit) {
  * marked, the squelch, transmit or receive, and a warning in plain words when one is due.
  */
 @Composable
-private fun AudioState(r: AudioWatch.Reading, guiding: Boolean) {
+private fun AudioState(r: AudioWatch.Reading, guiding: Boolean, hf: Boolean) {
     val keyed = Live.keyed
     val low = if (guiding) AudioWatch.hissLow else AudioWatch.SIGNAL_LOW_DB
     val high = if (guiding) AudioWatch.hissHigh else AudioWatch.SIGNAL_HIGH_DB
@@ -338,7 +342,8 @@ private fun AudioState(r: AudioWatch.Reading, guiding: Boolean) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Dot(if (keyed) Ink.bad else if (r.squelch == AudioWatch.Squelch.CLOSED) Ink.line else Ink.good)
         Text(
-            if (keyed) "Transmitting" else "%.0f dBFS, peaks %.0f, %s".format(r.rmsDb, r.peakDb, squelch),
+            if (keyed) "Transmitting" else if (hf) "%.0f dBFS, peaks %.0f".format(r.rmsDb, r.peakDb)
+            else "%.0f dBFS, peaks %.0f, %s".format(r.rmsDb, r.peakDb, squelch),
             style = MaterialTheme.typography.titleSmall, color = if (keyed) Ink.bad else Ink.text,
         )
     }
@@ -346,13 +351,13 @@ private fun AudioState(r: AudioWatch.Reading, guiding: Boolean) {
         fun x(db: Double) = (((db + 60.0) / 60.0).coerceIn(0.0, 1.0) * size.width).toFloat()
         drawRect(Ink.hairline, size = size)
         drawRect(Ink.goodBack, topLeft = Offset(x(low), 0f), size = Size(x(high) - x(low), size.height))
-        if (!keyed && r.squelch != AudioWatch.Squelch.CLOSED) {
+        if (!keyed && (hf || r.squelch != AudioWatch.Squelch.CLOSED)) {
             val inRange = r.rmsDb in low..high && r.clipped == 0
             drawRect(if (inRange) Ink.good else Ink.bad, size = Size(x(r.rmsDb), size.height * 0.5f), topLeft = Offset(0f, size.height * 0.25f))
             drawLine(Ink.text, Offset(x(r.peakDb), 0f), Offset(x(r.peakDb), size.height), strokeWidth = 3f)
         }
     }
-    if (!keyed) AudioWatch.warning(r, guiding)?.let {
+    if (!keyed && !hf) AudioWatch.warning(r, guiding)?.let {
         if (AudioWatch.isFault(r)) Banner(it, Ink.bad, Ink.badBack) else Banner(it, Ink.warn, Ink.warnBack)
     }
     Live.knob?.let { Banner(it, Ink.warn, Ink.warnBack) }
