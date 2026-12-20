@@ -172,7 +172,7 @@ object LevelByEar {
     /** Whether the hiss is in the good range now, in words, for the screen. */
     fun said(r: AudioWatch.Reading): String = when {
         r.clipped > 0 -> "clipping: turn down"
-        r.squelch == AudioWatch.Squelch.CLOSED -> "no hiss: hold the HT's monitor key"
+        r.squelch == AudioWatch.Squelch.CLOSED -> if (AudioWatch.needsOpenSquelch()) "no hiss: set the squelch to 0" else "no hiss: hold the HT's monitor key"
         r.rmsDb < AudioWatch.hissLow -> "too quiet: turn up"
         r.rmsDb > AudioWatch.hissHigh -> "too loud: turn down"
         else -> "in range"

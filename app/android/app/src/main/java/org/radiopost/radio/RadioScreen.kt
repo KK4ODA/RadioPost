@@ -285,7 +285,8 @@ private fun AudioPanel(work: (() -> String?) -> Unit) {
                 OutlinedButton(onClick = {
                     Live.knob = null
                     Live.said = LevelByEar.start(context)
-                        ?: "Hold the radio's monitor key and turn its volume until the tone is steady. Then close the squelch again."
+                        ?: if (AudioWatch.needsOpenSquelch()) "Set the squelch to 0 and turn the radio's volume until the tone is steady. Leave the squelch open."
+                        else "Hold the radio's monitor key and turn its volume until the tone is steady. Then close the squelch again."
                 }, enabled = Live.state?.calling == null && !Live.keyed) { Text("Level by ear") }
                 Text(
                     "Hiss range %.0f to %.0f dBFS%s".format(

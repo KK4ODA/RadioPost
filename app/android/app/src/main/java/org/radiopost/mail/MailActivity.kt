@@ -599,7 +599,7 @@ private fun attachmentOf(context: Context, uri: Uri): Attachment? = try {
     null
 }
 
-private val RADIOS = listOf("FT5D", "ID-52", "Baofeng (K1)", "Other")
+private val RADIOS = listOf("FT5D", "ID-52", AudioWatch.K1_RADIO, "Other")
 
 @Composable
 private fun AccountScreen(model: MailModel) {
@@ -685,6 +685,10 @@ private fun AccountScreen(model: MailModel) {
                     rangeTick++
                 })
             }
+            if (radioName == AudioWatch.K1_RADIO) Text(
+                "Keep this radio's squelch open (squelch 0). Closed, it mutes the start of every answer and sessions fail; Aether squelches by the hiss itself.",
+                style = MaterialTheme.typography.bodySmall, color = Ink.warn,
+            )
             key(rangeTick, Live.exchangeNote) {
                 Text(
                     "Hiss range for the %s: %.0f to %.0f dBFS, %s.".format(
