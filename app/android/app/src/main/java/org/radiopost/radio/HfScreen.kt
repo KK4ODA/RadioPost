@@ -8,12 +8,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.Button
+import org.radiopost.ui.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import org.radiopost.ui.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -124,7 +124,7 @@ fun HfGatewaysPanel(running: Boolean, call: (HfChannel) -> Unit) {
         Engine.why?.let {
             Text("No band predictions: $it", style = MaterialTheme.typography.bodySmall, color = Ink.warn)
         }
-        if (channels.isEmpty() && !predicting) Text("No HF gateway in the list. Refresh it on the Account tab.", color = Ink.second)
+        if (channels.isEmpty() && !predicting) Text("No HF gateway in the list. Refresh it on the Settings tab.", color = Ink.second)
         val shown = if (all) channels else channels.take(12)
         for ((i, c) in shown.withIndex()) {
             if (i > 0) HorizontalDivider(color = Ink.hairline)

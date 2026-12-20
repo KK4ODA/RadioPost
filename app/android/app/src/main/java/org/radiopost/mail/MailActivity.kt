@@ -21,6 +21,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -43,14 +45,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Mail
 import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
+import org.radiopost.ui.Button
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -66,13 +68,16 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
+import org.radiopost.ui.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import org.radiopost.ui.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -117,6 +122,8 @@ import org.radiopost.ui.Mono
 import org.radiopost.ui.Panel
 import org.radiopost.ui.Pill
 import org.radiopost.ui.RadioPostTheme
+import org.radiopost.ui.Columns
+import org.radiopost.ui.columnsFor
 import org.radiopost.ui.Tag
 import uniffi.radiopost_android.Attachment
 import uniffi.radiopost_android.Draft
@@ -172,7 +179,7 @@ private fun App(model: MailModel) {
     var writing by remember { mutableStateOf<Start?>(null) }
     var aprsTo by remember { mutableStateOf("") }
     val widthDp = LocalConfiguration.current.screenWidthDp
-    val tablet = widthDp >= 840
+    val tablet = widthDp >= 720
     // the radio column only where the message still gets about 520 dp beside it
     val wide = widthDp >= 1360
     val account = model.account
@@ -188,7 +195,7 @@ private fun App(model: MailModel) {
                         writing != null && !tablet -> "Write"
                         reading && !tablet && tab == Tab.MAIL -> "Message"
                         tab == Tab.RADIO -> "Radio"
-                        tab == Tab.ACCOUNT -> "Account"
+                        tab == Tab.ACCOUNT -> "Settings"
                         else -> "RadioPost"
                     },
                     back = if ((writing != null || reading) && !tablet && tab == Tab.MAIL) ({ writing = null; model.close() }) else null,
@@ -199,10 +206,10 @@ private fun App(model: MailModel) {
             }
         },
         bottomBar = {
-            if (ready && (writing == null || tablet)) NavigationBar(containerColor = Ink.white) {
+            if (ready && writing == null && !tablet) NavigationBar(containerColor = Ink.white) {
                 NavigationBarItem(tab == Tab.MAIL, { tab = Tab.MAIL }, { Icon(Icons.Filled.Mail, null) }, label = { Text("Mail") })
                 NavigationBarItem(tab == Tab.RADIO, { tab = Tab.RADIO }, { Icon(Icons.Filled.Radio, null) }, label = { Text("Radio") })
-                NavigationBarItem(tab == Tab.ACCOUNT, { tab = Tab.ACCOUNT }, { Icon(Icons.Filled.AccountCircle, null) }, label = { Text("Account") })
+                NavigationBarItem(tab == Tab.ACCOUNT, { tab = Tab.ACCOUNT }, { Icon(Icons.Filled.Settings, null) }, label = { Text("Settings") })
             }
         },
         floatingActionButton = {
@@ -212,7 +219,12 @@ private fun App(model: MailModel) {
         },
         snackbarHost = { SnackbarHost(snack) },
     ) { pad ->
-        Box(Modifier.padding(pad).fillMaxSize()) {
+        Row(Modifier.padding(pad).fillMaxSize()) {
+        if (ready && tablet) {
+            Rail(tab, { t -> tab = t; if (t != Tab.MAIL) writing = null }) { tab = Tab.MAIL; model.close(); writing = Start() }
+            VerticalDivider(color = Ink.line)
+        }
+        Box(Modifier.weight(1f).fillMaxHeight()) {
             val answer: (Start) -> Unit = { s -> model.close(); writing = s }
             val message: (String) -> Unit = { to -> aprsTo = to; box = Box.APRS; tab = Tab.MAIL; model.close() }
             when {
@@ -225,19 +237,14 @@ private fun App(model: MailModel) {
                     // the list's own Write button, so it never covers the radio column's buttons
                     Box(Modifier.weight(if (wide) 0.3f else 0.4f).fillMaxHeight()) {
                         MailList(model, box, { box = it }, aprsTo)
-                        if (writing == null && box != Box.APRS) {
-                            Box(Modifier.align(Alignment.BottomEnd).padding(16.dp)) {
-                                WriteButton { model.close(); writing = Start() }
-                            }
-                        }
                     }
                     VerticalDivider(color = Ink.line)
-                    Box(Modifier.weight(if (wide) 0.42f else 0.6f).fillMaxHeight().background(Ink.white)) {
+                    Box(Modifier.weight(if (wide) 0.42f else 0.6f).fillMaxHeight().background(Ink.white), contentAlignment = Alignment.TopStart) {
                         val w = writing
                         when {
                             w != null -> Write(model, w) { writing = null }
                             reading -> Read(model, answer)
-                            else -> Text("Choose a message, or Write.", Modifier.align(Alignment.Center), color = Ink.third)
+                            else -> Text("Choose a message, or Write.", Modifier.align(Alignment.Center), color = Ink.third, style = MaterialTheme.typography.bodyMedium)
                         }
                     }
                     if (wide) {
@@ -250,6 +257,7 @@ private fun App(model: MailModel) {
                 else -> MailList(model, box, { box = it }, aprsTo)
             }
         }
+        }
     }
     BackHandler(enabled = writing != null || reading || tab != Tab.MAIL) {
         when {
@@ -257,6 +265,27 @@ private fun App(model: MailModel) {
             reading -> model.close()
             else -> tab = Tab.MAIL
         }
+    }
+}
+
+/** The tablet's navigation: Write first, then the three places, down the left edge. */
+@Composable
+private fun Rail(tab: Tab, choose: (Tab) -> Unit, write: () -> Unit) {
+    NavigationRail(
+        Modifier.fillMaxHeight(), containerColor = Ink.white,
+        header = {
+            Button(onClick = write, Modifier.padding(top = 8.dp, bottom = 12.dp)) {
+                Icon(Icons.Filled.Edit, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Write")
+            }
+        },
+    ) {
+        val colours = NavigationRailItemDefaults.colors(
+            selectedIconColor = Ink.text, selectedTextColor = Ink.text, indicatorColor = Ink.panel,
+            unselectedIconColor = Ink.third, unselectedTextColor = Ink.third,
+        )
+        NavigationRailItem(tab == Tab.MAIL, { choose(Tab.MAIL) }, { Icon(Icons.Filled.Mail, null) }, label = { Text("Mail") }, colors = colours)
+        NavigationRailItem(tab == Tab.RADIO, { choose(Tab.RADIO) }, { Icon(Icons.Filled.Radio, null) }, label = { Text("Radio") }, colors = colours)
+        NavigationRailItem(tab == Tab.ACCOUNT, { choose(Tab.ACCOUNT) }, { Icon(Icons.Filled.Settings, null) }, label = { Text("Settings") }, colors = colours)
     }
 }
 
@@ -458,7 +487,7 @@ private fun Read(model: MailModel, answer: (Start) -> Unit) {
         }
         saving = null
     }
-    Column(Modifier.fillMaxSize().background(Ink.white).padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxSize().background(Ink.white).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 16.dp).widthIn(max = 680.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(m.summary.subject.ifEmpty { "(no subject)" }, style = MaterialTheme.typography.headlineSmall)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(m.summary.from, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
@@ -489,7 +518,7 @@ private fun Read(model: MailModel, answer: (Start) -> Unit) {
 
 @Composable
 private fun ReadRadio(folder: RadioFolder, m: RadioMessage, answer: (Start) -> Unit) {
-    Column(Modifier.fillMaxSize().background(Ink.white).padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxSize().background(Ink.white).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 16.dp).widthIn(max = 680.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(m.subject.ifEmpty { "(no subject)" }, style = MaterialTheme.typography.headlineSmall)
         when (folder) {
             RadioFolder.INBOX -> Banner("Came by radio, over FM, with no Internet on this side.", Ink.good, Ink.goodBack)
@@ -537,7 +566,7 @@ private fun Write(model: MailModel, start: Start, done: () -> Unit) {
         for (uri in uris) attachmentOf(context, uri)?.let { attached.add(it) } ?: run { model.said = "could not read that file" }
     }
     Column(
-        Modifier.fillMaxSize().background(Ink.white).padding(16.dp).verticalScroll(rememberScrollState()),
+        Modifier.fillMaxSize().background(Ink.white).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 16.dp).widthIn(max = 680.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         AddressField("To", to, { to = it }, model)
@@ -633,10 +662,7 @@ private fun AccountScreen(model: MailModel) {
         if (got.values.any { it }) locate() else whereSaid = "without the location permission, type your grid square"
     }
     LaunchedEffect(Where.fix) { grid = Where.grid(context) }
-    Column(
-        Modifier.fillMaxSize().background(Ink.page).verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
+    val s1: @Composable () -> Unit = {
         Panel("You") {
             Text(a.address ?: "", style = MaterialTheme.typography.titleMedium)
             Line("Callsign", a.operator ?: "?", mono = true)
@@ -649,10 +675,12 @@ private fun AccountScreen(model: MailModel) {
                 else TextButton(onClick = { model.radioOnly = false }) { Text("Sign in to mail") }
             }
         }
+    }
+    val s2: @Composable () -> Unit = {
         Panel("Where you are") {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
-                    grid, { grid = it.trim().take(6) }, Modifier.weight(1f), label = { Text("Grid square") }, singleLine = true,
+                    grid, { grid = it.trim().take(6) }, Modifier.width(150.dp), label = { Text("Grid square") }, singleLine = true,
                     textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = Mono),
                 )
                 OutlinedButton(onClick = {
@@ -682,11 +710,15 @@ private fun AccountScreen(model: MailModel) {
                 style = MaterialTheme.typography.bodySmall, color = Ink.third,
             )
         }
+    }
+    val s3: @Composable () -> Unit = {
         Panel("Gateway list") {
             Line("Gateways kept", "${a.gateways}")
             OutlinedButton(onClick = { model.refreshGateways() }, enabled = !model.busy && model.online) { Text("Refresh gateways") }
             if (!model.online) Text("Needs the Internet.", style = MaterialTheme.typography.bodySmall, color = Ink.third)
         }
+    }
+    val s4: @Composable () -> Unit = {
         Panel("Station") {
             Line("Interface", Station.interfaceLine)
             Line("Modem", if (air == "hf") "Aether HF, built in" else "Aether FM, built in")
@@ -729,6 +761,8 @@ private fun AccountScreen(model: MailModel) {
                 TextButton(onClick = { context.startActivity(Intent(context, RadioTestActivity::class.java)) }) { Text("Radio test") }
             }
         }
+    }
+    val s5: @Composable () -> Unit = {
         Panel("Waiting to go by Internet (${model.waiting.size})") {
             if (model.waiting.isEmpty()) Text("Nothing.", color = Ink.second)
             for ((i, d) in model.waiting.withIndex()) {
@@ -738,6 +772,8 @@ private fun AccountScreen(model: MailModel) {
                 }
             }
         }
+    }
+    val s6: @Composable () -> Unit = {
         Panel("App") {
             val version = remember {
                 runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "?"
@@ -762,6 +798,14 @@ private fun AccountScreen(model: MailModel) {
             )
         }
     }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val groups = if (columnsFor(maxWidth) > 1) listOf(listOf(s1, s2, s3, s5), listOf(s4, s6))
+        else listOf(listOf(s1, s2, s3, s4, s5, s6))
+        Columns(
+            groups,
+            Modifier.fillMaxSize().background(Ink.page).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
+        )
+    }
     if (forgetting) AlertDialog(
         onDismissRequest = { forgetting = false },
         title = { Text("Forget the mail password?") },
@@ -775,7 +819,7 @@ private fun AccountScreen(model: MailModel) {
 private fun WriteButton(onClick: () -> Unit) {
     ExtendedFloatingActionButton(
         onClick = onClick,
-        containerColor = Ink.action, contentColor = Ink.white,
+        containerColor = Ink.action, contentColor = Ink.onAction, shape = RoundedCornerShape(2.dp),
         icon = { Icon(Icons.Filled.Edit, null) }, text = { Text("Write") },
     )
 }

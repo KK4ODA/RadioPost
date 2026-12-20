@@ -37,7 +37,11 @@ object Live {
 
     val running get() = state?.running == true
 
+    /** Set by the screenshot tests, which fill the state with sample data by hand: the loop then reads no station. */
+    @androidx.annotation.VisibleForTesting internal var sample = false
+
     suspend fun run(context: Context) {
+        if (sample) return
         val radio = Station.radioOf(context)
         AudioWatch.loadRange(context)
         var wasCalling = false

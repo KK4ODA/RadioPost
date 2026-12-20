@@ -4,6 +4,9 @@ package org.radiopost.screens
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -26,15 +29,16 @@ import uniffi.radiopost_android.RadioState
 import uniffi.radiopost_android.Summary
 
 /**
- * The app's screens as they render today (0.3.3), with made-up sample mail: the "before" of the
- * redesign. The real activity and the real Rust core run; only the lists are filled by hand, since
- * a test home has no account. Pictures in build/outputs/roborazzi.
+ * The app's screens as they render, with made-up sample mail, on a phone (this class) and on the
+ * Galaxy Tab A9+ both ways, light and dark (TabletScreens.kt). The real activity and the real Rust
+ * core run; only the lists are filled by hand, since a test home has no account. Pictures in
+ * build/outputs/roborazzi/<dir>; with -Proborazzi.test.verify=true a picture that changed fails.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w411dp-h891dp-xxhdpi")
-open class BeforeScreens {
-    open val dir = "before"
+open class AppScreens {
+    open val dir = "phone"
     @get:Rule val compose = createAndroidComposeRule<MailActivity>()
 
     private fun model(): MailModel =
@@ -51,6 +55,7 @@ open class BeforeScreens {
 
     private fun seed(calling: String? = null, running: Boolean = false) {
         compose.mainClock.autoAdvance = false
+        Live.sample = true
         val m = model()
         set(m, "account", Account(true, "kk4oda@radiopost.org", "KK4ODA", 7UL, (now + 75 * 86400).toULong(), 75UL,
             "https://api.radiopost.org", "https://po.radiopost.org/jmap", 6u, 1u))
@@ -69,6 +74,12 @@ open class BeforeScreens {
         set(m, "radioOutbox", listOf(RadioMessage("o1", "KK4ODA", "n1call@radiopost.org", "Supplies list",
             now.toULong() - 900UL, "Cots, water, radios: see the list below.")))
         set(m, "waiting", listOf(Draft("k2abc@radiopost.org", "", "Photos", "From the field day", emptyList())))
+        live(calling, running)
+        compose.waitForIdle()
+    }
+
+    /** The radio's state as the sample shows it; set again after the Radio tab's own loop has read the (empty) test station. */
+    private fun live(calling: String?, running: Boolean) {
         set(Live, "state", RadioState(running, null, calling, running, if (running) "Listening on 145.530 MHz" else null))
         set(Live, "lines", listOf(
             "station: Aether FM on the DigiRig, 48 kHz",
@@ -78,7 +89,13 @@ open class BeforeScreens {
             "received 2 messages",
         ))
         if (calling != null) set(Live, "callingSince", System.currentTimeMillis() - 83_000)
+    }
+
+    /** Lets a tap's state change through: the snapshot applied, then a second of frames. */
+    private fun settle() {
+        androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
         compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(1000)
     }
 
     private fun shot(name: String) {
@@ -88,9 +105,12 @@ open class BeforeScreens {
 
     private fun tap(text: String, substring: Boolean = false) {
         repeat(3) { compose.mainClock.advanceTimeByFrame() }
-        compose.onAllNodesWithText(text, substring = substring).onFirst()
+        val merged = compose.onAllNodesWithText(text, substring = substring)
+        val nodes = if (merged.fetchSemanticsNodes().isNotEmpty()) merged
+            else compose.onAllNodesWithText(text, substring = substring, useUnmergedTree = true)
+        nodes.onFirst()
             .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
-        compose.mainClock.advanceTimeBy(1000)
+        settle()
     }
 
     @Test fun inbox() { seed(); shot("01-inbox") }
@@ -105,9 +125,12 @@ open class BeforeScreens {
     }
     @Test fun readRadio() { seed(); tap("Traffic for the net manager"); shot("03b-read-radio") }
     @Test fun radioOff() { seed(); tap("Radio"); shot("04-radio-off") }
-    @Test fun radioOn() { seed(running = true); tap("Radio"); shot("05-radio-on") }
-    @Test fun inCall() { seed(calling = "N1CALL-10", running = true); tap("Radio"); shot("06-in-call") }
-    @Test fun account() { seed(); tap("Account"); shot("07-account") }
-    @Test fun aprs() { seed(running = true); tap("APRS"); shot("08-aprs") }
-    @Test fun write() { seed(); tap("Write"); shot("09-write") }
+    @Test fun radioOn() { seed(running = true); tap("Radio"); live(null, true); shot("05-radio-on") }
+    @Test fun inCall() { seed(calling = "N1CALL-10", running = true); tap("Radio"); live("N1CALL-10", true); shot("06-in-call") }
+    @Test fun settings() { seed(); tap("Settings"); shot("07-settings") }
+    @Test fun aprs() { seed(running = true); tap("APRS"); live(null, true); shot("08-aprs") }
+    @Test fun write() {
+        seed(); repeat(3) { compose.mainClock.advanceTimeByFrame() }
+        compose.onAllNodes(hasClickAction() and hasAnyDescendant(hasText("Write")), useUnmergedTree = true).onFirst().performClick()
+        settle(); shot("09-write") }
 }

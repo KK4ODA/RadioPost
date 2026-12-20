@@ -13,6 +13,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -24,16 +27,16 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
+import org.radiopost.ui.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import org.radiopost.ui.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import org.radiopost.ui.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -62,6 +65,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import org.radiopost.ui.Banner
+import org.radiopost.ui.Columns
+import org.radiopost.ui.columnsFor
 import org.radiopost.ui.Dot
 import org.radiopost.ui.Ink
 import org.radiopost.ui.Label
@@ -161,10 +166,7 @@ fun RadioScreen(message: (String) -> Unit) {
     }
     val running = Live.running
     val hf = Setup.air(context) == "hf"
-    Column(
-        Modifier.fillMaxSize().background(Ink.page).verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
+    val stationPanel: @Composable () -> Unit = {
         Panel("Station") {
             Text(Station.interfaceLine, style = MaterialTheme.typography.bodyMedium, color = Ink.second)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -184,16 +186,34 @@ fun RadioScreen(message: (String) -> Unit) {
             s?.stoppedBecause?.let { if (!running) Text("Stopped: $it", color = Ink.bad, style = MaterialTheme.typography.bodyMedium) }
             Live.said?.let { Text(it, color = Ink.action, style = MaterialTheme.typography.bodyMedium) }
         }
-        if (running) AudioPanel(hf, work = ::work)
+    }
+    val audio: @Composable () -> Unit = { AudioPanel(hf, work = ::work) }
+    val gateways: @Composable () -> Unit = {
         if (hf) HfGatewaysPanel(running) { c -> work { radio.callGateway(c.callsign, c.dialHz, c.scanS) } }
         else GatewaysPanel(channels, nearestNote, running) { c -> work { radio.callGateway(c.callsign, c.dialHz, c.scanS) } }
-        StationToStation(running) { peer, hz, via -> work { radio.callStation(peer, hz, via) } }
-        if (!hf) {
-            AprsPanel(running)
-            AprsHeard(running, call = { st -> work { radio.callStation(st.callsign, st.p2pHz, null) } }, message = message)
-        }
-        if (running) ProjectPanel(radio, work = ::work)
-        LogPanel()
+    }
+    val direct: @Composable () -> Unit = { StationToStation(running) { peer, hz, via -> work { radio.callStation(peer, hz, via) } } }
+    val aprs: @Composable () -> Unit = { AprsPanel(running) }
+    val heard: @Composable () -> Unit = {
+        AprsHeard(running, call = { st -> work { radio.callStation(st.callsign, st.p2pHz, null) } }, message = message)
+    }
+    val project: @Composable () -> Unit = { ProjectPanel(radio, work = ::work) }
+    val log: @Composable () -> Unit = { LogPanel() }
+    // The station and its audio first, then whom to call, then APRS; the log and files last.
+    val first = listOfNotNull(stationPanel, audio.takeIf { running })
+    val calls = listOf(gateways, direct)
+    val fm = if (hf) emptyList() else listOf(aprs, heard)
+    val last = listOfNotNull(project.takeIf { running }, log)
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+    val groups = when (columnsFor(maxWidth)) {
+        3 -> if (hf) listOf(first, calls, last) else listOf(first + log, calls + listOfNotNull(project.takeIf { running }), fm)
+        2 -> listOf(first + gateways, listOf(direct) + fm + last)
+        else -> listOf(first + calls + fm + last)
+    }
+    Columns(
+        groups,
+        Modifier.fillMaxSize().background(Ink.page).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
+    )
     }
 }
 
@@ -370,7 +390,7 @@ private fun GatewaysPanel(channels: List<FmChannel>, note: String?, running: Boo
         Text(if (Where.fresh() != null) "by distance from GPS" else "by distance from grid", style = MaterialTheme.typography.labelSmall, color = Ink.third)
     }) {
         note?.let { Banner(it, Ink.action, Ink.actionBack) }
-        if (channels.isEmpty()) Text("No FM gateway in the list. Refresh it on the Account tab.", color = Ink.second)
+        if (channels.isEmpty()) Text("No FM gateway in the list. Refresh it on the Settings tab.", color = Ink.second)
         for ((i, c) in channels.withIndex()) {
             if (i > 0) HorizontalDivider(color = Ink.hairline)
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -391,6 +411,7 @@ private fun GatewaysPanel(channels: List<FmChannel>, note: String?, running: Boo
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun StationToStation(running: Boolean, call: (String, ULong?, String?) -> Unit) {
     val context = LocalContext.current
@@ -406,15 +427,17 @@ private fun StationToStation(running: Boolean, call: (String, ULong?, String?) -
         Switch(s?.listening == true, { on -> radio.listen(on) }, enabled = running)
     }) {
         s?.listenNote?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Ink.good) }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(peer, { peer = it.trim().uppercase(); prefs.edit().putString("peer", peer).apply() },
-                Modifier.weight(1f), label = { Text("Callsign") }, singleLine = true,
+                Modifier.width(150.dp), label = { Text("Callsign") }, singleLine = true,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = Mono))
             OutlinedTextField(p2pMhz, { p2pMhz = it.trim(); prefs.edit().putString("p2p_mhz", p2pMhz).apply() },
-                Modifier.weight(1f), label = { Text("MHz (optional)") }, singleLine = true)
+                Modifier.width(150.dp), label = { Text("MHz, optional") }, singleLine = true,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = Mono))
+            OutlinedTextField(via, { via = it.trim().uppercase(); prefs.edit().putString("via", via).apply() },
+                Modifier.width(250.dp), label = { Text("Via digipeater, optional") }, singleLine = true,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = Mono))
         }
-        OutlinedTextField(via, { via = it.trim().uppercase(); prefs.edit().putString("via", via).apply() },
-            Modifier.fillMaxWidth(), label = { Text("Via digipeater (optional)") }, singleLine = true)
         Button(onClick = {
             val hz = p2pMhz.toDoubleOrNull()?.let { (it * 1e6).toLong().toULong() }
             call(peer, hz, via.ifEmpty { null })
@@ -464,7 +487,7 @@ private fun AprsPanel(running: Boolean) {
         }
         val fix = Where.fix
         Text(
-            if (fix == null) "No position yet: press Use GPS on the Account tab."
+            if (fix == null) "No position yet: press Use GPS on the Settings tab."
             else "Position from the GPS fix of %s.".format(ago(fix.at)),
             style = MaterialTheme.typography.bodySmall, color = Ink.third,
         )
@@ -530,33 +553,44 @@ private fun CallScreen(who: String, hangUp: (Boolean) -> Unit) {
     val since = Live.callingSince.takeIf { it > 0 } ?: now
     val secs = ((now - since) / 1000).coerceAtLeast(0)
     val r = Live.reading
-    Column(
-        Modifier.fillMaxSize().background(Ink.page).verticalScroll(rememberScrollState()).padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        Label("In a call")
-        Text(who, fontFamily = Mono, fontWeight = FontWeight.Medium, fontSize = 40.sp, color = Ink.text)
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Tile("Time", "%d:%02d".format(secs / 60, secs % 60), Modifier.weight(1f))
-            Tile(
-                if (Live.keyed) "Now" else "Receive",
-                if (Live.keyed) "Transmitting" else if (r.squelch == AudioWatch.Squelch.SIGNAL) "%.0f dBFS".format(r.rmsDb) else "quiet",
-                Modifier.weight(1f), if (Live.keyed) Ink.bad else Ink.text,
+    val head: @Composable () -> Unit = {
+        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Label("In a call")
+            Text(who, fontFamily = Mono, fontWeight = FontWeight.Medium, fontSize = 40.sp, color = Ink.text)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Tile("Time", "%d:%02d".format(secs / 60, secs % 60), Modifier.weight(1f))
+                Tile(
+                    if (Live.keyed) "Now" else "Receive",
+                    if (Live.keyed) "Transmitting" else if (r.squelch == AudioWatch.Squelch.SIGNAL) "%.0f dBFS".format(r.rmsDb) else "quiet",
+                    Modifier.weight(1f), if (Live.keyed) Ink.bad else Ink.text,
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(onClick = { hangUp(false) }, Modifier.weight(1f).height(56.dp)) { Text("Hang up") }
+                Button(
+                    onClick = { hangUp(true) }, Modifier.weight(1f).height(56.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Ink.bad, contentColor = Ink.white),
+                ) { Text("Abort now") }
+            }
+            Text(
+                "Hang up finishes what is under way and says goodbye. Abort now stops at once; the other station gives up after a while.",
+                style = MaterialTheme.typography.bodySmall, color = Ink.third,
             )
         }
-        Panel("Latest") {
-            Text(Live.lines.takeLast(8).joinToString("\n"), fontFamily = Mono, fontSize = 12.sp, lineHeight = 17.sp, color = Ink.second)
+    }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val sideBySide = columnsFor(maxWidth) > 1
+        val latest: @Composable () -> Unit = {
+            Panel("Latest") {
+                Text(
+                    Live.lines.takeLast(if (sideBySide) 24 else 8).joinToString("\n"),
+                    fontFamily = Mono, fontSize = 12.sp, lineHeight = 17.sp, color = Ink.second,
+                )
+            }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedButton(onClick = { hangUp(false) }, Modifier.weight(1f).height(52.dp)) { Text("Hang up") }
-            Button(
-                onClick = { hangUp(true) }, Modifier.weight(1f).height(52.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Ink.bad),
-            ) { Text("Abort now") }
-        }
-        Text(
-            "Hang up finishes what is under way and says goodbye. Abort now stops at once; the other station gives up after a while.",
-            style = MaterialTheme.typography.bodySmall, color = Ink.third,
+        Columns(
+            if (sideBySide) listOf(listOf(head), listOf(latest)) else listOf(listOf(head, latest)),
+            Modifier.fillMaxSize().background(Ink.page).verticalScroll(rememberScrollState()).padding(20.dp),
         )
     }
 }
@@ -564,7 +598,7 @@ private fun CallScreen(who: String, hangUp: (Boolean) -> Unit) {
 @Composable
 private fun Tile(name: String, value: String, modifier: Modifier = Modifier, colour: androidx.compose.ui.graphics.Color = Ink.text) {
     Column(
-        modifier.clip(RoundedCornerShape(10.dp)).background(Ink.white).border(1.dp, Ink.line, RoundedCornerShape(10.dp)).padding(12.dp),
+        modifier.background(Ink.white).border(1.dp, Ink.hairline).padding(12.dp),
     ) {
         Label(name)
         Text(value, style = MaterialTheme.typography.titleLarge, color = colour)
@@ -586,7 +620,7 @@ internal fun ago(ms: Long): String {
 private fun startStation(context: Context): String? {
     val grid = Where.grid(context)
     if (!Regex("^[A-Ra-r]{2}[0-9]{2}([A-Xa-x]{2})?$").matches(grid)) {
-        return "set your grid square first: Use GPS or type it on the Account tab"
+        return "set your grid square first: Use GPS or type it on the Settings tab"
     }
     AudioWatch.loadRange(context)
     val why = Station.start(context, grid) ?: run { RadioService.start(context); return null }

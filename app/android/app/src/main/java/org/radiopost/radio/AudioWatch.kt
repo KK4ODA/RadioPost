@@ -36,7 +36,7 @@ object AudioWatch {
      */
     @Volatile var hissLow = HISS_LOW_DEFAULT; private set
     @Volatile var hissHigh = HISS_HIGH_DEFAULT; private set
-    /** The radio the range is for, as chosen on the Account tab. */
+    /** The radio the range is for, as chosen on the Settings tab. */
     @Volatile var radioName = "FT5D"; private set
     /** How many exchanges the range was learned from, 0 for the first guess. */
     @Volatile var learnedFrom = 0; private set

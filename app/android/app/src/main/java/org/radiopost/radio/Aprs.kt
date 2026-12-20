@@ -43,7 +43,7 @@ object AprsBeacons {
     fun sendNow(context: Context): String? {
         val prefs = context.getSharedPreferences("radio", Context.MODE_PRIVATE)
         if (!prefs.getBoolean("aprs_freq", false)) return "put the radio on $APRS_MHZ MHz first, and say so with the switch"
-        val fix = Where.fix ?: return "no position yet: press Use GPS on the Account tab"
+        val fix = Where.fix ?: return "no position yet: press Use GPS on the Settings tab"
         val radio = Station.radioOf(context)
         val precision = prefs.getString("aprs_precision", "grid6") ?: "grid6"
         return try {
