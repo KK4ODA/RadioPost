@@ -12,6 +12,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import uniffi.radiopost_android.Account
 import uniffi.radiopost_android.Address
+import uniffi.radiopost_android.AddressGroup
 import uniffi.radiopost_android.Attachment
 import uniffi.radiopost_android.Draft
 import uniffi.radiopost_android.Folder
@@ -20,6 +21,7 @@ import uniffi.radiopost_android.Phone
 import uniffi.radiopost_android.PhoneException
 import uniffi.radiopost_android.RadioFolder
 import uniffi.radiopost_android.RadioMessage
+import uniffi.radiopost_android.SavedDraft
 import uniffi.radiopost_android.Summary
 import android.net.ConnectivityManager
 import android.net.Network
@@ -31,6 +33,8 @@ import org.radiopost.radio.Station
 sealed interface Replacing {
     data class Internet(val index: Int) : Replacing
     data class Radio(val id: String) : Replacing
+    /** A draft kept on this phone, by its name there. */
+    data class Kept(val id: String) : Replacing
 }
 
 /** What the screens show, and every call into the Rust core, run off the main thread. */
@@ -47,6 +51,12 @@ class MailModel(app: Application) : AndroidViewModel(app) {
     var opened by mutableStateOf<Opened?>(null); private set
     var waiting by mutableStateOf<List<Draft>>(emptyList()); private set
     var addresses by mutableStateOf<List<Address>>(emptyList()); private set
+    /** The address book's groups. */
+    var groups by mutableStateOf<List<AddressGroup>>(emptyList()); private set
+    /** Drafts kept on this phone, newest first. */
+    var drafts by mutableStateOf<List<SavedDraft>>(emptyList()); private set
+    /** What a search found, or null when no search is shown. */
+    var found by mutableStateOf<Found?>(null); private set
     var busy by mutableStateOf(false); private set
     /** The last thing to tell the user: a result or what went wrong. */
     var said by mutableStateOf<String?>(null)
@@ -87,15 +97,17 @@ class MailModel(app: Application) : AndroidViewModel(app) {
     private fun refreshLocal() {
         viewModelScope.launch {
             val a = io { phone.account() }
+            val lists = if (a.enrolled) io { Triple(phone.list(Folder.INBOX, null), phone.list(Folder.SENT, null), phone.list(Folder.TRASH, null)) } else null
+            val w = io { phone.waiting() }
+            val book = io { phone.addresses() }
+            val g = io { phone.groups() }
+            val d = io { phone.drafts() }
+            val c = io { phone.checked() }
+            // the screen tests' sample mail stands in for this phone's
+            if (org.radiopost.radio.Live.sample) return@launch
             account = a
-            if (a.enrolled) {
-                inbox = io { phone.list(Folder.INBOX, null) }
-                sent = io { phone.list(Folder.SENT, null) }
-                trash = io { phone.list(Folder.TRASH, null) }
-            }
-            waiting = io { phone.waiting() }
-            addresses = io { phone.addresses() }
-            checked = io { phone.checked() }
+            lists?.let { (i, s, t) -> inbox = i; sent = s; trash = t }
+            waiting = w; addresses = book; groups = g; drafts = d; checked = c
         }
     }
 
@@ -300,6 +312,7 @@ class MailModel(app: Application) : AndroidViewModel(app) {
         when (replacing) {
             is Replacing.Internet -> { phone.dropWaiting(replacing.index.toUInt()); waiting = phone.waiting() }
             is Replacing.Radio -> { Station.radioOf(getApplication()).delete(RadioFolder.OUTBOX, replacing.id); refreshRadio() }
+            is Replacing.Kept -> { phone.dropDraft(replacing.id); drafts = phone.drafts() }
             null -> {}
         }
     }
@@ -318,6 +331,81 @@ class MailModel(app: Application) : AndroidViewModel(app) {
     fun renew() = launchWork {
         said = phone.renewIfDue() ?: "not due yet: it renews in its last month"
         account = phone.account()
+    }
+
+    /** Fetches the next older messages of an Internet folder from the mail server. */
+    fun more(folder: Folder) {
+        val pw = online() ?: return
+        launchWork {
+            val list = phone.more(folder, pw)
+            when (folder) {
+                Folder.INBOX -> inbox = list
+                Folder.SENT -> sent = list
+                Folder.TRASH -> trash = list
+            }
+        }
+    }
+
+    /**
+     * Searches the mail: the whole mail server with the Internet and the password, else what this
+     * phone keeps; and the radio's folders on this phone.
+     */
+    fun search(text: String) {
+        val q = text.trim()
+        if (q.isEmpty()) { found = null; return }
+        val pw = secrets.password()
+        val server = pw != null && online
+        launchWork {
+            val mail = if (account?.enrolled == true) phone.search(q, if (server) pw else null) else emptyList()
+            val radio = listOf(
+                RadioFolder.INBOX to radioInbox, RadioFolder.OUTBOX to radioOutbox,
+                RadioFolder.SENT to radioSent, RadioFolder.TRASH to radioTrash,
+            ).flatMap { (f, list) -> list.filter { radioMatches(it, q) }.map { f to it } }
+            found = Found(q, mail, radio, server)
+        }
+    }
+
+    fun closeSearch() { found = null }
+
+    fun addAddress(typed: String) = launchWork {
+        addresses = phone.addAddress(typed)
+        said = "added"
+    }
+
+    fun removeAddress(address: String) = launchWork { addresses = phone.removeAddress(address) }
+
+    fun saveGroup(was: String?, name: String, members: String, done: () -> Unit) = launchWork {
+        groups = phone.saveGroup(was, name, members)
+        addresses = phone.addresses()
+        withContext(Dispatchers.Main) { done() }
+    }
+
+    fun removeGroup(name: String) = launchWork { groups = phone.removeGroup(name) }
+
+    /** Reads a contacts file (vCard or CSV) into the address book. */
+    fun importContacts(text: String) = launchWork {
+        said = phone.importContacts(text)
+        addresses = phone.addresses()
+        groups = phone.groups()
+    }
+
+    /**
+     * Keeps what is written as a draft on this phone. An outbox message being edited ([replacing])
+     * leaves the outbox for Drafts; a draft being edited is kept under its own name.
+     */
+    fun saveDraft(draft: Draft, byRadio: Boolean, replacing: Replacing?, done: () -> Unit) = launchWork {
+        phone.saveDraft((replacing as? Replacing.Kept)?.id, draft, byRadio)
+        if (replacing !is Replacing.Kept && replacing != null) {
+            dropReplaced(replacing)
+            said = "kept in Drafts on this phone, out of the outbox"
+        } else said = "kept in Drafts on this phone"
+        drafts = phone.drafts()
+        withContext(Dispatchers.Main) { done() }
+    }
+
+    fun dropDraft(id: String) = launchWork {
+        phone.dropDraft(id)
+        drafts = phone.drafts()
     }
 
     fun forgetPassword() {
@@ -343,3 +431,16 @@ class MailModel(app: Application) : AndroidViewModel(app) {
         }
     }
 }
+
+/** What a search found: Internet mail, and radio messages with their folders. */
+data class Found(
+    val text: String,
+    val mail: List<Summary>,
+    val radio: List<Pair<RadioFolder, RadioMessage>>,
+    /** Whether the mail server was searched, or only what this phone keeps. */
+    val server: Boolean,
+)
+
+/** Whether a radio message's sender, recipients, subject or text holds [q], whatever the case. */
+fun radioMatches(m: RadioMessage, q: String): Boolean =
+    listOf(m.from, m.to, m.subject, m.text).any { it.contains(q, ignoreCase = true) }

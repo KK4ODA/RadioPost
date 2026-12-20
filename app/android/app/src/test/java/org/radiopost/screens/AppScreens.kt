@@ -8,6 +8,7 @@ import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performSemanticsAction
 import com.github.takahirom.roborazzi.captureRoboImage
 import androidx.compose.ui.test.onRoot
@@ -22,11 +23,14 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import uniffi.radiopost_android.Account
+import uniffi.radiopost_android.Address
+import uniffi.radiopost_android.AddressGroup
 import uniffi.radiopost_android.Draft
 import uniffi.radiopost_android.RadioFile
 import uniffi.radiopost_android.RadioFolder
 import uniffi.radiopost_android.RadioMessage
 import uniffi.radiopost_android.RadioState
+import uniffi.radiopost_android.SavedDraft
 import uniffi.radiopost_android.Summary
 
 /**
@@ -80,6 +84,15 @@ open class AppScreens {
         set(m, "radioTrash", listOf(RadioMessage("t1", "KK4ODA", "N1CALL-7", "Old check-in", now.toULong() - 7200UL,
             "Checking in, nothing to report.", RadioFolder.SENT, true, emptyList(), null)))
         set(m, "waiting", listOf(Draft("k2abc@radiopost.org", "", "Photos", "From the field day", emptyList())))
+        set(m, "drafts", listOf(SavedDraft("d1", Draft("eoc@example.org", "", "Shelter report, evening",
+            "Occupants at 18:00: ", emptyList()), true, (now - 1200).toULong())))
+        set(m, "addresses", listOf(
+            Address("eoc@example.org", "County EOC", "County EOC <eoc@example.org>"),
+            Address("k2abc@radiopost.org", "K2ABC", "K2ABC <k2abc@radiopost.org>"),
+            Address("n1call@radiopost.org", "N1CALL", "N1CALL <n1call@radiopost.org>"),
+            Address("w4net@radiopost.org", null, "w4net@radiopost.org"),
+        ))
+        set(m, "groups", listOf(AddressGroup("Net control", listOf("n1call@radiopost.org", "k2abc@radiopost.org", "w4net@radiopost.org"))))
         live(calling, running)
         compose.waitForIdle()
     }
@@ -134,6 +147,7 @@ open class AppScreens {
         read(); tap("Reply all")
         val boxes = compose.onAllNodes(androidx.compose.ui.test.hasSetTextAction()).fetchSemanticsNodes()
             .map { it.config[androidx.compose.ui.semantics.SemanticsProperties.EditableText].text }
+            .filter { it.isNotEmpty() } // a tablet's search box, beside Write, is empty
         org.junit.Assert.assertEquals("n1call@radiopost.org", boxes[0])
         org.junit.Assert.assertEquals("k2abc@radiopost.org", boxes[1])
         shot("03c-reply-all")
@@ -157,7 +171,7 @@ open class AppScreens {
     /** A grid square kept on Settings shows at once in the strip at the top, which had read "no grid" until a restart. */
     @Test fun keptGridShowsInTheStrip() {
         seed(); tap("Settings")
-        compose.onAllNodes(androidx.compose.ui.test.hasSetTextAction()).onFirst()
+        compose.onAllNodes(androidx.compose.ui.test.hasSetTextAction() and hasText("Grid square", substring = true)).onFirst()
             .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetText) {
                 it(androidx.compose.ui.text.AnnotatedString("EM73ts"))
             }
@@ -170,4 +184,69 @@ open class AppScreens {
         seed(); repeat(3) { compose.mainClock.advanceTimeByFrame() }
         compose.onAllNodes(hasClickAction() and hasAnyDescendant(hasText("Write")), useUnmergedTree = true).onFirst().performClick()
         settle(); shot("09-write") }
+
+    private fun type(nth: Int, text: String) {
+        repeat(3) { compose.mainClock.advanceTimeByFrame() }
+        compose.onAllNodes(androidx.compose.ui.test.hasSetTextAction())[nth]
+            .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetText) {
+                it(androidx.compose.ui.text.AnnotatedString(text))
+            }
+        settle()
+    }
+
+    /** A search reads the radio's folders on this phone too, and says what it searched. */
+    @Test fun search() {
+        seed(); type(0, "net")
+        compose.onAllNodes(androidx.compose.ui.test.hasSetTextAction()).onFirst()
+            .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnImeAction)
+        settle(); compose.waitForIdle(); settle()
+        org.junit.Assert.assertTrue(compose.onAllNodesWithText("Traffic for the net manager").fetchSemanticsNodes().isNotEmpty())
+        org.junit.Assert.assertTrue(compose.onAllNodesWithText("Searched what this phone keeps", substring = true).fetchSemanticsNodes().isNotEmpty())
+        org.junit.Assert.assertTrue(compose.onAllNodesWithText("Weekly bulletin").fetchSemanticsNodes().isEmpty())
+    }
+    @Test fun searchShows() {
+        seed(); type(0, "shelter")
+        val m = model()
+        set(m, "found", org.radiopost.mail.Found("shelter", listOf(m.inbox[1]),
+            listOf(RadioFolder.OUTBOX to m.radioOutbox[0]), true))
+        settle(); shot("13-search")
+    }
+    /** Drafts are kept on the phone; one opens in Write, whose Close keeps it. */
+    @Test fun drafts() {
+        seed(); tap("Drafts", substring = true); shot("12-drafts")
+        tap("Shelter report, evening")
+        org.junit.Assert.assertTrue(compose.onAllNodesWithText("Save draft").fetchSemanticsNodes().isNotEmpty())
+        org.junit.Assert.assertTrue(compose.onAllNodesWithText("Close").fetchSemanticsNodes().isNotEmpty())
+    }
+    /** A folder whose hundred came from the mail server offers the next hundred at its end. */
+    @Test fun olderMessages() {
+        seed()
+        set(model(), "inbox", (1..100).map {
+            Summary("m$it", "K2ABC <k2abc@radiopost.org>", "kk4oda@radiopost.org", "Message $it", "", (now - it * 3600).toULong(), true, false, 900UL)
+        })
+        settle()
+        compose.mainClock.autoAdvance = true // a scroll waits on frames
+        val list = compose.onAllNodes(androidx.compose.ui.test.hasScrollToIndexAction()).onFirst()
+        val rows = list.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.CollectionInfo].rowCount
+        list.performScrollToIndex(rows - 2) // the button, above the closing spacer
+        settle()
+        org.junit.Assert.assertTrue(compose.onAllNodesWithText("Show 100 older", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() ||
+            compose.onAllNodesWithText("Older messages need the Internet", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+        shot("15-older")
+    }
+    /** The address book is in Settings; a group in To offers its members together. */
+    @Test fun addressBook() {
+        seed(); tap("Settings")
+        org.junit.Assert.assertTrue(compose.onAllNodesWithText("Net control").fetchSemanticsNodes().isNotEmpty())
+        shot("14-address-book")
+    }
+    @Test fun groupInTo() {
+        seed(); repeat(3) { compose.mainClock.advanceTimeByFrame() }
+        compose.onAllNodes(hasClickAction() and hasAnyDescendant(hasText("Write")), useUnmergedTree = true).onFirst().performClick()
+        settle()
+        val boxes = compose.onAllNodes(androidx.compose.ui.test.hasSetTextAction()).fetchSemanticsNodes().size
+        // To is the first box of Write; a tablet's search box comes before it
+        type(if (boxes > 4) 1 else 0, "net c")
+        org.junit.Assert.assertTrue(compose.onAllNodesWithText("Net control (group of 3)").fetchSemanticsNodes().isNotEmpty())
+    }
 }

@@ -41,16 +41,19 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Mail
 import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.SwipeToDismissBox
@@ -98,6 +101,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
@@ -131,6 +135,7 @@ import org.radiopost.ui.columnsFor
 import org.radiopost.ui.Tag
 import uniffi.radiopost_android.Attachment
 import uniffi.radiopost_android.Draft
+import uniffi.radiopost_android.Folder
 import uniffi.radiopost_android.RadioFolder
 import uniffi.radiopost_android.RadioMessage
 import uniffi.radiopost_android.Summary
@@ -147,7 +152,7 @@ class MailActivity : ComponentActivity() {
 }
 
 private enum class Tab { MAIL, RADIO, ACCOUNT }
-private enum class Box { INBOX, OUTBOX, SENT, TRASH, APRS }
+private enum class Box { INBOX, DRAFTS, OUTBOX, SENT, TRASH, APRS }
 
 /** What the composer starts from: a reply, a forward, or an outbox message being edited ([replacing]). */
 private data class Start(
@@ -383,18 +388,28 @@ private fun MailList(model: MailModel, box: Box, choose: (Box) -> Unit, aprsTo: 
                 edit(Start(d.to, d.subject, d.text, d.cc, d.attachments, Replacing.Internet(i), byRadio = false))
             }
         } + model.radioOutbox.map { it.item(model, RadioFolder.OUTBOX) }
+        Box.DRAFTS -> model.drafts.map { k ->
+            val d = k.draft
+            Item("d${k.id}", k.byRadio, "", d.to, d.subject, d.text.take(160), k.saved.toLong(), true, d.attachments.isNotEmpty(), { model.dropDraft(k.id) }) {
+                edit(Start(d.to, d.subject, d.text, d.cc, d.attachments, Replacing.Kept(k.id), byRadio = k.byRadio))
+            }
+        }
         Box.SENT -> model.sent.map { it.item(model) } + model.radioSent.map { it.item(model, RadioFolder.SENT) }
         Box.TRASH -> model.trash.map { it.item(model) } + model.radioTrash.map { it.item(model, RadioFolder.TRASH) }
         Box.APRS -> emptyList()
     }.sortedByDescending { it.date }
     val outCount = model.waiting.size + model.radioOutbox.size
     Column(Modifier.fillMaxSize()) {
+        SearchBox(model)
+        val found = model.found
+        if (found != null) { FoundList(model, found); return@Column }
         FlowRow(
             Modifier.fillMaxWidth().padding(12.dp, 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Pill("Inbox", box == Box.INBOX, { choose(Box.INBOX); model.close() }, model.inbox.count { !it.seen } + model.radioInbox.count { !it.seen })
+            if (model.drafts.isNotEmpty() || box == Box.DRAFTS) Pill("Drafts", box == Box.DRAFTS, { choose(Box.DRAFTS); model.close() }, model.drafts.size)
             Pill("Outbox", box == Box.OUTBOX, { choose(Box.OUTBOX); model.close() }, outCount)
             Pill("Sent", box == Box.SENT, { choose(Box.SENT); model.close() })
             Pill("Trash", box == Box.TRASH, { choose(Box.TRASH); model.close() })
@@ -429,10 +444,67 @@ private fun MailList(model: MailModel, box: Box, choose: (Box) -> Unit, aprsTo: 
                     )
                 }
             }
+            if (box == Box.DRAFTS && items.isNotEmpty()) item {
+                Text(
+                    "Kept on this phone only. Open one to go on writing it.",
+                    Modifier.padding(16.dp, 0.dp, 16.dp, 6.dp), style = MaterialTheme.typography.bodySmall, color = Ink.second,
+                )
+            }
             if (items.isEmpty()) item { Text("Nothing here.", Modifier.padding(16.dp), color = Ink.second) }
             items(items, key = { it.key }) { m -> MailRow(m, box == Box.INBOX || box == Box.TRASH, box == Box.TRASH) }
+            val folder = when (box) { Box.INBOX -> Folder.INBOX; Box.SENT -> Folder.SENT; Box.TRASH -> Folder.TRASH; else -> null }
+            val kept = when (folder) { Folder.INBOX -> model.inbox.size; Folder.SENT -> model.sent.size; Folder.TRASH -> model.trash.size; null -> 0 }
+            // the mail server sends 100 at a time; a folder that filled them may have more
+            if (folder != null && model.hasPassword && kept >= 100 && kept % 100 == 0 && kept < 2000) item {
+                Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.Center) {
+                    OutlinedButton(onClick = { model.more(folder) }, enabled = !model.busy && model.online) {
+                        Text(if (model.online) "Show 100 older" else "Older messages need the Internet")
+                    }
+                }
+            }
             item { Spacer(Modifier.height(88.dp)) }
         }
+    }
+}
+
+/** The search box above the folders: Enter searches, the cross closes the results. */
+@Composable
+private fun SearchBox(model: MailModel) {
+    var q by rememberSaveable { mutableStateOf(model.found?.text ?: "") }
+    OutlinedTextField(
+        q, { q = it; if (it.isBlank()) model.closeSearch() },
+        Modifier.fillMaxWidth().padding(12.dp, 10.dp, 12.dp, 0.dp),
+        placeholder = { Text("Search mail") }, singleLine = true,
+        leadingIcon = { Icon(Icons.Filled.Search, null) },
+        trailingIcon = {
+            if (q.isNotEmpty()) IconButton(onClick = { q = ""; model.closeSearch() }) { Icon(Icons.Filled.Close, "Clear") }
+        },
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { model.search(q) }),
+    )
+}
+
+/** What a search found, newest first, Internet and radio together. */
+@Composable
+private fun FoundList(model: MailModel, found: Found) {
+    val items = (found.mail.map { it.item(model).copy(delete = null) } +
+        found.radio.map { (f, m) -> m.item(model, f).copy(delete = null) }).sortedByDescending { it.date }
+    LazyColumn(Modifier.fillMaxSize()) {
+        item {
+            Row(Modifier.padding(16.dp, 8.dp, 8.dp, 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "${items.size} found for \u201c${found.text}\u201d. " + when {
+                        found.server -> "Internet mail searched on the mail server; radio mail on this phone."
+                        else -> "Searched what this phone keeps: with the Internet and your mail password, the mail server is searched too."
+                    },
+                    Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = Ink.second,
+                )
+                TextButton(onClick = { model.closeSearch() }) { Text("Close") }
+            }
+        }
+        if (items.isEmpty()) item { Text("Nothing found.", Modifier.padding(16.dp), color = Ink.second) }
+        items(items, key = { it.key }) { m -> MailLine(m, true) }
+        item { Spacer(Modifier.height(88.dp)) }
     }
 }
 
@@ -748,7 +820,12 @@ private fun Write(model: MailModel, start: Start, done: () -> Unit) {
             }, enabled = to.isNotBlank() && !model.busy && (byRadio || model.hasPassword)) {
                 Icon(Icons.AutoMirrored.Filled.Send, null); Text(" Send")
             }
-            TextButton(onClick = done) { Text("Discard") }
+            OutlinedButton(onClick = {
+                model.saveDraft(Draft(to, cc, subject, text, attached.toList()), byRadio, start.replacing) { done() }
+            }, enabled = !model.busy && (to.isNotBlank() || subject.isNotBlank() || text.isNotBlank() || attached.isNotEmpty())) {
+                Text("Save draft")
+            }
+            TextButton(onClick = done) { Text(if (start.replacing is Replacing.Kept) "Close" else "Discard") }
         }
     }
 }
@@ -757,9 +834,14 @@ private fun Write(model: MailModel, start: Start, done: () -> Unit) {
 @Composable
 private fun AddressField(label: String, value: String, change: (String) -> Unit, model: MailModel) {
     val typing = value.substringAfterLast(',').trim()
-    val offered = if (typing.length < 2) emptyList() else model.addresses.filter {
-        it.address.contains(typing, true) || (it.name?.contains(typing, true) ?: false)
-    }.filter { !value.contains(it.address, true) }.take(5)
+    // a group offers its members together, written out, so the message names each of them
+    val offered: List<Pair<String, String>> = if (typing.length < 2) emptyList() else (
+        model.groups.filter { it.name.contains(typing, true) }.map { g ->
+            "${g.name} (group of ${g.members.size})" to g.members.filter { !value.contains(it, true) }.joinToString(", ")
+        } + model.addresses.filter {
+            (it.address.contains(typing, true) || (it.name?.contains(typing, true) ?: false)) && !value.contains(it.address, true)
+        }.map { it.written to it.written }
+    ).filter { it.second.isNotEmpty() }.take(6)
     var shown by remember { mutableStateOf(true) }
     Column {
         OutlinedTextField(
@@ -767,9 +849,9 @@ private fun AddressField(label: String, value: String, change: (String) -> Unit,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
         )
         DropdownMenu(expanded = shown && offered.isNotEmpty(), onDismissRequest = { shown = false }) {
-            for (a in offered) DropdownMenuItem(text = { Text(a.written) }, onClick = {
+            for ((shownAs, put) in offered) DropdownMenuItem(text = { Text(shownAs) }, onClick = {
                 val before = value.substringBeforeLast(',', "").trim()
-                change((if (before.isEmpty()) "" else "$before, ") + a.written + ", ")
+                change((if (before.isEmpty()) "" else "$before, ") + put + ", ")
                 shown = false
             })
         }
@@ -944,9 +1026,13 @@ private fun AccountScreen(model: MailModel) {
             )
         }
     }
+    val s7: @Composable () -> Unit = { AddressBook(model) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val groups = if (columnsFor(maxWidth) > 1) listOf(listOf(s1, s2, s3, s5), listOf(s4, s6))
-        else listOf(listOf(s1, s2, s3, s4, s5, s6))
+        val groups = when (columnsFor(maxWidth)) {
+            1 -> listOf(listOf(s1, s7, s2, s3, s4, s5, s6))
+            2 -> listOf(listOf(s1, s2, s3, s5), listOf(s7, s4, s6))
+            else -> listOf(listOf(s1, s2, s3), listOf(s7, s5), listOf(s4, s6))
+        }
         Columns(
             groups,
             Modifier.fillMaxSize().background(Ink.page).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
@@ -959,6 +1045,89 @@ private fun AccountScreen(model: MailModel) {
         confirmButton = { TextButton(onClick = { forgetting = false; model.forgetPassword() }) { Text("Forget") } },
         dismissButton = { TextButton(onClick = { forgetting = false }) { Text("Cancel") } },
     )
+}
+
+/**
+ * The address book: the addresses written to or added, and groups that write to several at once.
+ * A contacts file (vCard or CSV) from another program adds to it.
+ */
+@Composable
+private fun AddressBook(model: MailModel) {
+    val context = LocalContext.current
+    var typed by remember { mutableStateOf("") }
+    var filter by remember { mutableStateOf("") }
+    var all by remember { mutableStateOf(false) }
+    var group by remember { mutableStateOf<Pair<String?, String>?>(null) }
+    var groupName by remember { mutableStateOf("") }
+    val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) runCatching {
+            context.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) }
+        }.getOrNull()?.let { model.importContacts(it) } ?: run { if (uri != null) model.said = "could not read that file" }
+    }
+    Panel("Address book (${model.addresses.size})") {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                typed, { typed = it }, Modifier.weight(1f), label = { Text("Add: Name <address>") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+            )
+            OutlinedButton(onClick = { model.addAddress(typed); typed = "" }, enabled = typed.contains('@') && !model.busy) { Text("Add") }
+        }
+        if (model.addresses.size > 8) OutlinedTextField(
+            filter, { filter = it }, Modifier.fillMaxWidth(), placeholder = { Text("Find in the book") }, singleLine = true,
+            leadingIcon = { Icon(Icons.Filled.Search, null) },
+        )
+        val shown = model.addresses.filter {
+            filter.isBlank() || it.address.contains(filter, true) || (it.name?.contains(filter, true) ?: false)
+        }
+        if (model.addresses.isEmpty()) Text("Empty. Addresses you write to are added by themselves.", color = Ink.second)
+        for (a in if (all || filter.isNotBlank()) shown else shown.take(12)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    a.name?.let { Text(it, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    Text(a.address, style = MaterialTheme.typography.bodySmall.copy(fontFamily = Mono), color = Ink.second, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                TextButton(onClick = { model.removeAddress(a.address) }) { Text("Remove") }
+            }
+            HorizontalDivider(color = Ink.hairline)
+        }
+        if (!all && filter.isBlank() && shown.size > 12) TextButton(onClick = { all = true }) { Text("Show all ${shown.size}") }
+        Label("Groups")
+        if (model.groups.isEmpty()) Text("None. A group writes to all its members by its name in To or Cc.", style = MaterialTheme.typography.bodySmall, color = Ink.second)
+        for (g in model.groups) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(g.name, style = MaterialTheme.typography.bodyMedium)
+                    Text(g.members.joinToString(", "), style = MaterialTheme.typography.bodySmall, color = Ink.second, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                TextButton(onClick = { groupName = g.name; group = g.name to g.members.joinToString(", ") }) { Text("Edit") }
+                TextButton(onClick = { model.removeGroup(g.name) }) { Text("Remove") }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { groupName = ""; group = null to "" }) { Text("New group") }
+            TextButton(onClick = { import.launch(arrayOf("text/vcard", "text/x-vcard", "text/csv", "text/comma-separated-values", "text/plain")) }) {
+                Text("Import contacts")
+            }
+        }
+        Text("Import reads a vCard (.vcf) or CSV file exported from another address book.", style = MaterialTheme.typography.bodySmall, color = Ink.third)
+    }
+    group?.let { (was, members) ->
+        var list by remember(was) { mutableStateOf(members) }
+        AlertDialog(
+            onDismissRequest = { group = null },
+            title = { Text(if (was == null) "New group" else "Edit group") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(groupName, { groupName = it }, Modifier.fillMaxWidth(), label = { Text("Name") }, singleLine = true)
+                    AddressField("Members", list, { list = it }, model)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { model.saveGroup(was, groupName.trim(), list) { group = null } }, enabled = groupName.isNotBlank() && list.contains('@')) { Text("Keep") }
+            },
+            dismissButton = { TextButton(onClick = { group = null }) { Text("Cancel") } },
+        )
+    }
 }
 
 @Composable

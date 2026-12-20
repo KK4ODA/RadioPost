@@ -188,6 +188,28 @@ pub struct Address {
     pub written: String,
 }
 
+/// A group of the address list.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct AddressGroup {
+    /// Its name.
+    pub name: String,
+    /// Its members' addresses.
+    pub members: Vec<String>,
+}
+
+/// A message being written, kept on this phone until it is sent or thrown away.
+#[derive(Debug, Clone, uniffi::Record, Serialize, Deserialize)]
+pub struct SavedDraft {
+    /// Its name on this phone.
+    pub id: String,
+    /// What was written.
+    pub draft: Draft,
+    /// Whether it was to go by radio.
+    pub by_radio: bool,
+    /// When it was last kept (seconds).
+    pub saved: u64,
+}
+
 /// Where the mail is and what was last read, kept in `phone-mail.json`.
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct Kept {
@@ -205,6 +227,11 @@ const KEPT: &str = "phone-mail.json";
 const OUTBOX: &str = "phone-outbox.json";
 /// Messages kept a folder, newest first.
 const LIST_LENGTH: usize = 100;
+/// The most messages a folder keeps, however many times older ones are fetched.
+const LIST_MOST: usize = 2000;
+/// Messages a search returns.
+const SEARCH_LENGTH: usize = 100;
+const DRAFTS: &str = "phone-drafts.json";
 /// Messages opened kept for reading offline.
 const OPENED_KEPT: usize = 200;
 
@@ -330,7 +357,13 @@ impl Phone {
             if folder == Folder::Inbox || folder == Folder::Sent {
                 let _ = self.send_waiting_with(&jmap, &kept, &address, &pw);
             }
-            let list = jmap.list(folder.role())?;
+            // as many as were shown, so older messages fetched with `more` stay in the list
+            let shown = match folder {
+                Folder::Inbox => kept.inbox.len(),
+                Folder::Sent => kept.sent.len(),
+                Folder::Trash => kept.trash.len(),
+            };
+            let list = jmap.list(folder.role(), 0, shown.clamp(LIST_LENGTH, LIST_MOST))?;
             match folder {
                 Folder::Inbox => kept.inbox = list,
                 Folder::Sent => kept.sent = list,
@@ -572,6 +605,149 @@ impl Phone {
             .collect()
     }
 
+    /// The next older messages of a folder, fetched from the mail server and added to its list:
+    /// the whole list. Needs the Internet.
+    pub fn more(&self, folder: Folder, password: String) -> Result<Vec<Summary>, PhoneError> {
+        let _g = self.lock.lock().map_err(failed)?;
+        let mut kept = self.kept();
+        let address = self.address()?;
+        let jmap = Jmap::session(self.jmap_url(&kept)?, &address, &password)?;
+        let list = match folder {
+            Folder::Inbox => &mut kept.inbox,
+            Folder::Sent => &mut kept.sent,
+            Folder::Trash => &mut kept.trash,
+        };
+        if list.len() < LIST_MOST {
+            let older = jmap.list(
+                folder.role(),
+                list.len(),
+                LIST_LENGTH.min(LIST_MOST - list.len()),
+            )?;
+            for m in older {
+                if !list.iter().any(|k| k.id == m.id) {
+                    list.push(m);
+                }
+            }
+        }
+        let all = list.clone();
+        self.keep(&kept)?;
+        Ok(all)
+    }
+
+    /// Internet mail holding `text`: searched on the mail server, in every folder, when
+    /// `password` is given; else in what this phone keeps (the lists and the messages opened).
+    pub fn search(
+        &self,
+        text: String,
+        password: Option<String>,
+    ) -> Result<Vec<Summary>, PhoneError> {
+        let text = text.trim().to_owned();
+        if text.is_empty() {
+            return Ok(Vec::new());
+        }
+        let _g = self.lock.lock().map_err(failed)?;
+        let kept = self.kept();
+        if let Some(pw) = password {
+            let address = self.address()?;
+            let jmap = Jmap::session(self.jmap_url(&kept)?, &address, &pw)?;
+            return jmap.search(&text);
+        }
+        Ok(search_kept(&kept, &text))
+    }
+
+    /// Adds `Name <address>` or an address to the address list, or renames one there.
+    pub fn add_address(&self, typed: String) -> Result<Vec<Address>, PhoneError> {
+        addresses::add(&self.home, &typed).map_err(failed)?;
+        Ok(self.addresses())
+    }
+
+    /// Takes an address off the list.
+    pub fn remove_address(&self, address: String) -> Result<Vec<Address>, PhoneError> {
+        addresses::remove(&self.home, &address).map_err(failed)?;
+        Ok(self.addresses())
+    }
+
+    /// The groups, by name.
+    pub fn groups(&self) -> Vec<AddressGroup> {
+        addresses::groups(&self.home)
+            .into_iter()
+            .map(|g| AddressGroup {
+                name: g.name,
+                members: g.members,
+            })
+            .collect()
+    }
+
+    /// Makes a group, or changes the one named `was`: `members` are addresses separated by commas.
+    pub fn save_group(
+        &self,
+        was: Option<String>,
+        name: String,
+        members: String,
+    ) -> Result<Vec<AddressGroup>, PhoneError> {
+        addresses::save_group(&self.home, was.as_deref(), &name, &members).map_err(failed)?;
+        Ok(self.groups())
+    }
+
+    /// Takes a group off (its members stay on the list).
+    pub fn remove_group(&self, name: String) -> Result<Vec<AddressGroup>, PhoneError> {
+        addresses::remove_group(&self.home, &name).map_err(failed)?;
+        Ok(self.groups())
+    }
+
+    /// Reads a contacts file (vCard or CSV) into the list: what to tell the user.
+    pub fn import_contacts(&self, text: String) -> Result<String, PhoneError> {
+        let done = addresses::import(&self.home, &text).map_err(failed)?;
+        let mut said = format!("{} added", done.added);
+        if done.named > 0 {
+            said += &format!(", {} named", done.named);
+        }
+        if done.groups > 0 {
+            said += &format!(", {} groups", done.groups);
+        }
+        if !done.skipped.is_empty() {
+            said += &format!(", {} skipped", done.skipped.len());
+        }
+        Ok(said)
+    }
+
+    /// The drafts kept on this phone, newest first.
+    pub fn drafts(&self) -> Vec<SavedDraft> {
+        let mut all = self.saved_drafts();
+        all.sort_by_key(|d| std::cmp::Reverse(d.saved));
+        all
+    }
+
+    /// Keeps a draft: a new one when `id` is none, else in place of that one. Returns its id.
+    pub fn save_draft(
+        &self,
+        id: Option<String>,
+        draft: Draft,
+        by_radio: bool,
+    ) -> Result<String, PhoneError> {
+        let _g = self.lock.lock().map_err(failed)?;
+        let mut all = self.saved_drafts();
+        let at = now();
+        let id = id.unwrap_or_else(|| format!("d{}-{}", at, all.len()));
+        all.retain(|d| d.id != id);
+        all.push(SavedDraft {
+            id: id.clone(),
+            draft,
+            by_radio,
+            saved: at,
+        });
+        self.keep_drafts(&all)?;
+        Ok(id)
+    }
+
+    /// Throws a draft away.
+    pub fn drop_draft(&self, id: String) -> Result<(), PhoneError> {
+        let _g = self.lock.lock().map_err(failed)?;
+        let mut all = self.saved_drafts();
+        all.retain(|d| d.id != id);
+        self.keep_drafts(&all)
+    }
+
     /// Forgets the account's mail settings and what was kept (the credential stays).
     pub fn forget_mail(&self) -> Result<(), PhoneError> {
         let _g = self.lock.lock().map_err(failed)?;
@@ -591,6 +767,20 @@ impl Phone {
         write_json(
             &self.home.join(KEPT),
             &serde_json::to_value(kept).map_err(failed)?,
+        )
+    }
+
+    fn saved_drafts(&self) -> Vec<SavedDraft> {
+        std::fs::read(self.home.join(DRAFTS))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default()
+    }
+
+    fn keep_drafts(&self, all: &[SavedDraft]) -> Result<(), PhoneError> {
+        write_json(
+            &self.home.join(DRAFTS),
+            &serde_json::to_value(all).map_err(failed)?,
         )
     }
 
@@ -942,12 +1132,26 @@ impl Jmap {
             .ok_or_else(|| failed(format!("the mailbox has no {role} folder")))
     }
 
-    fn list(&self, role: &str) -> Result<Vec<Summary>, PhoneError> {
+    fn list(&self, role: &str, position: usize, limit: usize) -> Result<Vec<Summary>, PhoneError> {
         let mailbox = self.mailbox(role)?;
+        self.query(json!({"inMailbox": mailbox}), position, limit)
+    }
+
+    /// Messages in any folder whose text, addresses or subject hold `text`, newest first.
+    fn search(&self, text: &str) -> Result<Vec<Summary>, PhoneError> {
+        self.query(json!({"text": text}), 0, SEARCH_LENGTH)
+    }
+
+    fn query(
+        &self,
+        filter: Value,
+        position: usize,
+        limit: usize,
+    ) -> Result<Vec<Summary>, PhoneError> {
         let a = self.call(json!([
-            ["Email/query", {"accountId": self.account, "filter": {"inMailbox": mailbox},
+            ["Email/query", {"accountId": self.account, "filter": filter,
               "sort": [{"property": "receivedAt", "isAscending": false}],
-              "limit": LIST_LENGTH}, "q"],
+              "position": position, "limit": limit}, "q"],
             ["Email/get", {"accountId": self.account,
               "#ids": {"resultOf": "q", "name": "Email/query", "path": "/ids"},
               "properties": SUMMARY}, "g"]
@@ -1135,6 +1339,27 @@ fn unix_of(t: &str) -> u64 {
     u64::try_from(days * 86_400 + h * 3600 + mi * 60 + s).unwrap_or(0)
 }
 
+/// The kept messages that hold `text` (case aside) in an address, the subject, the preview or,
+/// for those opened, the text: each once, newest first.
+fn search_kept(kept: &Kept, text: &str) -> Vec<Summary> {
+    let t = text.to_lowercase();
+    let holds = |s: &str| s.to_lowercase().contains(&t);
+    let mut found: Vec<Summary> = Vec::new();
+    for m in kept.inbox.iter().chain(&kept.sent).chain(&kept.trash) {
+        let opened = kept.opened.iter().find(|o| o.summary.id == m.id);
+        let hit = holds(&m.from)
+            || holds(&m.to)
+            || holds(&m.subject)
+            || holds(&m.preview)
+            || opened.is_some_and(|o| holds(&o.text) || holds(&o.cc));
+        if hit && !found.iter().any(|f| f.id == m.id) {
+            found.push(m.clone());
+        }
+    }
+    found.sort_by_key(|m| std::cmp::Reverse(m.received));
+    found
+}
+
 fn summary(e: &Value) -> Summary {
     Summary {
         id: e["id"].as_str().unwrap_or_default().to_owned(),
@@ -1253,6 +1478,42 @@ mod tests {
         let no = json!(["Email/set", {"notDestroyed": {"M1": {"type": "notFound"}}}, "s"]);
         let e = refused(&[no], "notDestroyed").unwrap_err();
         assert!(format!("{e:?}").contains("notFound"), "{e:?}");
+    }
+
+    #[test]
+    fn a_search_offline_reads_the_lists_and_the_messages_opened() {
+        let m = |id: &str, subject: &str, received: u64| Summary {
+            id: id.into(),
+            from: "N1CALL <n1call@radiopost.org>".into(),
+            to: "kk4oda@radiopost.org".into(),
+            subject: subject.into(),
+            preview: String::new(),
+            received,
+            seen: true,
+            has_attachment: false,
+            size: 1,
+        };
+        let kept = Kept {
+            inbox: vec![m("a", "Net check-in", 1), m("b", "Antenna", 3)],
+            sent: vec![m("a", "Net check-in", 1)],
+            opened: vec![Opened {
+                summary: m("b", "Antenna", 3),
+                cc: String::new(),
+                text: "Bring the 20 ft MAST.".into(),
+                attachments: Vec::new(),
+            }],
+            ..Kept::default()
+        };
+        let ids = |t: &str| {
+            search_kept(&kept, t)
+                .into_iter()
+                .map(|s| s.id)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(ids("net"), ["a"]);
+        assert_eq!(ids("mast"), ["b"]);
+        assert_eq!(ids("n1call"), ["b", "a"]);
+        assert!(ids("nothing").is_empty());
     }
 
     #[test]
