@@ -58,6 +58,9 @@ object AudioWatch {
 
     enum class Squelch { CLOSED, OPEN, SIGNAL }
 
+    /** The radio list's name for a Baofeng-type HT on a K1 cable. */
+    const val K1_RADIO = "Baofeng (K1)"
+
     /** One window's reading (200 ms). */
     data class Reading(
         val rmsDb: Double,
@@ -208,13 +211,24 @@ object AudioWatch {
         gapDb = g; hissLow = low; hissHigh = high
     }
 
-    /** A clipped receive audio is a fault; an open squelch is only a note (Aether has its own). */
-    fun isFault(r: Reading): Boolean = r.clipped > 0
+    /**
+     * A K1-plug HT (the Baofeng AR-5RM, 2026-12-19) mutes its audio for 0.35-0.40 s after its
+     * squelch opens, longer than Aether FM's 0.3 s key lead: the first frame of every answer loses
+     * its start and sessions fail. With such a radio the squelch stays open (Aether squelches by
+     * the hiss itself), and a closed one is a fault.
+     */
+    fun needsOpenSquelch(): Boolean = radioName == K1_RADIO
+
+    /** A clipped receive audio is a fault, and so is a closed squelch on a K1 radio. */
+    fun isFault(r: Reading): Boolean = r.clipped > 0 || (needsOpenSquelch() && r.squelch == Squelch.CLOSED)
 
     /** What the receive audio's state says to the operator, or null when all is well. */
     fun warning(r: Reading, levelByEar: Boolean): String? = when {
         r.clipped > 0 -> "The receive audio is clipping: turn the HT's volume down."
         levelByEar -> null
+        needsOpenSquelch() && r.squelch == Squelch.CLOSED ->
+            "Open the squelch (squelch 0). A Baofeng-type radio with its squelch closed loses the start of every answer, and sessions fail."
+        needsOpenSquelch() && r.squelch == Squelch.OPEN -> null
         r.squelch == Squelch.OPEN -> "The squelch is open: fine for sessions (Aether tells hiss from a signal itself), but the hiss plays all the time."
         r.steadyS >= STEADY_S ->
             "Audio for %.0f s without a break: the squelch may be open, or someone is talking.".format(r.steadyS)

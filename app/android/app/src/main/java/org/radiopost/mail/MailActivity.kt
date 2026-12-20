@@ -51,6 +51,11 @@ import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -98,7 +103,9 @@ import org.radiopost.radio.AudioWatch
 import org.radiopost.radio.Live
 import org.radiopost.radio.RadioScreen
 import org.radiopost.radio.RadioStrip
+import org.radiopost.radio.Setup
 import org.radiopost.radio.Station
+import org.radiopost.radio.HfSetup
 import org.radiopost.radio.Where
 import org.radiopost.radio.ago
 import org.radiopost.spike.RadioTestActivity
@@ -154,6 +161,12 @@ private fun App(model: MailModel) {
     val snack = remember { SnackbarHostState() }
     LaunchedEffect(model.said) { model.said?.let { snack.showSnackbar(it); model.said = null } }
     LaunchedEffect(Unit) { Live.run(context) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            withContext(Dispatchers.IO) { Updater.check(context, false) }
+            delay(15 * 60_000L)
+        }
+    }
     var tab by rememberSaveable { mutableStateOf(Tab.MAIL) }
     var box by rememberSaveable { mutableStateOf(Box.INBOX) }
     var writing by remember { mutableStateOf<Start?>(null) }
@@ -599,7 +612,7 @@ private fun attachmentOf(context: Context, uri: Uri): Attachment? = try {
     null
 }
 
-private val RADIOS = listOf("FT5D", "ID-52", "Baofeng (K1)", "Other")
+private val RADIOS = listOf("FT5D", "ID-52", AudioWatch.K1_RADIO, "Other")
 
 @Composable
 private fun AccountScreen(model: MailModel) {
@@ -610,6 +623,7 @@ private fun AccountScreen(model: MailModel) {
     var grid by remember { mutableStateOf(Where.grid(context)) }
     var whereSaid by remember { mutableStateOf<String?>(null) }
     var radioName by remember { mutableStateOf(AudioWatch.radioName) }
+    var air by remember { mutableStateOf(Setup.air(context)) }
     var rangeTick by remember { mutableStateOf(0) }
     val locate = {
         whereSaid = "asking the GPS…"
@@ -675,9 +689,19 @@ private fun AccountScreen(model: MailModel) {
         }
         Panel("Station") {
             Line("Interface", Station.interfaceLine)
-            Line("Modem", "Aether FM, built in")
-            Label("Radio")
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Line("Modem", if (air == "hf") "Aether HF, built in" else "Aether FM, built in")
+            Label("Air")
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Pill("FM", air == "fm", { air = "fm"; Setup.put(context, "air", "fm") })
+                Pill("HF", air == "hf", { air = "hf"; Setup.put(context, "air", "hf") })
+            }
+            if (air == "hf") HfSetup()
+            if (Station.radio?.running() == true) Text(
+                "A change takes effect when the station starts again.",
+                style = MaterialTheme.typography.bodySmall, color = Ink.third,
+            )
+            if (air == "fm") Label("Radio")
+            if (air == "fm") Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (r in RADIOS) Pill(r, radioName == r, {
                     radioName = r
                     prefs.edit().putString("radio_name", r).apply()
@@ -685,7 +709,11 @@ private fun AccountScreen(model: MailModel) {
                     rangeTick++
                 })
             }
-            key(rangeTick, Live.exchangeNote) {
+            if (air == "fm" && radioName == AudioWatch.K1_RADIO) Text(
+                "Keep this radio's squelch open (squelch 0). Closed, it mutes the start of every answer and sessions fail; Aether squelches by the hiss itself.",
+                style = MaterialTheme.typography.bodySmall, color = Ink.warn,
+            )
+            if (air == "fm") key(rangeTick, Live.exchangeNote) {
                 Text(
                     "Hiss range for the %s: %.0f to %.0f dBFS, %s.".format(
                         AudioWatch.radioName, AudioWatch.hissLow, AudioWatch.hissHigh,
@@ -715,6 +743,19 @@ private fun AccountScreen(model: MailModel) {
                 runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "?"
             }
             Line("Version", version)
+            Updater.offer?.let { o ->
+                Banner("RadioPost ${o.name} is ready${if (o.notes.isNotEmpty()) ": ${o.notes}" else ""}", Ink.action, Ink.actionBack)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val scope = rememberCoroutineScope()
+                if (Updater.offer != null) Button(onClick = {
+                    scope.launch(Dispatchers.IO) { Updater.install(context) }
+                }, enabled = !Updater.busy) { Text("Install ${Updater.offer?.name}") }
+                OutlinedButton(onClick = {
+                    scope.launch(Dispatchers.IO) { Updater.check(context, true) }
+                }, enabled = !Updater.busy) { Text("Check for updates") }
+            }
+            Updater.said?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Ink.second) }
             Text(
                 "Type: IBM Plex, under the SIL Open Font License 1.1. RadioPost and Aether: MIT or Apache-2.0.",
                 style = MaterialTheme.typography.bodySmall, color = Ink.third,

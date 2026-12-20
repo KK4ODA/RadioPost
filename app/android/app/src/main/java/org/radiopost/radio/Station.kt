@@ -26,6 +26,7 @@ import kotlin.math.abs
 import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.sqrt
+import uniffi.radiopost_android.CatPort
 import uniffi.radiopost_android.Keyer
 import uniffi.radiopost_android.Radio
 
@@ -86,6 +87,10 @@ object Station {
             interfaceLine = "no USB sound card: plug in the DigiRig"
             return interfaceLine
         }
+        val setup = Setup.load(app)
+        if (setup.cat != "none" && serial == null) {
+            return "CAT needs the interface's serial port (a DigiRig Mobile): none is plugged in"
+        }
         val k = try {
             when {
                 serial != null -> SerialRts.open(usb, serial)
@@ -95,11 +100,15 @@ object Station {
         } catch (e: Exception) {
             return "could not open the keying: ${e.message}"
         }
+        val cat = if (setup.cat != "none") {
+            (k as SerialRts).cat(Setup.baud(app)) ?: run { k.close(); return "the serial chip refused its speed (${Setup.baud(app)} Bd)" }
+        } else null
         keyer = k
-        interfaceLine = "${input.productName}, keyed by ${k.describe()}"
+        val keying = if (setup.keyByCat) "CAT" else k.describe()
+        interfaceLine = "${input.productName}, keyed by $keying, ${Setup.words(app)}"
         val r = radioOf(app)
         try {
-            r.start(grid, KeyerBridge)
+            r.start(grid, KeyerBridge, setup, cat)
         } catch (e: Exception) {
             k.close()
             keyer = null
@@ -288,10 +297,54 @@ class SerialRts private constructor(
         connection.close()
     }
 
+    /**
+     * The chip's serial data, for the radio's CAT: `baud`, 8 data bits, no parity, one stop
+     * bit (SET_BAUDRATE and SET_LINE_CTL, AN571), read and written on its bulk endpoints. Null
+     * when the chip refuses the speed.
+     */
+    fun cat(baud: Int): CatPort? {
+        val rate = byteArrayOf(baud.toByte(), (baud shr 8).toByte(), (baud shr 16).toByte(), (baud shr 24).toByte())
+        if (connection.controlTransfer(VENDOR_INTERFACE, SET_BAUDRATE, 0, intf.id, rate, 4, 500) < 0) return null
+        if (connection.controlTransfer(VENDOR_INTERFACE, SET_LINE_CTL, 0x0800, intf.id, null, 0, 500) < 0) return null
+        val endpoints = (0 until intf.endpointCount).map { intf.getEndpoint(it) }
+            .filter { it.type == UsbConstants.USB_ENDPOINT_XFER_BULK }
+        val input = endpoints.firstOrNull { it.direction == UsbConstants.USB_DIR_IN } ?: return null
+        val output = endpoints.firstOrNull { it.direction == UsbConstants.USB_DIR_OUT } ?: return null
+        val name = "${device.productName ?: "CP210x"} at $baud Bd"
+        return object : CatPort {
+            override fun write(bytes: ByteArray): String? {
+                var at = 0
+                while (at < bytes.size) {
+                    val n = connection.bulkTransfer(output, bytes, at, bytes.size - at, 1000)
+                    if (n <= 0) return "the serial chip did not take the command (gave $n)"
+                    at += n
+                }
+                return null
+            }
+
+            override fun read(max: UInt, waitMs: UInt): ByteArray {
+                val buf = ByteArray(maxOf(input.maxPacketSize, max.toInt().coerceAtMost(4096)))
+                val n = connection.bulkTransfer(input, buf, buf.size, waitMs.toInt().coerceAtLeast(1))
+                return if (n > 0) buf.copyOf(minOf(n, max.toInt())) else ByteArray(0)
+            }
+
+            override fun clear() {
+                connection.controlTransfer(VENDOR_INTERFACE, PURGE, 0x000f, intf.id, null, 0, 500)
+                val buf = ByteArray(input.maxPacketSize)
+                while (connection.bulkTransfer(input, buf, buf.size, 5) > 0) Unit
+            }
+
+            override fun describe(): String = name
+        }
+    }
+
     companion object {
         private const val VENDOR_INTERFACE = 0x41
         private const val IFC_ENABLE = 0x00
+        private const val SET_LINE_CTL = 0x03
         private const val SET_MHS = 0x07
+        private const val PURGE = 0x12
+        private const val SET_BAUDRATE = 0x1e
 
         fun open(usb: UsbManager, device: UsbDevice): SerialRts {
             val connection = usb.openDevice(device) ?: error("the serial chip would not open")

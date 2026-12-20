@@ -1,0 +1,136 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# The Android app's beta (app/android). A change of app/android/version.properties on main, or a
+# run by hand, builds the APK signed with the release key, publishes the pre-release
+# android-v<version> with it, and points the rolling android-beta release's android.json (what
+# the installed app reads to update itself, Updater.kt) at it. Android releases are never
+# "latest": the desktop programs' releases keep that. The site reads only v*-beta.* tags.
+#
+# Needs the repository secrets ANDROID_KEYSTORE_B64 (the release keystore, base64) and
+# ANDROID_KEYSTORE_PASSWORD. Without them the run stops before building.
+name: Android
+
+on:
+  push:
+    branches: [main]
+    paths: ["app/android/version.properties"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-release
+  cancel-in-progress: false
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      NDK_VERSION: "28.2.13676358"
+    steps:
+      - name: The release key is there
+        env:
+          KEY: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEY" ] || [ -z "$PASS" ]; then
+            echo "::error::Add the repository secrets ANDROID_KEYSTORE_B64 and ANDROID_KEYSTORE_PASSWORD first."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+
+      - name: The version
+        id: v
+        run: |
+          code=$(sed -n 's/^code=//p' app/android/version.properties)
+          name=$(sed -n 's/^name=//p' app/android/version.properties)
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          if gh release view "android-v$name" >/dev/null 2>&1; then
+            echo "::error::android-v$name is already published: raise version.properties."
+            exit 1
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.14.3"
+
+      - name: Android SDK and NDK
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-36" "build-tools;35.0.0" "ndk;$NDK_VERSION" >/dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+
+      - name: Cross tools for VOACAP
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q gfortran-aarch64-linux-gnu gcc-aarch64-linux-gnu \
+            binutils-aarch64-linux-gnu autoconf automake
+
+      - name: Rust
+        run: |
+          rustup update stable
+          rustup target add aarch64-linux-android
+          cargo install cargo-ndk --version 4.1.2 --locked
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            app/android/rust/target
+          key: android-${{ hashFiles('app/android/rust/Cargo.lock') }}
+
+      - name: Build
+        env:
+          KEY: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          RADIOPOST_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          export RADIOPOST_KEYSTORE="$RUNNER_TEMP/radiopost-release.jks"
+          printf '%s' "$KEY" | base64 -d > "$RADIOPOST_KEYSTORE"
+          sh app/android/build.sh
+          rm -f "$RADIOPOST_KEYSTORE"
+
+      - name: Signed with the release key
+        run: |
+          apk=app/android/app/build/outputs/apk/release/app-release.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$apk" | tee signers.txt
+          grep -q "SHA-256 digest: ccc8bd4cc49e4e6ead796f8c90334affec946c21938e9a681057a8d8067670a4" signers.txt
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CODE: ${{ steps.v.outputs.code }}
+          NAME: ${{ steps.v.outputs.name }}
+        run: |
+          apk="radiopost-$NAME.apk"
+          cp app/android/app/build/outputs/apk/release/app-release.apk "$apk"
+          sha=$(sha256sum "$apk" | cut -d' ' -f1)
+          size=$(stat -c %s "$apk")
+          gh release create "android-v$NAME" "$apk" --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "RadioPost for Android $NAME" \
+            --notes "RadioPost for Android $NAME (beta). APK SHA-256: $sha. Installed copies update themselves."
+          url="https://github.com/$GITHUB_REPOSITORY/releases/download/android-v$NAME/$apk"
+          python3 - "$CODE" "$NAME" "$url" "$sha" "$size" > android.json <<'EOF'
+          import json, sys
+          code, name, url, sha, size = sys.argv[1:]
+          print(json.dumps({"version_code": int(code), "version_name": name, "url": url,
+                            "sha256": sha, "size": int(size),
+                            "notes": ""}, indent=2))
+          EOF
+          if ! gh release view android-beta >/dev/null 2>&1; then
+            gh release create android-beta --target "$GITHUB_SHA" --prerelease --latest=false \
+              --title "RadioPost for Android: update channel" \
+              --notes "Holds android.json, which installed copies read to update themselves. Download the APK from the newest android-v release."
+          fi
+          gh release upload android-beta android.json --clobber

@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -6,30 +8,33 @@ plugins {
     id("io.github.takahirom.roborazzi")
 }
 
-// The spike's signing key is kept outside the repository (it is no release key): give its
-// path and passwords in the environment, or the build is signed with the debug key.
-val keystore = System.getenv("SPIKE_KEYSTORE")
+// The release key is kept outside the repository: give its path and password in the
+// environment (CI takes them from the repository's secrets), or the build is signed with the
+// debug key, which no installed beta accepts as an update.
+val keystore = System.getenv("RADIOPOST_KEYSTORE")
+val version = Properties().also { p -> rootProject.file("version.properties").inputStream().use { p.load(it) } }
 
 android {
     namespace = "org.radiopost.spike"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "org.radiopost.spike"
+        // the spike's builds (0.0.1 to 0.3.4) were org.radiopost.spike, signed with test keys
+        applicationId = "org.radiopost.app"
         minSdk = 31
         targetSdk = 35
-        versionCode = (System.getenv("SPIKE_VERSION_CODE") ?: "1").toInt()
-        versionName = System.getenv("SPIKE_VERSION_NAME") ?: "0.0.1-spike"
+        versionCode = (System.getenv("RADIOPOST_VERSION_CODE") ?: version.getProperty("code")).toInt()
+        versionName = System.getenv("RADIOPOST_VERSION_NAME") ?: version.getProperty("name")
         ndk { abiFilters += "arm64-v8a" }
     }
 
     signingConfigs {
         if (keystore != null) {
-            create("spike") {
+            create("release") {
                 storeFile = file(keystore)
-                storePassword = System.getenv("SPIKE_KEYSTORE_PASSWORD")
-                keyAlias = "spike"
-                keyPassword = System.getenv("SPIKE_KEYSTORE_PASSWORD")
+                storePassword = System.getenv("RADIOPOST_KEYSTORE_PASSWORD")
+                keyAlias = "radiopost"
+                keyPassword = System.getenv("RADIOPOST_KEYSTORE_PASSWORD")
             }
         }
     }
@@ -39,7 +44,7 @@ android {
             // R8 drops the unused Compose icons and libraries: the APK is about a tenth as big
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = if (keystore != null) signingConfigs.getByName("spike")
+            signingConfig = if (keystore != null) signingConfigs.getByName("release")
                 else signingConfigs.getByName("debug")
         }
     }

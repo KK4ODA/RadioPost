@@ -10,31 +10,31 @@ checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
 name = "aether-chat"
-version = "0.3.0-beta.17"
-source = "git+https://github.com/KK4ODA/aether-hf?rev=99e5ef1ade343943e4415c2623b72b5f4ffcbf84#99e5ef1ade343943e4415c2623b72b5f4ffcbf84"
+version = "0.3.0-beta.18"
+source = "git+https://github.com/KK4ODA/aether-hf?rev=eeb16c2a704f4975e6bf17e3a4048ea686f2f6e7#eeb16c2a704f4975e6bf17e3a4048ea686f2f6e7"
 
 [[package]]
 name = "aether-fec"
-version = "0.3.0-beta.17"
-source = "git+https://github.com/KK4ODA/aether-hf?rev=99e5ef1ade343943e4415c2623b72b5f4ffcbf84#99e5ef1ade343943e4415c2623b72b5f4ffcbf84"
+version = "0.3.0-beta.18"
+source = "git+https://github.com/KK4ODA/aether-hf?rev=eeb16c2a704f4975e6bf17e3a4048ea686f2f6e7#eeb16c2a704f4975e6bf17e3a4048ea686f2f6e7"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "aether-link"
-version = "0.3.0-beta.17"
-source = "git+https://github.com/KK4ODA/aether-hf?rev=99e5ef1ade343943e4415c2623b72b5f4ffcbf84#99e5ef1ade343943e4415c2623b72b5f4ffcbf84"
+version = "0.3.0-beta.18"
+source = "git+https://github.com/KK4ODA/aether-hf?rev=eeb16c2a704f4975e6bf17e3a4048ea686f2f6e7#eeb16c2a704f4975e6bf17e3a4048ea686f2f6e7"
 
 [[package]]
 name = "aether-packet"
-version = "0.3.0-beta.17"
-source = "git+https://github.com/KK4ODA/aether-hf?rev=99e5ef1ade343943e4415c2623b72b5f4ffcbf84#99e5ef1ade343943e4415c2623b72b5f4ffcbf84"
+version = "0.3.0-beta.18"
+source = "git+https://github.com/KK4ODA/aether-hf?rev=eeb16c2a704f4975e6bf17e3a4048ea686f2f6e7#eeb16c2a704f4975e6bf17e3a4048ea686f2f6e7"
 
 [[package]]
 name = "aether-phy"
-version = "0.3.0-beta.17"
-source = "git+https://github.com/KK4ODA/aether-hf?rev=99e5ef1ade343943e4415c2623b72b5f4ffcbf84#99e5ef1ade343943e4415c2623b72b5f4ffcbf84"
+version = "0.3.0-beta.18"
+source = "git+https://github.com/KK4ODA/aether-hf?rev=eeb16c2a704f4975e6bf17e3a4048ea686f2f6e7#eeb16c2a704f4975e6bf17e3a4048ea686f2f6e7"
 dependencies = [
  "aether-fec",
  "rustfft",
@@ -43,8 +43,8 @@ dependencies = [
 
 [[package]]
 name = "aether-phy-fm"
-version = "0.3.0-beta.17"
-source = "git+https://github.com/KK4ODA/aether-hf?rev=99e5ef1ade343943e4415c2623b72b5f4ffcbf84#99e5ef1ade343943e4415c2623b72b5f4ffcbf84"
+version = "0.3.0-beta.18"
+source = "git+https://github.com/KK4ODA/aether-hf?rev=eeb16c2a704f4975e6bf17e3a4048ea686f2f6e7#eeb16c2a704f4975e6bf17e3a4048ea686f2f6e7"
 dependencies = [
  "aether-fec",
  "aether-phy",
@@ -53,8 +53,8 @@ dependencies = [
 
 [[package]]
 name = "aetherd"
-version = "0.3.0-beta.17"
-source = "git+https://github.com/KK4ODA/aether-hf?rev=99e5ef1ade343943e4415c2623b72b5f4ffcbf84#99e5ef1ade343943e4415c2623b72b5f4ffcbf84"
+version = "0.3.0-beta.18"
+source = "git+https://github.com/KK4ODA/aether-hf?rev=eeb16c2a704f4975e6bf17e3a4048ea686f2f6e7#eeb16c2a704f4975e6bf17e3a4048ea686f2f6e7"
 dependencies = [
  "aether-chat",
  "aether-fec",
@@ -1710,7 +1710,7 @@ dependencies = [
 
 [[package]]
 name = "radiopost"
-version = "0.1.0-beta.75"
+version = "0.1.0-beta.76"
 dependencies = [
  "ed25519-dalek",
  "flate2",
@@ -1721,7 +1721,7 @@ dependencies = [
 
 [[package]]
 name = "radiopost-aether"
-version = "0.1.0-beta.75"
+version = "0.1.0-beta.76"
 dependencies = [
  "rpmi",
  "serde_json",
@@ -1738,9 +1738,10 @@ dependencies = [
  "aetherd",
  "base64 0.22.1",
  "lettre",
- "radiopost 0.1.0-beta.75",
+ "radiopost 0.1.0-beta.76",
  "radiopost-api",
  "radiopost-client",
+ "radioprop-geo",
  "serde",
  "serde_json",
  "toml_edit",
@@ -1751,11 +1752,11 @@ dependencies = [
 
 [[package]]
 name = "radiopost-api"
-version = "0.1.0-beta.75"
+version = "0.1.0-beta.76"
 dependencies = [
  "ed25519-dalek",
  "getrandom 0.3.4",
- "radiopost 0.1.0-beta.75",
+ "radiopost 0.1.0-beta.76",
  "ring",
  "serde_json",
  "ureq",
@@ -1764,7 +1765,7 @@ dependencies = [
 
 [[package]]
 name = "radiopost-ardop"
-version = "0.1.0-beta.75"
+version = "0.1.0-beta.76"
 dependencies = [
  "radiopost-mercury",
  "rpmi",
@@ -1773,7 +1774,7 @@ dependencies = [
 
 [[package]]
 name = "radiopost-builtin"
-version = "0.1.0-beta.75"
+version = "0.1.0-beta.76"
 dependencies = [
  "radiopost-aether",
  "radiopost-ardop",
@@ -1784,13 +1785,13 @@ dependencies = [
 
 [[package]]
 name = "radiopost-client"
-version = "0.1.0-beta.75"
+version = "0.1.0-beta.76"
 dependencies = [
  "ed25519-dalek",
  "flate2",
  "getrandom 0.3.4",
  "qrcode",
- "radiopost 0.1.0-beta.75",
+ "radiopost 0.1.0-beta.76",
  "radiopost-aether",
  "radiopost-api",
  "radiopost-builtin",
@@ -1809,7 +1810,7 @@ dependencies = [
 
 [[package]]
 name = "radiopost-mercury"
-version = "0.1.0-beta.75"
+version = "0.1.0-beta.76"
 dependencies = [
  "rpmi",
  "serde_json",
@@ -1817,7 +1818,7 @@ dependencies = [
 
 [[package]]
 name = "radiopost-packet"
-version = "0.1.0-beta.75"
+version = "0.1.0-beta.76"
 dependencies = [
  "rpmi",
  "serde_json",
@@ -1825,7 +1826,7 @@ dependencies = [
 
 [[package]]
 name = "radiopost-update"
-version = "0.1.0-beta.75"
+version = "0.1.0-beta.76"
 dependencies = [
  "base64 0.22.1",
  "minisign-verify",
@@ -1909,7 +1910,7 @@ dependencies = [
 
 [[package]]
 name = "rpmi"
-version = "0.1.0-beta.75"
+version = "0.1.0-beta.76"
 dependencies = [
  "serde",
  "serde_json",
@@ -2288,7 +2289,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.4",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
