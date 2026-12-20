@@ -15,3 +15,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "RadioPostSpike"
 include(":app")
+include(":design")

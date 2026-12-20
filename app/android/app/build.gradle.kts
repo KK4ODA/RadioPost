@@ -3,6 +3,7 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
+    id("io.github.takahirom.roborazzi")
 }
 
 // The spike's signing key is kept outside the repository (it is no release key): give its
@@ -51,6 +52,8 @@ android {
     // libraries compressed in the APK: about half the download
     packaging { jniLibs { useLegacyPackaging = true } }
     lint { checkReleaseBuilds = false }
+    // screenshots of the screens as they render (Robolectric, native graphics): docs/android/screens
+    testOptions { unitTests { isIncludeAndroidResources = true } }
 }
 
 kotlin {
@@ -69,4 +72,18 @@ dependencies {
     // the grant's QR code, read by ZXing's scanner (Apache-2.0): no Google services, which a
     // phone may lack and whose scanner reports its use to Google
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
+
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.18.1")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi:1.82.0")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.82.0")
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
+    testImplementation("net.java.dev.jna:jna:5.17.0")
+}
+
+// the screenshot tests run the real Rust core, built for this computer by build.sh (`cargo build`)
+tasks.withType<Test>().configureEach {
+    systemProperty("jna.library.path", rootProject.file("rust/target/release").path)
+    maxHeapSize = "3g"
 }
