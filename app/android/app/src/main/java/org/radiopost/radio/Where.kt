@@ -29,13 +29,23 @@ object Where {
     /** The fix when it is fresh, else null. */
     fun fresh(): Fix? = fix?.takeIf { System.currentTimeMillis() - it.at < FRESH_MS }
 
+    /** The grid square kept, held as state so every screen that shows it redraws when it changes. */
+    private var kept by mutableStateOf("")
+    @Volatile private var loaded = false
+
     /** The grid square kept for the radio, or empty. */
-    fun grid(context: Context): String =
-        context.getSharedPreferences("radio", Context.MODE_PRIVATE).getString("grid", "") ?: ""
+    fun grid(context: Context): String {
+        if (!loaded) {
+            loaded = true
+            kept = context.getSharedPreferences("radio", Context.MODE_PRIVATE).getString("grid", "") ?: ""
+        }
+        return kept
+    }
 
     /** Keeps a typed grid square (or the GPS's) and tells the radio. */
     fun keepGrid(context: Context, grid: String) {
         context.getSharedPreferences("radio", Context.MODE_PRIVATE).edit().putString("grid", grid).apply()
+        kept = grid; loaded = true
         Thread { runCatching { Station.radioOf(context).setGrid(grid) } }.start()
     }
 

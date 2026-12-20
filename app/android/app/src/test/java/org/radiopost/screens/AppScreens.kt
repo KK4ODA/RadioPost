@@ -128,6 +128,17 @@ open class AppScreens {
     @Test fun radioOn() { seed(running = true); tap("Radio"); live(null, true); shot("05-radio-on") }
     @Test fun inCall() { seed(calling = "N1CALL-10", running = true); tap("Radio"); live("N1CALL-10", true); shot("06-in-call") }
     @Test fun settings() { seed(); tap("Settings"); shot("07-settings") }
+    /** A grid square kept on Settings shows at once in the strip at the top, which had read "no grid" until a restart. */
+    @Test fun keptGridShowsInTheStrip() {
+        seed(); tap("Settings")
+        compose.onAllNodes(androidx.compose.ui.test.hasSetTextAction()).onFirst()
+            .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetText) {
+                it(androidx.compose.ui.text.AnnotatedString("EM73ts"))
+            }
+        settle(); tap("Keep"); settle()
+        org.junit.Assert.assertTrue(compose.onAllNodesWithText("EM73ts").fetchSemanticsNodes().size >= 2)
+        org.junit.Assert.assertTrue(compose.onAllNodesWithText("no grid").fetchSemanticsNodes().isEmpty())
+    }
     @Test fun aprs() { seed(running = true); tap("APRS"); live(null, true); shot("08-aprs") }
     @Test fun write() {
         seed(); repeat(3) { compose.mainClock.advanceTimeByFrame() }
