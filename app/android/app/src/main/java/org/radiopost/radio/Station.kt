@@ -40,7 +40,6 @@ object Station {
     private const val BLOCK = RATE / 50 // 20 ms
     private const val ACTION_USB_PERMISSION = "org.radiopost.radio.USB_PERMISSION"
     private const val CMEDIA_VENDOR = 0x0d8c
-    private const val SILABS_VENDOR = 0x10c4
 
     @Volatile var radio: Radio? = null; private set
     @Volatile private var pumping = false
@@ -71,7 +70,7 @@ object Station {
         val usb = app.getSystemService(UsbManager::class.java)
         val audio = app.getSystemService(AudioManager::class.java)
         listenForUsb(app)
-        val serial = usb.deviceList.values.firstOrNull { it.vendorId == SILABS_VENDOR }
+        val serial = Serial.find(usb.deviceList.values)
         val cm108 = usb.deviceList.values.firstOrNull { it.vendorId == CMEDIA_VENDOR }
         for (d in listOfNotNull(serial, cm108)) {
             if (!usb.hasPermission(d)) {
@@ -84,16 +83,16 @@ object Station {
         val input = usbAudio(audio, true)
         val output = usbAudio(audio, false)
         if (input == null || output == null) {
-            interfaceLine = "no USB sound card: plug in the DigiRig"
+            interfaceLine = "no USB sound card: plug in the interface, or the radio's USB cable"
             return interfaceLine
         }
         val setup = Setup.load(app)
         if (setup.cat != "none" && serial == null) {
-            return "CAT needs the interface's serial port (a DigiRig Mobile): none is plugged in"
+            return "CAT needs a serial port (a DigiRig Mobile, or a radio whose USB cable has one): none is plugged in"
         }
         val k = try {
             when {
-                serial != null -> SerialRts.open(usb, serial)
+                serial != null -> Serial.open(usb, serial, Setup.line(app))
                 cm108 != null -> Cm108Gpio.open(usb, cm108)
                 else -> Vox
             }
@@ -101,7 +100,7 @@ object Station {
             return "could not open the keying: ${e.message}"
         }
         val cat = if (setup.cat != "none") {
-            (k as SerialRts).cat(Setup.baud(app)) ?: run { k.close(); return "the serial chip refused its speed (${Setup.baud(app)} Bd)" }
+            (k as SerialPort).cat(Setup.baud(app)) ?: run { k.close(); return "the serial port refused its speed (${Setup.baud(app)} Bd)" }
         } else null
         keyer = k
         val keying = if (setup.keyByCat) "CAT" else k.describe()
@@ -272,95 +271,6 @@ object Vox : UsbKeyer {
     override fun set(on: Boolean): String? = null
     override fun describe() = "the radio's VOX"
     override fun close() {}
-}
-
-/**
- * The DigiRig Mobile's push-to-talk: RTS of its CP2102N, set by vendor requests on the control
- * endpoint (Silicon Labs AN571): IFC_ENABLE once, then SET_MHS. The FT5D and K1 cables (the
- * AR-5RM, Baofeng-type HTs) key the same way.
- */
-class SerialRts private constructor(
-    private val device: UsbDevice,
-    private val connection: UsbDeviceConnection,
-    private val intf: UsbInterface,
-) : UsbKeyer {
-    override fun describe() = "RTS on ${device.productName ?: "the CP210x"}"
-
-    override fun set(on: Boolean): String? {
-        val r = connection.controlTransfer(VENDOR_INTERFACE, SET_MHS, if (on) 0x0202 else 0x0200, intf.id, null, 0, 500)
-        return if (r >= 0) null else "the serial chip refused (gave $r)"
-    }
-
-    override fun close() {
-        connection.controlTransfer(VENDOR_INTERFACE, SET_MHS, 0x0300, intf.id, null, 0, 500)
-        connection.releaseInterface(intf)
-        connection.close()
-    }
-
-    /**
-     * The chip's serial data, for the radio's CAT: `baud`, 8 data bits, no parity, one stop
-     * bit (SET_BAUDRATE and SET_LINE_CTL, AN571), read and written on its bulk endpoints. Null
-     * when the chip refuses the speed.
-     */
-    fun cat(baud: Int): CatPort? {
-        val rate = byteArrayOf(baud.toByte(), (baud shr 8).toByte(), (baud shr 16).toByte(), (baud shr 24).toByte())
-        if (connection.controlTransfer(VENDOR_INTERFACE, SET_BAUDRATE, 0, intf.id, rate, 4, 500) < 0) return null
-        if (connection.controlTransfer(VENDOR_INTERFACE, SET_LINE_CTL, 0x0800, intf.id, null, 0, 500) < 0) return null
-        val endpoints = (0 until intf.endpointCount).map { intf.getEndpoint(it) }
-            .filter { it.type == UsbConstants.USB_ENDPOINT_XFER_BULK }
-        val input = endpoints.firstOrNull { it.direction == UsbConstants.USB_DIR_IN } ?: return null
-        val output = endpoints.firstOrNull { it.direction == UsbConstants.USB_DIR_OUT } ?: return null
-        val name = "${device.productName ?: "CP210x"} at $baud Bd"
-        return object : CatPort {
-            override fun write(bytes: ByteArray): String? {
-                var at = 0
-                while (at < bytes.size) {
-                    val n = connection.bulkTransfer(output, bytes, at, bytes.size - at, 1000)
-                    if (n <= 0) return "the serial chip did not take the command (gave $n)"
-                    at += n
-                }
-                return null
-            }
-
-            override fun read(max: UInt, waitMs: UInt): ByteArray {
-                val buf = ByteArray(maxOf(input.maxPacketSize, max.toInt().coerceAtMost(4096)))
-                val n = connection.bulkTransfer(input, buf, buf.size, waitMs.toInt().coerceAtLeast(1))
-                return if (n > 0) buf.copyOf(minOf(n, max.toInt())) else ByteArray(0)
-            }
-
-            override fun clear() {
-                connection.controlTransfer(VENDOR_INTERFACE, PURGE, 0x000f, intf.id, null, 0, 500)
-                val buf = ByteArray(input.maxPacketSize)
-                while (connection.bulkTransfer(input, buf, buf.size, 5) > 0) Unit
-            }
-
-            override fun describe(): String = name
-        }
-    }
-
-    companion object {
-        private const val VENDOR_INTERFACE = 0x41
-        private const val IFC_ENABLE = 0x00
-        private const val SET_LINE_CTL = 0x03
-        private const val SET_MHS = 0x07
-        private const val PURGE = 0x12
-        private const val SET_BAUDRATE = 0x1e
-
-        fun open(usb: UsbManager, device: UsbDevice): SerialRts {
-            val connection = usb.openDevice(device) ?: error("the serial chip would not open")
-            val intf = device.getInterface(0)
-            if (!connection.claimInterface(intf, true)) {
-                connection.close()
-                error("claiming the serial chip was refused")
-            }
-            if (connection.controlTransfer(VENDOR_INTERFACE, IFC_ENABLE, 1, intf.id, null, 0, 500) < 0) {
-                connection.close()
-                error("the serial chip refused to start")
-            }
-            connection.controlTransfer(VENDOR_INTERFACE, SET_MHS, 0x0300, intf.id, null, 0, 500)
-            return SerialRts(device, connection, intf)
-        }
-    }
 }
 
 /** The DigiRig Lite's push-to-talk: GPIO3 of its CM108, by a HID output report. */

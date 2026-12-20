@@ -23,6 +23,8 @@ object Setup {
     fun baud(c: Context): Int = prefs(c).getInt("cat_baud", 38400)
     fun civ(c: Context): Int = prefs(c).getInt("civ_address", 0x94)
     fun keyByCat(c: Context): Boolean = prefs(c).getBoolean("key_by_cat", false)
+    /** The serial line that keys the radio: "rts" (the DigiRig, most radios) or "dtr". */
+    fun line(c: Context): String = prefs(c).getString("serial_line", "rts") ?: "rts"
     fun rules(c: Context): String = prefs(c).getString("rules", "us-fcc-part97") ?: "us-fcc-part97"
     fun licence(c: Context): String = prefs(c).getString("license_class", "general") ?: "general"
 

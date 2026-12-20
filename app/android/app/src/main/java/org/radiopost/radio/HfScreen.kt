@@ -47,6 +47,7 @@ fun HfSetup() {
     var baud by remember { mutableIntStateOf(Setup.baud(context)) }
     var civ by remember { mutableStateOf("%02X".format(Setup.civ(context))) }
     var keyByCat by remember { mutableStateOf(Setup.keyByCat(context)) }
+    var line by remember { mutableStateOf(Setup.line(context)) }
     var rules by remember { mutableStateOf(Setup.rules(context)) }
     var licence by remember { mutableStateOf(Setup.licence(context)) }
     Label("Bandwidth")
@@ -70,13 +71,17 @@ fun HfSetup() {
             textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = Mono),
         )
         Label("Keying")
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Pill("Interface's RTS", !keyByCat, { keyByCat = false; Setup.put(context, "key_by_cat", false) })
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for ((id, name) in listOf("rts" to "RTS", "dtr" to "DTR")) Pill(name, !keyByCat && line == id, {
+                keyByCat = false; line = id
+                Setup.put(context, "key_by_cat", false); Setup.put(context, "serial_line", id)
+            })
             Pill("CAT command", keyByCat, { keyByCat = true; Setup.put(context, "key_by_cat", true) })
         }
         Text(
-            "The CAT speed must match the radio's menu. Through the DigiRig Mobile the radio's CAT and its keying share one cable: " +
-                "Aether reads and sets the dial and the mode (USB data) over CAT, and keys by RTS unless CAT command is chosen.",
+            "The CAT speed must match the radio's menu. The serial port is the DigiRig Mobile's, or the radio's own when its USB cable " +
+                "carries sound and serial (an FX-4CR, a QMX): Aether reads and sets the dial and the mode (USB data) over CAT, " +
+                "and keys by the line chosen, or by CAT command. Pick the line the radio's menu says keys it.",
             style = MaterialTheme.typography.bodySmall, color = Ink.third,
         )
     } else {
