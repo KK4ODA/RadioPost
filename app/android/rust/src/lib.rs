@@ -27,6 +27,7 @@ use aether_phy_fm::{
 uniffi::setup_scaffolding!();
 
 pub mod aprs;
+pub mod forms;
 pub mod phone;
 pub mod radio;
 pub mod tnc;

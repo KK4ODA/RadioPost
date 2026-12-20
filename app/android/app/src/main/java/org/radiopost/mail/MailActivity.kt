@@ -133,6 +133,7 @@ import org.radiopost.ui.RadioPostTheme
 import org.radiopost.ui.Columns
 import org.radiopost.ui.columnsFor
 import org.radiopost.ui.Tag
+import uniffi.radiopost_android.FormFill
 import uniffi.radiopost_android.Attachment
 import uniffi.radiopost_android.Draft
 import uniffi.radiopost_android.Folder
@@ -163,6 +164,7 @@ private data class Start(
     val attachments: List<Attachment> = emptyList(),
     val replacing: Replacing? = null,
     val byRadio: Boolean? = null,
+    val form: FormFill? = null,
 )
 
 /** One line of a mail list, whichever way the message travelled. */
@@ -385,13 +387,13 @@ private fun MailList(model: MailModel, box: Box, choose: (Box) -> Unit, aprsTo: 
         Box.INBOX -> model.inbox.map { it.item(model) } + model.radioInbox.map { it.item(model, RadioFolder.INBOX) }
         Box.OUTBOX -> model.waiting.mapIndexed { i, d ->
             Item("w$i", false, "", d.to, d.subject, d.text.take(160), 0L, true, d.attachments.isNotEmpty(), { model.dropWaiting(i) }) {
-                edit(Start(d.to, d.subject, d.text, d.cc, d.attachments, Replacing.Internet(i), byRadio = false))
+                edit(Start(d.to, d.subject, d.text, d.cc, d.attachments, Replacing.Internet(i), byRadio = false, form = d.form))
             }
         } + model.radioOutbox.map { it.item(model, RadioFolder.OUTBOX) }
         Box.DRAFTS -> model.drafts.map { k ->
             val d = k.draft
             Item("d${k.id}", k.byRadio, "", d.to, d.subject, d.text.take(160), k.saved.toLong(), true, d.attachments.isNotEmpty(), { model.dropDraft(k.id) }) {
-                edit(Start(d.to, d.subject, d.text, d.cc, d.attachments, Replacing.Kept(k.id), byRadio = k.byRadio))
+                edit(Start(d.to, d.subject, d.text, d.cc, d.attachments, Replacing.Kept(k.id), byRadio = k.byRadio, form = d.form))
             }
         }
         Box.SENT -> model.sent.map { it.item(model) } + model.radioSent.map { it.item(model, RadioFolder.SENT) }
@@ -723,7 +725,7 @@ private fun ReadRadio(model: MailModel, folder: RadioFolder, m: RadioMessage, an
                 RadioFolder.OUTBOX -> {
                     if (m.queuedAt == null) OutlinedButton(onClick = {
                         model.radioFiles(m) { files ->
-                            answer(Start(m.to, m.subject, m.text, attachments = files, replacing = Replacing.Radio(m.id), byRadio = true))
+                            answer(Start(m.to, m.subject, if (m.form != null) m.note else m.text, attachments = files, replacing = Replacing.Radio(m.id), byRadio = true, form = m.form))
                         }
                     }) { Text("Edit") }
                     OutlinedButton(onClick = { model.deleteRadio(folder, m) }) { Text("Delete") }
@@ -780,6 +782,11 @@ private fun Write(model: MailModel, start: Start, done: () -> Unit) {
     var text by rememberSaveable(start) { mutableStateOf(start.text) }
     var byRadio by rememberSaveable(start) { mutableStateOf(start.byRadio ?: (!model.online || !model.hasPassword)) }
     val attached = remember(start) { mutableStateListOf<Attachment>().apply { addAll(start.attachments) } }
+    val templates = remember { model.forms }
+    var form by remember(start) {
+        mutableStateOf(start.form?.let { f -> templates.find { it.fingerprint == f.template }?.let { FormState(it, f) } })
+    }
+    val problem = form?.let { model.formProblem(it.fill()) }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         for (uri in uris) attachmentOf(context, uri)?.let { attached.add(it) } ?: run { model.said = "could not read that file" }
     }
@@ -790,7 +797,13 @@ private fun Write(model: MailModel, start: Start, done: () -> Unit) {
         AddressField("To", to, { to = it }, model)
         AddressField("Cc", cc, { cc = it }, model)
         OutlinedTextField(subject, { subject = it }, Modifier.fillMaxWidth(), label = { Text("Subject") }, singleLine = true)
-        OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), label = { Text("Message") }, minLines = 8)
+        val f = form
+        if (f == null) AddForm(templates) { form = FormState(it, null) }
+        else FormEditor(f, problem) { form = null }
+        OutlinedTextField(
+            text, { text = it }, Modifier.fillMaxWidth(),
+            label = { Text(if (f == null) "Message" else "Note below the form") }, minLines = if (f == null) 8 else 3,
+        )
         for ((i, a) in attached.withIndex()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Filled.AttachFile, null, Modifier.size(16.dp))
@@ -807,6 +820,7 @@ private fun Write(model: MailModel, start: Start, done: () -> Unit) {
         Text(
             when {
                 byRadio && attached.isNotEmpty() -> "By radio, attachments are slow: about 1 kB a second on FM at best."
+                form != null && !byRadio -> "By Internet, the form goes as its text, with a map link for each position."
                 byRadio -> "It waits in the radio's outbox and goes at the next gateway or station call."
                 !model.online -> "No Internet now: it waits and goes at the next check."
                 else -> "It goes now through your post office."
@@ -815,14 +829,14 @@ private fun Write(model: MailModel, start: Start, done: () -> Unit) {
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = {
-                val d = Draft(to, cc, subject, text, attached.toList())
+                val d = Draft(to, cc, subject, text, attached.toList(), form?.fill())
                 if (byRadio) model.sendByRadio(d, start.replacing) { done() } else model.send(d, start.replacing) { done() }
-            }, enabled = to.isNotBlank() && !model.busy && (byRadio || model.hasPassword)) {
+            }, enabled = to.isNotBlank() && problem == null && !model.busy && (byRadio || model.hasPassword)) {
                 Icon(Icons.AutoMirrored.Filled.Send, null); Text(" Send")
             }
             OutlinedButton(onClick = {
-                model.saveDraft(Draft(to, cc, subject, text, attached.toList()), byRadio, start.replacing) { done() }
-            }, enabled = !model.busy && (to.isNotBlank() || subject.isNotBlank() || text.isNotBlank() || attached.isNotEmpty())) {
+                model.saveDraft(Draft(to, cc, subject, text, attached.toList(), form?.fill()), byRadio, start.replacing) { done() }
+            }, enabled = !model.busy && (to.isNotBlank() || subject.isNotBlank() || text.isNotBlank() || attached.isNotEmpty() || form != null)) {
                 Text("Save draft")
             }
             TextButton(onClick = done) { Text(if (start.replacing is Replacing.Kept) "Close" else "Discard") }

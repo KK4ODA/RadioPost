@@ -8,6 +8,7 @@ import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performSemanticsAction
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -77,13 +78,13 @@ open class AppScreens {
         ))
         set(m, "radioInbox", listOf(RadioMessage("r1", "N1CALL-7", "KK4ODA", "Traffic for the net manager",
             now.toULong() - 3600UL, "Two messages waiting at the gateway for the net manager.", RadioFolder.INBOX, true,
-            listOf(RadioFile("roster.csv", "text/csv", 2300UL)), null)))
+            listOf(RadioFile("roster.csv", "text/csv", 2300UL)), null, null, "")))
         set(m, "radioOutbox", listOf(RadioMessage("o1", "KK4ODA", "n1call@radiopost.org", "Supplies list",
-            now.toULong() - 900UL, "Cots, water, radios: see the list below.", RadioFolder.OUTBOX, true, emptyList(), null)))
+            now.toULong() - 900UL, "Cots, water, radios: see the list below.", RadioFolder.OUTBOX, true, emptyList(), null, null, "")))
         set(m, "trash", listOf(Summary("4", "Mailer <news@example.org>", "kk4oda@radiopost.org", "Weekly bulletin",
             "This week in the club.", (now - 2 * 86400).toULong(), true, false, 4000UL)))
         set(m, "radioTrash", listOf(RadioMessage("t1", "KK4ODA", "N1CALL-7", "Old check-in", now.toULong() - 7200UL,
-            "Checking in, nothing to report.", RadioFolder.SENT, true, emptyList(), null)))
+            "Checking in, nothing to report.", RadioFolder.SENT, true, emptyList(), null, null, "")))
         set(m, "waiting", listOf(Draft("k2abc@radiopost.org", "", "Photos", "From the field day", emptyList())))
         set(m, "drafts", listOf(SavedDraft("d1", Draft("eoc@example.org", "", "Shelter report, evening",
             "Occupants at 18:00: ", emptyList()), true, (now - 1200).toULong())))
@@ -222,6 +223,30 @@ open class AppScreens {
         seed(); repeat(3) { compose.mainClock.advanceTimeByFrame() }
         compose.onAllNodes(hasClickAction() and hasAnyDescendant(hasText("Write")), useUnmergedTree = true).onFirst().performClick()
         settle(); shot("09-write") }
+
+    private fun fill(label: String, text: String) {
+        repeat(3) { compose.mainClock.advanceTimeByFrame() }
+        compose.onAllNodes(androidx.compose.ui.test.hasSetTextAction() and hasText(label, substring = true)).onFirst()
+            .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetText) {
+                it(androidx.compose.ui.text.AnnotatedString(text))
+            }
+        settle()
+    }
+
+    /** An ICS-213 filled in on the phone: it says what is missing until its required fields are in. */
+    @Test fun writeForm() {
+        write(); tap("Add a form"); tap("ICS-213 General Message")
+        org.junit.Assert.assertTrue(compose.onAllNodesWithText("fill in To (name and position)").fetchSemanticsNodes().isNotEmpty())
+        fill("To (name", "Net manager, DeKalb ARES")
+        fill("From (name", "KK4ODA, Shelter 3")
+        fill("Incident name", "Winter storm")
+        fill("Message *", "Shelter 3 open, 42 residents, generator running. Need 2 cots and water for 50.")
+        org.junit.Assert.assertTrue(compose.onAllNodesWithText("Ready to go.").fetchSemanticsNodes().isNotEmpty())
+        compose.mainClock.autoAdvance = true // a scroll waits on frames
+        compose.onAllNodesWithText("Ready to go.").onFirst().performScrollTo()
+        compose.mainClock.autoAdvance = false
+        settle(); shot("09b-write-form")
+    }
 
     private fun type(nth: Int, text: String) {
         repeat(3) { compose.mainClock.advanceTimeByFrame() }

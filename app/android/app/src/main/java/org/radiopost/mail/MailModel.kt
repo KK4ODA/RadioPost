@@ -292,6 +292,13 @@ class MailModel(app: Application) : AndroidViewModel(app) {
         if (secrets.password() != null) sent = phone.list(Folder.SENT, null)
     }
 
+    /** The forms the phone holds, for the composer's **Add a form**. */
+    val forms: List<uniffi.radiopost_android.FormTemplate> by lazy { Station.radioOf(getApplication()).forms() }
+
+    /** Why a form is not ready to go, or null. */
+    fun formProblem(fill: uniffi.radiopost_android.FormFill): String? =
+        runCatching { Station.radioOf(getApplication()).formProblem(fill) }.getOrElse { it.message }
+
     /** Puts the message in the radio's outbox: it goes at the next gateway or P2P call over FM. */
     fun sendByRadio(draft: Draft, replacing: Replacing? = null, done: () -> Unit) = launchWork {
         val radio = Station.radioOf(getApplication())

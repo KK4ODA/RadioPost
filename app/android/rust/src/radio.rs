@@ -364,6 +364,10 @@ pub struct RadioMessage {
     pub files: Vec<RadioFile>,
     /// For an outbox message already handed to a gateway: the gateway, which passes it on as it is.
     pub queued_at: Option<String>,
+    /// Its form, as the screens fill it in, when it carries one this phone holds the template of.
+    pub form: Option<crate::forms::FormFill>,
+    /// The note written below a form (with no form, the same as `text`).
+    pub note: String,
 }
 
 /// A file a radio message carries.
@@ -629,7 +633,11 @@ fn keep_read(home: &Path, read: &[String]) -> Result<(), PhoneError> {
 }
 
 /// A draft as a RadioPost message from the account.
-fn message_of(store: &Store, draft: &Draft) -> Result<radiopost::message::Message, PhoneError> {
+fn message_of(
+    store: &Store,
+    home: &Path,
+    draft: &Draft,
+) -> Result<radiopost::message::Message, PhoneError> {
     let me = store.me().map_err(failed)?;
     let split = |s: &str| -> Vec<String> {
         s.split([',', ';'])
@@ -641,6 +649,13 @@ fn message_of(store: &Store, draft: &Draft) -> Result<radiopost::message::Messag
     if to.is_empty() {
         return Err(failed("say who it is for"));
     }
+    let form = match &draft.form {
+        Some(fill) => Some(
+            crate::forms::form_of(&radiopost_client::templates::held(home), fill)
+                .map_err(failed)?,
+        ),
+        None => None,
+    };
     radiopost_client::compose::Draft {
         from: me.address.clone(),
         to,
@@ -659,7 +674,7 @@ fn message_of(store: &Store, draft: &Draft) -> Result<radiopost::message::Messag
             .collect(),
         priority: 0,
         reply_to: None,
-        form: None,
+        form,
     }
     .message()
     .map_err(failed)
@@ -1076,11 +1091,21 @@ impl Radio {
             .is_some_and(|s| s.hf() && s.protocol().is_none())
     }
 
+    /// The forms this phone holds: the published ones, then any kept.
+    pub fn forms(&self) -> Vec<crate::forms::FormTemplate> {
+        crate::forms::templates(&self.home)
+    }
+
+    /// Why a form filled in is not ready to go, or `None` when it is.
+    pub fn form_problem(&self, fill: crate::forms::FormFill) -> Option<String> {
+        crate::forms::problem(&self.home, &fill)
+    }
+
     /// Puts a message in the radio outbox, for the next call to a gateway or a station.
     pub fn queue(&self, draft: Draft) -> Result<String, PhoneError> {
         let _g = self.mailbox.lock().map_err(failed)?;
         let mut store = Store::open(&self.home).map_err(failed)?;
-        let message = message_of(&store, &draft)?;
+        let message = message_of(&store, &self.home, &draft)?;
         let id = store.queue(&message).map_err(failed)?;
         Ok(id.text())
     }
@@ -1091,7 +1116,7 @@ impl Radio {
         let _g = self.mailbox.lock().map_err(failed)?;
         let mut store = Store::open(&self.home).map_err(failed)?;
         let old = content_id(&id)?;
-        let message = message_of(&store, &draft)?;
+        let message = message_of(&store, &self.home, &draft)?;
         let new = store.replace(&old, &message).map_err(failed)?;
         Ok(new.text())
     }
@@ -1202,6 +1227,9 @@ impl Radio {
                         })
                         .collect(),
                     queued_at: store.queued_for(id).map(|q| q.gateway.clone()),
+                    form: radiopost::forms::Form::of(&m)
+                        .and_then(|f| crate::forms::fill_of(&f, &templates)),
+                    note: text_of(map, key::BODY),
                     id: text,
                 }
             })

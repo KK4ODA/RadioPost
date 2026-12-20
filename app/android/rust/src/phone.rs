@@ -175,6 +175,10 @@ pub struct Draft {
     pub text: String,
     /// The attachments.
     pub attachments: Vec<Attachment>,
+    /// A form filled in (RP-2 §8), its text above the note in `text`.
+    #[uniffi(default = None)]
+    #[serde(default)]
+    pub form: Option<crate::forms::FormFill>,
 }
 
 /// One entry of the address list.
@@ -548,6 +552,11 @@ impl Phone {
         if to.is_empty() && cc.is_empty() {
             return Err(failed("write an address in To"));
         }
+        if let Some(fill) = &draft.form
+            && let Some(why) = crate::forms::problem(&self.home, fill)
+        {
+            return Err(failed(why));
+        }
         let written: Vec<(Option<String>, String)> = to
             .iter()
             .chain(cc.iter())
@@ -824,11 +833,26 @@ impl Phone {
             .smtp
             .as_deref()
             .ok_or_else(|| failed("set up mail again: the mail server's host is not known"))?;
-        let raw = message(address, draft)?;
+        let raw = message(address, &self.emailed(address, draft)?)?;
         submit(host, address, password, &raw)?;
         // the Sent copy: a failure here loses no mail, so it is not reported as one
         let _ = jmap.import_sent(&raw);
         Ok(format!("sent to {}", list_of(draft)))
+    }
+
+    /// The draft as it goes by email: a form as its text (RP-6 §3.1) above the note.
+    fn emailed(&self, address: &str, draft: &Draft) -> Result<Draft, PhoneError> {
+        let Some(fill) = &draft.form else {
+            return Ok(draft.clone());
+        };
+        let templates = radiopost_client::templates::held(&self.home);
+        let text = crate::forms::email_text(&templates, address, &draft.subject, &draft.text, fill)
+            .map_err(failed)?;
+        Ok(Draft {
+            text,
+            form: None,
+            ..draft.clone()
+        })
     }
 
     fn send_waiting_with(
@@ -854,11 +878,14 @@ impl Phone {
                 left.push(d);
                 continue;
             }
-            match message(address, &d).and_then(|raw| {
-                submit(host, address, password, &raw)?;
-                let _ = jmap.import_sent(&raw);
-                Ok(())
-            }) {
+            match self
+                .emailed(address, &d)
+                .and_then(|d| message(address, &d))
+                .and_then(|raw| {
+                    submit(host, address, password, &raw)?;
+                    let _ = jmap.import_sent(&raw);
+                    Ok(())
+                }) {
                 Ok(()) => sent += 1,
                 Err(e) => {
                     error = Some(e);
@@ -1546,6 +1573,7 @@ mod tests {
                 mime: "text/plain".into(),
                 bytes: b"hello".to_vec(),
             }],
+            form: None,
         };
         let raw = message("kk4oda@radiopost.org", &d).unwrap();
         let s = String::from_utf8_lossy(&raw);
@@ -1610,6 +1638,7 @@ mod tests {
             subject: "s".into(),
             text: "t".into(),
             attachments: vec![],
+            form: None,
         };
         assert!(p.send(d, None).is_err());
         assert_eq!(p.waiting().len(), 0);
