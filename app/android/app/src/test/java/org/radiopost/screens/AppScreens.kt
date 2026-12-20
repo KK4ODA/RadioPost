@@ -23,6 +23,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import uniffi.radiopost_android.Account
 import uniffi.radiopost_android.Draft
+import uniffi.radiopost_android.RadioFile
 import uniffi.radiopost_android.RadioFolder
 import uniffi.radiopost_android.RadioMessage
 import uniffi.radiopost_android.RadioState
@@ -70,9 +71,14 @@ open class AppScreens {
                 "The EFHW worked fine on 40 m, I'll bring the 20 ft mast.", (now - 86400).toULong(), true, false, 1500UL),
         ))
         set(m, "radioInbox", listOf(RadioMessage("r1", "N1CALL-7", "KK4ODA", "Traffic for the net manager",
-            now.toULong() - 3600UL, "Two messages waiting at the gateway for the net manager.")))
+            now.toULong() - 3600UL, "Two messages waiting at the gateway for the net manager.", RadioFolder.INBOX, true,
+            listOf(RadioFile("roster.csv", "text/csv", 2300UL)), null)))
         set(m, "radioOutbox", listOf(RadioMessage("o1", "KK4ODA", "n1call@radiopost.org", "Supplies list",
-            now.toULong() - 900UL, "Cots, water, radios: see the list below.")))
+            now.toULong() - 900UL, "Cots, water, radios: see the list below.", RadioFolder.OUTBOX, true, emptyList(), null)))
+        set(m, "trash", listOf(Summary("4", "Mailer <news@example.org>", "kk4oda@radiopost.org", "Weekly bulletin",
+            "This week in the club.", (now - 2 * 86400).toULong(), true, false, 4000UL)))
+        set(m, "radioTrash", listOf(RadioMessage("t1", "KK4ODA", "N1CALL-7", "Old check-in", now.toULong() - 7200UL,
+            "Checking in, nothing to report.", RadioFolder.SENT, true, emptyList(), null)))
         set(m, "waiting", listOf(Draft("k2abc@radiopost.org", "", "Photos", "From the field day", emptyList())))
         live(calling, running)
         compose.waitForIdle()
@@ -119,11 +125,31 @@ open class AppScreens {
         seed()
         set(model(), "opened", uniffi.radiopost_android.Opened(
             Summary("1", "N1CALL <n1call@radiopost.org>", "kk4oda@radiopost.org", "Net check-in, Saturday", "", (now - 600).toULong(), true, false, 2100UL),
-            "", "Thanks for checking in.\n\nNext week's net moves to 145.530 MHz at 20:00 local, same procedure: " +
+            "k2abc@radiopost.org", "Thanks for checking in.\n\nNext week's net moves to 145.530 MHz at 20:00 local, same procedure: " +
                 "call in with your callsign, location and any traffic.\n\n73, net control", emptyList()))
         shot("03-read")
     }
-    @Test fun readRadio() { seed(); tap("Traffic for the net manager"); shot("03b-read-radio") }
+    /** Reply all goes to the sender and the other addresses, its copies to Cc, never to the account's own. */
+    @Test fun replyAll() {
+        read(); tap("Reply all")
+        val boxes = compose.onAllNodes(androidx.compose.ui.test.hasSetTextAction()).fetchSemanticsNodes()
+            .map { it.config[androidx.compose.ui.semantics.SemanticsProperties.EditableText].text }
+        org.junit.Assert.assertEquals("n1call@radiopost.org", boxes[0])
+        org.junit.Assert.assertEquals("k2abc@radiopost.org", boxes[1])
+        shot("03c-reply-all")
+    }
+    @Test fun trash() { seed(); tap("Trash", substring = true); shot("10-trash") }
+    /** A message waiting in the Internet outbox opens in Write, to be changed or sent. */
+    @Test fun outboxOpens() {
+        seed(); tap("Outbox", substring = true); tap("Photos")
+        org.junit.Assert.assertTrue(compose.onAllNodesWithText("Discard").fetchSemanticsNodes().isNotEmpty())
+        shot("11-outbox-edit")
+    }
+    @Test fun readRadio() {
+        seed(); tap("Traffic for the net manager")
+        org.junit.Assert.assertTrue(compose.onAllNodesWithText("roster.csv", substring = true).fetchSemanticsNodes().isNotEmpty())
+        shot("03b-read-radio")
+    }
     @Test fun radioOff() { seed(); tap("Radio"); shot("04-radio-off") }
     @Test fun radioOn() { seed(running = true); tap("Radio"); live(null, true); shot("05-radio-on") }
     @Test fun inCall() { seed(calling = "N1CALL-10", running = true); tap("Radio"); live("N1CALL-10", true); shot("06-in-call") }

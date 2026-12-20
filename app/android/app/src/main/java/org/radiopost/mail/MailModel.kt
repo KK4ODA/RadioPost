@@ -12,6 +12,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import uniffi.radiopost_android.Account
 import uniffi.radiopost_android.Address
+import uniffi.radiopost_android.Attachment
 import uniffi.radiopost_android.Draft
 import uniffi.radiopost_android.Folder
 import uniffi.radiopost_android.Opened
@@ -26,6 +27,12 @@ import android.net.NetworkCapabilities
 import kotlinx.coroutines.delay
 import org.radiopost.radio.Station
 
+/** An outbox message being edited, which the edited one replaces. */
+sealed interface Replacing {
+    data class Internet(val index: Int) : Replacing
+    data class Radio(val id: String) : Replacing
+}
+
 /** What the screens show, and every call into the Rust core, run off the main thread. */
 class MailModel(app: Application) : AndroidViewModel(app) {
     private val phone = Phone(app.filesDir.resolve("home").path)
@@ -35,6 +42,8 @@ class MailModel(app: Application) : AndroidViewModel(app) {
     var hasPassword by mutableStateOf(secrets.password() != null); private set
     var inbox by mutableStateOf<List<Summary>>(emptyList()); private set
     var sent by mutableStateOf<List<Summary>>(emptyList()); private set
+    /** The mail server's Trash. */
+    var trash by mutableStateOf<List<Summary>>(emptyList()); private set
     var opened by mutableStateOf<Opened?>(null); private set
     var waiting by mutableStateOf<List<Draft>>(emptyList()); private set
     var addresses by mutableStateOf<List<Address>>(emptyList()); private set
@@ -47,6 +56,7 @@ class MailModel(app: Application) : AndroidViewModel(app) {
     var radioInbox by mutableStateOf<List<RadioMessage>>(emptyList()); private set
     var radioOutbox by mutableStateOf<List<RadioMessage>>(emptyList()); private set
     var radioSent by mutableStateOf<List<RadioMessage>>(emptyList()); private set
+    var radioTrash by mutableStateOf<List<RadioMessage>>(emptyList()); private set
     /** A radio message opened. */
     var openedRadio by mutableStateOf<Pair<RadioFolder, RadioMessage>?>(null)
     /** Whether the tablet reaches the Internet now (a network Android has checked). */
@@ -81,6 +91,7 @@ class MailModel(app: Application) : AndroidViewModel(app) {
             if (a.enrolled) {
                 inbox = io { phone.list(Folder.INBOX, null) }
                 sent = io { phone.list(Folder.SENT, null) }
+                trash = io { phone.list(Folder.TRASH, null) }
             }
             waiting = io { phone.waiting() }
             addresses = io { phone.addresses() }
@@ -107,6 +118,7 @@ class MailModel(app: Application) : AndroidViewModel(app) {
         val pw = secrets.password()
         inbox = io { phone.list(Folder.INBOX, pw) }
         sent = io { phone.list(Folder.SENT, pw) }
+        trash = io { runCatching { phone.list(Folder.TRASH, pw) }.getOrDefault(trash) }
         waiting = io { phone.waiting() }
         checked = io { phone.checked() }
         account = io { phone.account() }
@@ -126,10 +138,116 @@ class MailModel(app: Application) : AndroidViewModel(app) {
     }
 
     suspend fun refreshRadio() {
+        if (org.radiopost.radio.Live.sample) return
         val radio = Station.radioOf(getApplication())
         radioInbox = io { runCatching { radio.folder(RadioFolder.INBOX) }.getOrDefault(emptyList()) }
         radioOutbox = io { runCatching { radio.folder(RadioFolder.OUTBOX) }.getOrDefault(emptyList()) }
         radioSent = io { runCatching { radio.folder(RadioFolder.SENT) }.getOrDefault(emptyList()) }
+        radioTrash = io { runCatching { radio.folder(RadioFolder.TRASH) }.getOrDefault(emptyList()) }
+        openedRadio?.let { (f, m) ->
+            val now = when (f) {
+                RadioFolder.INBOX -> radioInbox; RadioFolder.OUTBOX -> radioOutbox
+                RadioFolder.SENT -> radioSent; RadioFolder.TRASH -> radioTrash
+            }.firstOrNull { it.id == m.id }
+            if (now != null && now != m) openedRadio = f to now
+        }
+    }
+
+    /** Opens a radio message, and marks it read on this phone. */
+    fun openRadio(folder: RadioFolder, m: RadioMessage) {
+        opened = null
+        openedRadio = folder to m
+        if (!m.seen) launchWork(quiet = true) {
+            Station.radioOf(getApplication()).setSeen(m.id, true)
+            refreshRadio()
+        }
+    }
+
+    /** Needs the mail password and the Internet; says why not otherwise. */
+    private fun online(): String? {
+        val pw = secrets.password()
+        if (pw == null) { said = "sign in to your mail first"; return null }
+        if (!online) { said = "no Internet: Internet mail is deleted or changed on the mail server, so it waits for the Internet"; return null }
+        return pw
+    }
+
+    /** Deletes an Internet message: to the Trash, or for good when it is in the Trash. */
+    fun delete(id: String) {
+        val pw = online() ?: return
+        launchWork {
+            said = phone.delete(id, pw)
+            if (opened?.summary?.id == id) opened = null
+            inbox = phone.list(Folder.INBOX, null); sent = phone.list(Folder.SENT, null); trash = phone.list(Folder.TRASH, null)
+        }
+    }
+
+    fun restore(id: String) {
+        val pw = online() ?: return
+        launchWork {
+            said = phone.restore(id, pw)
+            if (opened?.summary?.id == id) opened = null
+            inbox = phone.list(Folder.INBOX, null); sent = phone.list(Folder.SENT, null); trash = phone.list(Folder.TRASH, null)
+        }
+    }
+
+    /** Marks an Internet message unread, and closes it. */
+    fun markUnread(id: String) {
+        val pw = online() ?: return
+        launchWork {
+            phone.setSeen(id, false, pw)
+            opened = null
+            inbox = phone.list(Folder.INBOX, null)
+        }
+    }
+
+    /** Deletes a radio message on this phone: to the trash, or for good from the trash. */
+    fun deleteRadio(folder: RadioFolder, m: RadioMessage) = launchWork {
+        val radio = Station.radioOf(getApplication())
+        if (folder == RadioFolder.TRASH) { radio.purge(m.was, m.id); said = "deleted for good" }
+        else {
+            radio.delete(folder, m.id)
+            said = if (m.queuedAt != null) "moved to the trash on this phone; ${m.queuedAt} still passes it on" else "moved to the trash"
+        }
+        if (openedRadio?.second?.id == m.id) openedRadio = null
+        refreshRadio()
+    }
+
+    fun restoreRadio(m: RadioMessage) = launchWork {
+        Station.radioOf(getApplication()).restore(m.was, m.id)
+        said = "put back"
+        if (openedRadio?.second?.id == m.id) openedRadio = null
+        refreshRadio()
+    }
+
+    fun markRadioUnread(m: RadioMessage) = launchWork {
+        Station.radioOf(getApplication()).setSeen(m.id, false)
+        openedRadio = null
+        refreshRadio()
+    }
+
+    /** Empties both trashes: the mail server's (with the Internet) and the radio's. */
+    fun emptyTrash() = launchWork {
+        var n = Station.radioOf(getApplication()).emptyTrash().toInt()
+        val pw = secrets.password()
+        val left = trash.isNotEmpty() && (pw == null || !online)
+        if (pw != null && online && trash.isNotEmpty()) n += phone.emptyTrash(pw).toInt()
+        said = "$n deleted for good" + if (left) "; the Internet messages stay in the Trash until the Internet answers" else ""
+        opened = null; openedRadio = null
+        trash = phone.list(Folder.TRASH, null)
+        refreshRadio()
+    }
+
+    /** A radio message's file, handed to [then] on the main thread. */
+    fun radioFile(id: String, index: Int, then: (ByteArray) -> Unit) = launchWork {
+        val bytes = Station.radioOf(getApplication()).file(id, index.toUInt())
+        withContext(Dispatchers.Main) { then(bytes) }
+    }
+
+    /** Every file of a radio message, read for editing it, handed to [then] on the main thread. */
+    fun radioFiles(m: RadioMessage, then: (List<Attachment>) -> Unit) = launchWork {
+        val radio = Station.radioOf(getApplication())
+        val files = m.files.mapIndexed { i, f -> Attachment(f.name, f.mime, radio.file(m.id, i.toUInt())) }
+        withContext(Dispatchers.Main) { then(files) }
     }
 
     /** Sends an APRS message over the radio (which must be on 144.390 MHz). */
@@ -148,8 +266,13 @@ class MailModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun send(draft: Draft, done: () -> Unit) = launchWork {
+    /**
+     * Sends [draft]. [replacing] is an outbox message it was edited from, which goes once the new
+     * one is sent or kept: an index of the Internet outbox, or a radio outbox message's ID.
+     */
+    fun send(draft: Draft, replacing: Replacing? = null, done: () -> Unit) = launchWork {
         said = phone.send(draft, secrets.password())
+        dropReplaced(replacing)
         waiting = phone.waiting()
         addresses = phone.addresses()
         account = phone.account()
@@ -158,12 +281,27 @@ class MailModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Puts the message in the radio's outbox: it goes at the next gateway or P2P call over FM. */
-    fun sendByRadio(draft: Draft, done: () -> Unit) = launchWork {
-        org.radiopost.radio.Station.radioOf(getApplication()).queue(draft)
-        said = "in the radio's outbox: it goes at the next call on the Radio tab"
+    fun sendByRadio(draft: Draft, replacing: Replacing? = null, done: () -> Unit) = launchWork {
+        val radio = Station.radioOf(getApplication())
+        if (replacing is Replacing.Radio) {
+            radio.replace(replacing.id, draft)
+            said = "changed in the radio's outbox"
+        } else {
+            radio.queue(draft)
+            dropReplaced(replacing)
+            said = "in the radio's outbox: it goes at the next call on the Radio tab"
+        }
         addresses = phone.addresses()
         refreshRadio()
         withContext(Dispatchers.Main) { done() }
+    }
+
+    private suspend fun dropReplaced(replacing: Replacing?) {
+        when (replacing) {
+            is Replacing.Internet -> { phone.dropWaiting(replacing.index.toUInt()); waiting = phone.waiting() }
+            is Replacing.Radio -> { Station.radioOf(getApplication()).delete(RadioFolder.OUTBOX, replacing.id); refreshRadio() }
+            null -> {}
+        }
     }
 
     fun dropWaiting(index: Int) = launchWork {

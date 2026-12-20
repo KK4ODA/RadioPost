@@ -146,7 +146,11 @@ impl Ptt for RtsAndCat {
         self.rts.unkey()
     }
     fn describe(&self) -> String {
-        format!("{}; the dial by {}", self.rts.describe(), self.cat.describe())
+        format!(
+            "{}; the dial by {}",
+            self.rts.describe(),
+            self.cat.describe()
+        )
     }
     fn frequency_hz(&mut self) -> Option<u64> {
         self.cat.frequency_hz()
@@ -337,6 +341,25 @@ pub struct RadioMessage {
     pub date: u64,
     /// Its text.
     pub text: String,
+    /// The folder it is in; for a message in the trash, the folder it was deleted from.
+    pub was: RadioFolder,
+    /// Read on this phone (always true outside the inbox).
+    pub seen: bool,
+    /// The files it carries.
+    pub files: Vec<RadioFile>,
+    /// For an outbox message already handed to a gateway: the gateway, which passes it on as it is.
+    pub queued_at: Option<String>,
+}
+
+/// A file a radio message carries.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct RadioFile {
+    /// Its name.
+    pub name: String,
+    /// Its media type.
+    pub mime: String,
+    /// Its size in bytes.
+    pub size: u64,
 }
 
 /// The radio mailbox's folders.
@@ -348,7 +371,33 @@ pub enum RadioFolder {
     Outbox,
     /// Mail that went.
     Sent,
+    /// Mail deleted on this phone, until the trash is emptied.
+    Trash,
 }
+
+impl RadioFolder {
+    fn of(folder: radiopost_client::store::Folder) -> Self {
+        use radiopost_client::store::Folder as F;
+        match folder {
+            F::Inbox => Self::Inbox,
+            F::Outbox => Self::Outbox,
+            F::Sent => Self::Sent,
+        }
+    }
+
+    fn store(self) -> Option<radiopost_client::store::Folder> {
+        use radiopost_client::store::Folder as F;
+        match self {
+            Self::Inbox => Some(F::Inbox),
+            Self::Outbox => Some(F::Outbox),
+            Self::Sent => Some(F::Sent),
+            Self::Trash => None,
+        }
+    }
+}
+
+/// The radio inbox messages read on this phone, by content ID, in `radio-read.json`.
+const READ: &str = "radio-read.json";
 
 /// A gateway's FM channel, from the gateway list.
 #[derive(Debug, Clone, uniffi::Record)]
@@ -426,12 +475,16 @@ fn newer_sections(text: &str, dir: &Path) -> Option<String> {
         table.insert(key, wanted);
         changed = true;
     };
-    set("record", "auto", value(true), &|i| i.as_bool() == Some(true));
+    set("record", "auto", value(true), &|i| {
+        i.as_bool() == Some(true)
+    });
     set("kiss", "packet_format", value("hdlc"), &|i| {
         i.as_str().is_some_and(|f| f != "fx25")
     });
     let log = dir.join("aetherd.log").to_string_lossy().into_owned();
-    set("log", "file", value(log), &|i| i.as_str().is_some_and(|f| !f.is_empty()));
+    set("log", "file", value(log), &|i| {
+        i.as_str().is_some_and(|f| !f.is_empty())
+    });
     changed.then(|| doc.to_string())
 }
 
@@ -538,6 +591,67 @@ fn options(hang_up: &HangUp) -> Options {
     opts.app = format!("RadioPost for Android {}", env!("CARGO_PKG_VERSION"));
     opts.hang_up = Some(hang_up.clone());
     opts
+}
+
+/// The inbox messages read. Where no list was kept yet (an older version), every message then
+/// in the inbox counts as read, so an update does not mark old mail new.
+fn read_ids(home: &Path, store: &Store) -> Vec<String> {
+    match std::fs::read(home.join(READ)) {
+        Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_default(),
+        Err(_) => {
+            let all: Vec<String> = store.inbox.iter().map(|a| a.id.text()).collect();
+            let _ = keep_read(home, &all);
+            all
+        }
+    }
+}
+
+fn keep_read(home: &Path, read: &[String]) -> Result<(), PhoneError> {
+    let bytes = serde_json::to_vec(read).map_err(failed)?;
+    std::fs::write(home.join(READ), bytes).map_err(failed)
+}
+
+/// A draft as a RadioPost message from the account.
+fn message_of(store: &Store, draft: &Draft) -> Result<radiopost::message::Message, PhoneError> {
+    let me = store.me().map_err(failed)?;
+    let split = |s: &str| -> Vec<String> {
+        s.split([',', ';'])
+            .map(|a| radiopost::address::lowercase(a.trim()))
+            .filter(|a| !a.is_empty())
+            .collect()
+    };
+    let to = split(&draft.to);
+    if to.is_empty() {
+        return Err(failed("say who it is for"));
+    }
+    radiopost_client::compose::Draft {
+        from: me.address.clone(),
+        to,
+        cc: split(&draft.cc),
+        date: now(),
+        subject: draft.subject.clone(),
+        body: radiopost_client::compose::normalise(&draft.text),
+        files: draft
+            .attachments
+            .iter()
+            .map(|a| radiopost_client::compose::File {
+                name: a.name.clone(),
+                media_type: a.mime.clone(),
+                data: a.bytes.clone(),
+            })
+            .collect(),
+        priority: 0,
+        reply_to: None,
+        form: None,
+    }
+    .message()
+    .map_err(failed)
+}
+
+/// A content ID from its text, as the screens hand it back.
+fn content_id(text: &str) -> Result<radiopost::crypto::ContentId, PhoneError> {
+    radiopost::crypto::ContentId::from_text(text)
+        .ok_or_else(|| failed("that is not a message's ID"))
 }
 
 fn text_of(map: &radiopost::cbor::Value, k: i64) -> String {
@@ -769,7 +883,10 @@ impl Radio {
         let shared = Arc::clone(&self.shared);
         let bytes = prepared["bytes"].as_u64().unwrap_or(0);
         if let Ok(mut s) = shared.lock() {
-            s.say(&format!("Sending {name} ({} kB) to the project…", bytes / 1000));
+            s.say(&format!(
+                "Sending {name} ({} kB) to the project…",
+                bytes / 1000
+            ));
         }
         let zip = name.clone();
         std::thread::spawn(move || {
@@ -888,8 +1005,7 @@ impl Radio {
             })
             .collect();
         if let Some(hf) = ENGINE.get() {
-            let position =
-                radiopost_client::selection::position::Position::open(&self.home);
+            let position = radiopost_client::selection::position::Position::open(&self.home);
             position.adopt_grid(store.grid.as_deref());
             let (kept, station, bands) = position.for_hf();
             let here = from
@@ -945,59 +1061,109 @@ impl Radio {
     pub fn queue(&self, draft: Draft) -> Result<String, PhoneError> {
         let _g = self.mailbox.lock().map_err(failed)?;
         let mut store = Store::open(&self.home).map_err(failed)?;
-        let me = store.me().map_err(failed)?;
-        let split = |s: &str| -> Vec<String> {
-            s.split([',', ';'])
-                .map(|a| radiopost::address::lowercase(a.trim()))
-                .filter(|a| !a.is_empty())
-                .collect()
-        };
-        let to = split(&draft.to);
-        if to.is_empty() {
-            return Err(failed("say who it is for"));
-        }
-        let message = radiopost_client::compose::Draft {
-            from: me.address.clone(),
-            to,
-            cc: split(&draft.cc),
-            date: now(),
-            subject: draft.subject.clone(),
-            body: radiopost_client::compose::normalise(&draft.text),
-            files: draft
-                .attachments
-                .iter()
-                .map(|a| radiopost_client::compose::File {
-                    name: a.name.clone(),
-                    media_type: a.mime.clone(),
-                    data: a.bytes.clone(),
-                })
-                .collect(),
-            priority: 0,
-            reply_to: None,
-            form: None,
-        }
-        .message()
-        .map_err(failed)?;
+        let message = message_of(&store, &draft)?;
         let id = store.queue(&message).map_err(failed)?;
         Ok(id.text())
+    }
+
+    /// Puts an edited message in the place of outbox message `id`; refused once it is queued
+    /// at a gateway or has gone.
+    pub fn replace(&self, id: String, draft: Draft) -> Result<String, PhoneError> {
+        let _g = self.mailbox.lock().map_err(failed)?;
+        let mut store = Store::open(&self.home).map_err(failed)?;
+        let old = content_id(&id)?;
+        let message = message_of(&store, &draft)?;
+        let new = store.replace(&old, &message).map_err(failed)?;
+        Ok(new.text())
+    }
+
+    /// Moves a message of a folder to the trash. It is deleted on this phone only: the post
+    /// office, a gateway and other stations keep what they hold.
+    pub fn delete(&self, folder: RadioFolder, id: String) -> Result<(), PhoneError> {
+        let _g = self.mailbox.lock().map_err(failed)?;
+        let mut store = Store::open(&self.home).map_err(failed)?;
+        let f = folder
+            .store()
+            .ok_or_else(|| failed("use Delete for good in the trash"))?;
+        store.delete(f, &content_id(&id)?, now()).map_err(failed)
+    }
+
+    /// Puts a message of the trash back in `was`, the folder it was deleted from.
+    pub fn restore(&self, was: RadioFolder, id: String) -> Result<(), PhoneError> {
+        let _g = self.mailbox.lock().map_err(failed)?;
+        let mut store = Store::open(&self.home).map_err(failed)?;
+        let f = was
+            .store()
+            .ok_or_else(|| failed("that message was not in a folder"))?;
+        store.restore(&content_id(&id)?, f).map_err(failed)
+    }
+
+    /// Deletes a message of the trash for good.
+    pub fn purge(&self, was: RadioFolder, id: String) -> Result<(), PhoneError> {
+        let _g = self.mailbox.lock().map_err(failed)?;
+        let mut store = Store::open(&self.home).map_err(failed)?;
+        let f = was
+            .store()
+            .ok_or_else(|| failed("that message was not in a folder"))?;
+        store.purge(&content_id(&id)?, f).map_err(failed)
+    }
+
+    /// Empties the trash. Returns how many messages went.
+    pub fn empty_trash(&self) -> Result<u32, PhoneError> {
+        let _g = self.mailbox.lock().map_err(failed)?;
+        let mut store = Store::open(&self.home).map_err(failed)?;
+        Ok(store.empty_trash().map_err(failed)? as u32)
+    }
+
+    /// File `index` of message `id`, its bytes.
+    pub fn file(&self, id: String, index: u32) -> Result<Vec<u8>, PhoneError> {
+        let store = Store::open(&self.home).map_err(failed)?;
+        let m = store.message(&content_id(&id)?).map_err(failed)?;
+        radiopost_client::compose::files_of(&m)
+            .into_iter()
+            .nth(index as usize)
+            .map(|f| f.data)
+            .ok_or_else(|| failed("that file is not in the message"))
+    }
+
+    /// Marks a radio inbox message read or unread on this phone.
+    pub fn set_seen(&self, id: String, seen: bool) -> Result<(), PhoneError> {
+        let _g = self.mailbox.lock().map_err(failed)?;
+        let store = Store::open(&self.home).map_err(failed)?;
+        let mut read = read_ids(&self.home, &store);
+        read.retain(|r| *r != id);
+        if seen {
+            read.push(id);
+        }
+        keep_read(&self.home, &read)
     }
 
     /// The radio mailbox's folder, newest first.
     pub fn folder(&self, folder: RadioFolder) -> Result<Vec<RadioMessage>, PhoneError> {
         let store = Store::open(&self.home).map_err(failed)?;
-        let ids: Vec<_> = match folder {
-            RadioFolder::Inbox => store.inbox.iter().map(|a| a.id).collect(),
-            RadioFolder::Outbox => store.outbox.iter().map(|w| w.id).collect(),
-            RadioFolder::Sent => store.sent.clone(),
+        let ids: Vec<(radiopost::ContentId, RadioFolder)> = match folder {
+            RadioFolder::Inbox => store.inbox.iter().map(|a| (a.id, folder)).collect(),
+            RadioFolder::Outbox => store.outbox.iter().map(|w| (w.id, folder)).collect(),
+            RadioFolder::Sent => store.sent.iter().map(|id| (*id, folder)).collect(),
+            RadioFolder::Trash => store
+                .trash
+                .iter()
+                .map(|t| (t.was.id(), RadioFolder::of(t.was.folder())))
+                .collect(),
+        };
+        let read = if matches!(folder, RadioFolder::Inbox | RadioFolder::Trash) {
+            read_ids(&self.home, &store)
+        } else {
+            Vec::new()
         };
         let templates = radiopost_client::templates::held(&self.home);
         let mut out: Vec<RadioMessage> = ids
             .iter()
-            .filter_map(|id| store.message(id).ok().map(|m| (id, m)))
-            .map(|(id, m)| {
+            .filter_map(|(id, was)| store.message(id).ok().map(|m| (id, *was, m)))
+            .map(|(id, was, m)| {
                 let map = m.map();
+                let text = id.text();
                 RadioMessage {
-                    id: id.text(),
                     from: m.from().unwrap_or("").to_owned(),
                     to: m.recipients().join(", "),
                     subject: text_of(map, key::SUBJECT),
@@ -1006,6 +1172,18 @@ impl Radio {
                         .and_then(radiopost::cbor::Value::as_u64)
                         .unwrap_or(0),
                     text: radiopost_client::compose::text_of(&m, &templates),
+                    seen: !matches!(was, RadioFolder::Inbox) || read.contains(&text),
+                    was,
+                    files: radiopost_client::compose::files_of(&m)
+                        .into_iter()
+                        .map(|f| RadioFile {
+                            size: f.data.len() as u64,
+                            name: f.name,
+                            mime: f.media_type,
+                        })
+                        .collect(),
+                    queued_at: store.queued_for(id).map(|q| q.gateway.clone()),
+                    id: text,
                 }
             })
             .collect();
@@ -1057,11 +1235,7 @@ impl Radio {
                 .map_err(failed)?;
         }
         if self.running() {
-            ask_station(
-                "config.set",
-                &json!({"operator.grid": grid.trim()}),
-            )
-            .map_err(failed)?;
+            ask_station("config.set", &json!({"operator.grid": grid.trim()})).map_err(failed)?;
         }
         Ok(())
     }
@@ -1075,8 +1249,8 @@ impl Radio {
         precision: String,
         comment: String,
     ) -> Result<(), PhoneError> {
-        let precision =
-            Precision::of(&precision).ok_or_else(|| failed("precision is exact, grid6 or grid4"))?;
+        let precision = Precision::of(&precision)
+            .ok_or_else(|| failed("precision is exact, grid6 or grid4"))?;
         let me = self.callsign()?;
         send_aprs(&me, &aprs::position_info(lat, lon, precision, &comment)).map_err(failed)?;
         if let Ok(mut s) = self.shared.lock() {
@@ -1307,7 +1481,8 @@ pub struct HfChannel {
 }
 
 /// The VOACAP engine the app unpacked (`bin/voacapl` and `itshfbc` under it), set once.
-static ENGINE: std::sync::OnceLock<radiopost_client::selection::hf::Hf> = std::sync::OnceLock::new();
+static ENGINE: std::sync::OnceLock<radiopost_client::selection::hf::Hf> =
+    std::sync::OnceLock::new();
 
 /// Says where the app put the VOACAP engine: a folder holding `bin/voacapl` (a link to the
 /// app's own `libvoacapl.so`) and `itshfbc`. Answers why the engine cannot run, or `None`.
@@ -1389,7 +1564,10 @@ fn hear_aprs(stop: &AtomicBool, book: &Mutex<Book>, shared: &Mutex<Shared>, me: 
             if let Some(m) = detail["monitor"].as_str() {
                 say(&format!("Packet heard: {m}"));
             } else {
-                say(&format!("Packet heard: {} bytes, not read as AX.25", frame.len()));
+                say(&format!(
+                    "Packet heard: {} bytes, not read as AX.25",
+                    frame.len()
+                ));
             }
             if let Some((to, ack)) = reply {
                 let info = format!(":{:<9}:{ack}", to.to_ascii_uppercase());
@@ -1471,7 +1649,10 @@ mod tests {
         let text = std::fs::read_to_string(&path).expect("read");
         let config = aetherd::config::Config::parse(&text).expect("reads");
         assert!(config.record.auto, "{text}");
-        assert_eq!(config.kiss.packet_format, aetherd::config::PacketFormat::Hdlc);
+        assert_eq!(
+            config.kiss.packet_format,
+            aetherd::config::PacketFormat::Hdlc
+        );
         assert!(config.log.file.is_some(), "{text}");
         assert!(newer_sections(&text, &dir).is_none());
         let fresh = std::env::temp_dir().join(format!("rp-android-fresh-{}", std::process::id()));
@@ -1491,7 +1672,10 @@ mod tests {
         let updated = newer_sections(&text, &dir).expect("changed");
         let config = aetherd::config::Config::parse(&updated).expect("reads");
         assert!(config.record.auto, "{updated}");
-        assert_eq!(config.kiss.packet_format, aetherd::config::PacketFormat::Hdlc);
+        assert_eq!(
+            config.kiss.packet_format,
+            aetherd::config::PacketFormat::Hdlc
+        );
         assert!(config.log.file.is_some(), "{updated}");
         assert!(config.panel.waterfall.auto, "{updated}");
         assert!(newer_sections(&updated, &dir).is_none());

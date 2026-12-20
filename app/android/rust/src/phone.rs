@@ -45,7 +45,9 @@ impl std::fmt::Display for PhoneError {
 impl std::error::Error for PhoneError {}
 
 fn failed(why: impl ToString) -> PhoneError {
-    PhoneError::Failed { why: why.to_string() }
+    PhoneError::Failed {
+        why: why.to_string(),
+    }
 }
 
 fn now() -> u64 {
@@ -86,6 +88,8 @@ pub enum Folder {
     Inbox,
     /// Mail sent.
     Sent,
+    /// Mail deleted, in the mail server's Trash until it is emptied.
+    Trash,
 }
 
 impl Folder {
@@ -93,6 +97,7 @@ impl Folder {
         match self {
             Self::Inbox => "inbox",
             Self::Sent => "sent",
+            Self::Trash => "trash",
         }
     }
 }
@@ -190,6 +195,8 @@ struct Kept {
     smtp: Option<String>,
     inbox: Vec<Summary>,
     sent: Vec<Summary>,
+    #[serde(default)]
+    trash: Vec<Summary>,
     opened: Vec<Opened>,
     checked: u64,
 }
@@ -215,7 +222,10 @@ impl Phone {
     pub fn new(home: String) -> Result<Self, PhoneError> {
         let home = PathBuf::from(home);
         std::fs::create_dir_all(&home).map_err(failed)?;
-        Ok(Self { home, lock: Mutex::new(()) })
+        Ok(Self {
+            home,
+            lock: Mutex::new(()),
+        })
     }
 
     /// The account as it stands.
@@ -280,25 +290,38 @@ impl Phone {
         let info = mail_info(&domain, &base)?;
         let jmap = info["mail"]["jmap"]
             .as_str()
-            .ok_or_else(|| failed(format!("{domain}'s post office names no JMAP address for mail")))?
+            .ok_or_else(|| {
+                failed(format!(
+                    "{domain}'s post office names no JMAP address for mail"
+                ))
+            })?
             .to_owned();
         let smtp = info["mail"]["imap"]
             .as_str()
             .map(|i| i.rsplit_once(':').map_or(i, |(h, _)| h).to_owned());
         if !jmap.starts_with("https://") {
-            return Err(failed(format!("{domain}'s mail address is not HTTPS: {jmap}")));
+            return Err(failed(format!(
+                "{domain}'s mail address is not HTTPS: {jmap}"
+            )));
         }
         let session = Jmap::session(&jmap, &me.address, &password)?;
         let mut kept = self.kept();
         kept.jmap = Some(jmap);
         kept.smtp = smtp;
         self.keep(&kept)?;
-        Ok(format!("signed in to {}'s mail as {}", domain, session.user))
+        Ok(format!(
+            "signed in to {}'s mail as {}",
+            domain, session.user
+        ))
     }
 
     /// A folder's list: fetched again when `password` is given and the Internet answers, else
     /// what was kept. Mail written with no Internet goes first when the Internet answers.
-    pub fn list(&self, folder: Folder, password: Option<String>) -> Result<Vec<Summary>, PhoneError> {
+    pub fn list(
+        &self,
+        folder: Folder,
+        password: Option<String>,
+    ) -> Result<Vec<Summary>, PhoneError> {
         let _g = self.lock.lock().map_err(failed)?;
         let mut kept = self.kept();
         if let Some(pw) = password {
@@ -311,6 +334,7 @@ impl Phone {
             match folder {
                 Folder::Inbox => kept.inbox = list,
                 Folder::Sent => kept.sent = list,
+                Folder::Trash => kept.trash = list,
             }
             kept.checked = now();
             self.keep(&kept)?;
@@ -318,7 +342,116 @@ impl Phone {
         Ok(match folder {
             Folder::Inbox => kept.inbox,
             Folder::Sent => kept.sent,
+            Folder::Trash => kept.trash,
         })
+    }
+
+    /// Deletes a message on the mail server: from the inbox or sent it goes to the Trash, from
+    /// the Trash it is gone for good. Needs the Internet. Returns what to tell the user.
+    pub fn delete(&self, id: String, password: String) -> Result<String, PhoneError> {
+        let _g = self.lock.lock().map_err(failed)?;
+        let mut kept = self.kept();
+        let address = self.address()?;
+        let jmap = Jmap::session(self.jmap_url(&kept)?, &address, &password)?;
+        let said = if kept.trash.iter().any(|s| s.id == id) {
+            jmap.destroy(std::slice::from_ref(&id))?;
+            kept.trash.retain(|s| s.id != id);
+            "deleted for good"
+        } else {
+            let trash = jmap.mailbox("trash")?;
+            jmap.move_to(&id, &trash)?;
+            let moved = kept
+                .inbox
+                .iter()
+                .chain(kept.sent.iter())
+                .find(|s| s.id == id)
+                .cloned();
+            kept.inbox.retain(|s| s.id != id);
+            kept.sent.retain(|s| s.id != id);
+            if let Some(m) = moved {
+                kept.trash.insert(0, m);
+            }
+            "moved to the Trash"
+        };
+        if said == "deleted for good" {
+            kept.opened.retain(|o| o.summary.id != id);
+        }
+        self.keep(&kept)?;
+        Ok(said.to_owned())
+    }
+
+    /// Puts a message of the Trash back: in Sent when the account wrote it, else in the inbox.
+    pub fn restore(&self, id: String, password: String) -> Result<String, PhoneError> {
+        let _g = self.lock.lock().map_err(failed)?;
+        let mut kept = self.kept();
+        let address = self.address()?;
+        let jmap = Jmap::session(self.jmap_url(&kept)?, &address, &password)?;
+        let m = kept.trash.iter().find(|s| s.id == id).cloned();
+        let mine = m
+            .as_ref()
+            .is_some_and(|s| s.from.to_lowercase().contains(&address.to_lowercase()));
+        let role = if mine { "sent" } else { "inbox" };
+        let to = jmap.mailbox(role)?;
+        jmap.move_to(&id, &to)?;
+        kept.trash.retain(|s| s.id != id);
+        if let Some(m) = m {
+            let list = if mine {
+                &mut kept.sent
+            } else {
+                &mut kept.inbox
+            };
+            let at = list.partition_point(|s| s.received > m.received);
+            list.insert(at, m);
+        }
+        self.keep(&kept)?;
+        Ok(format!(
+            "put back in {}",
+            if mine { "Sent" } else { "the Inbox" }
+        ))
+    }
+
+    /// Empties the Trash on the mail server. Returns how many messages went.
+    pub fn empty_trash(&self, password: String) -> Result<u32, PhoneError> {
+        let _g = self.lock.lock().map_err(failed)?;
+        let mut kept = self.kept();
+        let address = self.address()?;
+        let jmap = Jmap::session(self.jmap_url(&kept)?, &address, &password)?;
+        let trash = jmap.mailbox("trash")?;
+        let ids = jmap.ids_in(&trash)?;
+        if !ids.is_empty() {
+            jmap.destroy(&ids)?;
+        }
+        let gone: Vec<String> = kept.trash.iter().map(|s| s.id.clone()).collect();
+        kept.opened
+            .retain(|o| !gone.contains(&o.summary.id) && !ids.contains(&o.summary.id));
+        kept.trash.clear();
+        self.keep(&kept)?;
+        Ok(ids.len() as u32)
+    }
+
+    /// Marks a message read or unread on the mail server.
+    pub fn set_seen(&self, id: String, seen: bool, password: String) -> Result<(), PhoneError> {
+        let _g = self.lock.lock().map_err(failed)?;
+        let mut kept = self.kept();
+        let address = self.address()?;
+        let jmap = Jmap::session(self.jmap_url(&kept)?, &address, &password)?;
+        jmap.set_seen(&id, seen)?;
+        for s in kept
+            .inbox
+            .iter_mut()
+            .chain(kept.sent.iter_mut())
+            .chain(kept.trash.iter_mut())
+        {
+            if s.id == id {
+                s.seen = seen;
+            }
+        }
+        for o in &mut kept.opened {
+            if o.summary.id == id {
+                o.summary.seen = seen;
+            }
+        }
+        self.keep(&kept)
     }
 
     /// When the inbox was last read from the mail server, Unix seconds; 0 if never.
@@ -382,8 +515,11 @@ impl Phone {
         if to.is_empty() && cc.is_empty() {
             return Err(failed("write an address in To"));
         }
-        let written: Vec<(Option<String>, String)> =
-            to.iter().chain(cc.iter()).map(|a| (None, a.clone())).collect();
+        let written: Vec<(Option<String>, String)> = to
+            .iter()
+            .chain(cc.iter())
+            .map(|a| (None, a.clone()))
+            .collect();
         let _ = addresses::remember(&self.home, &written, now());
         let kept = self.kept();
         if let Some(pw) = password {
@@ -428,7 +564,11 @@ impl Phone {
     pub fn addresses(&self) -> Vec<Address> {
         addresses::list(&self.home)
             .into_iter()
-            .map(|e| Address { written: e.written(), address: e.address, name: e.name })
+            .map(|e| Address {
+                written: e.written(),
+                address: e.address,
+                name: e.name,
+            })
             .collect()
     }
 
@@ -448,7 +588,10 @@ impl Phone {
     }
 
     fn keep(&self, kept: &Kept) -> Result<(), PhoneError> {
-        write_json(&self.home.join(KEPT), &serde_json::to_value(kept).map_err(failed)?)
+        write_json(
+            &self.home.join(KEPT),
+            &serde_json::to_value(kept).map_err(failed)?,
+        )
     }
 
     fn outbox(&self) -> Vec<Draft> {
@@ -459,12 +602,18 @@ impl Phone {
     }
 
     fn keep_outbox(&self, out: &[Draft]) -> Result<(), PhoneError> {
-        write_json(&self.home.join(OUTBOX), &serde_json::to_value(out).map_err(failed)?)
+        write_json(
+            &self.home.join(OUTBOX),
+            &serde_json::to_value(out).map_err(failed)?,
+        )
     }
 
     fn address(&self) -> Result<String, PhoneError> {
         let store = Store::open(&self.home).map_err(failed)?;
-        Ok(store.me().map_err(|_| failed("join your account first"))?.address)
+        Ok(store
+            .me()
+            .map_err(|_| failed("join your account first"))?
+            .address)
     }
 
     fn jmap_url<'k>(&self, kept: &'k Kept) -> Result<&'k str, PhoneError> {
@@ -539,17 +688,21 @@ impl Phone {
 /// domain's keys in DNS (RP-1 §7.1): the mail password goes where it says.
 fn mail_info(domain: &str, base: &str) -> Result<Value, PhoneError> {
     let url = format!("{}/info", base.trim_end_matches('/'));
-    let mut r = agent().get(&url).call().map_err(|e| http_failed(&url, &e))?;
+    let mut r = agent()
+        .get(&url)
+        .call()
+        .map_err(|e| http_failed(&url, &e))?;
     if r.status().as_u16() != 200 {
         return Err(failed(format!("{url} answered {}", r.status())));
     }
     let text = r.body_mut().read_to_string().map_err(failed)?;
-    let keys = radiopost_client::start::keys_by_id(&radiopost_api::keys(
-        radiopost_api::RESOLVER,
-        domain,
-    ));
-    radiopost::jws::verify(text.trim(), &keys)
-        .map_err(|_| failed(format!("{domain}'s post office information is not signed by its key")))
+    let keys =
+        radiopost_client::start::keys_by_id(&radiopost_api::keys(radiopost_api::RESOLVER, domain));
+    radiopost::jws::verify(text.trim(), &keys).map_err(|_| {
+        failed(format!(
+            "{domain}'s post office information is not signed by its key"
+        ))
+    })
 }
 
 fn write_json(path: &Path, v: &Value) -> Result<(), PhoneError> {
@@ -598,7 +751,9 @@ fn list_of(draft: &Draft) -> String {
 
 /// The draft as an email (RFC 5322 and MIME), from `address`.
 fn message(address: &str, draft: &Draft) -> Result<Vec<u8>, PhoneError> {
-    use lettre::message::{Attachment as Part, Mailbox, MultiPart, SinglePart, header::ContentType};
+    use lettre::message::{
+        Attachment as Part, Mailbox, MultiPart, SinglePart, header::ContentType,
+    };
     let from: Mailbox = address.parse().map_err(failed)?;
     let mut b = lettre::Message::builder()
         .from(from)
@@ -616,8 +771,9 @@ fn message(address: &str, draft: &Draft) -> Result<Vec<u8>, PhoneError> {
     } else {
         let mut mp = MultiPart::mixed().singlepart(text);
         for a in &draft.attachments {
-            let kind = ContentType::parse(&a.mime)
-                .unwrap_or_else(|_| ContentType::parse("application/octet-stream").expect("a type"));
+            let kind = ContentType::parse(&a.mime).unwrap_or_else(|_| {
+                ContentType::parse("application/octet-stream").expect("a type")
+            });
             mp = mp.singlepart(Part::new(a.name.clone()).body(a.bytes.clone(), kind));
         }
         b.multipart(mp)
@@ -656,10 +812,16 @@ fn submit(host: &str, address: &str, password: &str, raw: &[u8]) -> Result<(), P
 /// The To and Cc addresses of an email this module made (one header line each, unfolded).
 fn mailparse_recipients(raw: &[u8]) -> Vec<String> {
     let text = String::from_utf8_lossy(raw);
-    let head = text.split("\r\n\r\n").next().unwrap_or_default().replace("\r\n ", " ");
+    let head = text
+        .split("\r\n\r\n")
+        .next()
+        .unwrap_or_default()
+        .replace("\r\n ", " ");
     let mut out = Vec::new();
     for line in head.split("\r\n") {
-        let Some((name, value)) = line.split_once(':') else { continue };
+        let Some((name, value)) = line.split_once(':') else {
+            continue;
+        };
         if name.eq_ignore_ascii_case("to") || name.eq_ignore_ascii_case("cc") {
             for part in value.split(',') {
                 let a = match (part.rfind('<'), part.rfind('>')) {
@@ -768,8 +930,10 @@ impl Jmap {
     }
 
     fn mailbox(&self, role: &str) -> Result<String, PhoneError> {
-        let a = self.call(json!([["Mailbox/get", {"accountId": self.account, "ids": null,
-            "properties": ["id", "role"]}, "m"]]))?;
+        let a = self.call(
+            json!([["Mailbox/get", {"accountId": self.account, "ids": null,
+            "properties": ["id", "role"]}, "m"]]),
+        )?;
         a.first()
             .and_then(|r| r[1]["list"].as_array())
             .and_then(|l| l.iter().find(|m| m["role"] == role))
@@ -798,9 +962,11 @@ impl Jmap {
     fn get(&self, id: &str) -> Result<Opened, PhoneError> {
         let mut props: Vec<&str> = SUMMARY.to_vec();
         props.extend(["cc", "textBody", "htmlBody", "attachments", "bodyValues"]);
-        let a = self.call(json!([["Email/get", {"accountId": self.account, "ids": [id],
+        let a = self.call(
+            json!([["Email/get", {"accountId": self.account, "ids": [id],
             "properties": props, "fetchTextBodyValues": true, "fetchHTMLBodyValues": true,
-            "maxBodyValueBytes": 1_000_000}, "g"]]))?;
+            "maxBodyValueBytes": 1_000_000}, "g"]]),
+        )?;
         let e = a
             .first()
             .and_then(|r| r[1]["list"].as_array())
@@ -811,9 +977,41 @@ impl Jmap {
     }
 
     fn mark_seen(&self, id: &str) -> Result<(), PhoneError> {
-        self.call(json!([["Email/set", {"accountId": self.account,
-            "update": {id: {"keywords/$seen": true}}}, "s"]]))?;
-        Ok(())
+        self.set_seen(id, true)
+    }
+
+    fn set_seen(&self, id: &str, seen: bool) -> Result<(), PhoneError> {
+        let a = self.call(json!([["Email/set", {"accountId": self.account,
+            "update": {id: {"keywords/$seen": if seen { json!(true) } else { Value::Null }}}}, "s"]]))?;
+        refused(&a, "notUpdated")
+    }
+
+    /// Moves a message into one mailbox, out of every other.
+    fn move_to(&self, id: &str, mailbox: &str) -> Result<(), PhoneError> {
+        let a = self.call(json!([["Email/set", {"accountId": self.account,
+            "update": {id: {"mailboxIds": {mailbox: true}}}}, "s"]]))?;
+        refused(&a, "notUpdated")
+    }
+
+    /// Deletes messages for good.
+    fn destroy(&self, ids: &[String]) -> Result<(), PhoneError> {
+        let a =
+            self.call(json!([["Email/set", {"accountId": self.account, "destroy": ids}, "s"]]))?;
+        refused(&a, "notDestroyed")
+    }
+
+    /// Every message in a mailbox.
+    fn ids_in(&self, mailbox: &str) -> Result<Vec<String>, PhoneError> {
+        let a = self.call(json!([["Email/query", {"accountId": self.account,
+            "filter": {"inMailbox": mailbox}, "limit": 5000}, "q"]]))?;
+        Ok(a.first()
+            .and_then(|r| r[1]["ids"].as_array())
+            .map(|l| {
+                l.iter()
+                    .filter_map(|i| i.as_str().map(str::to_owned))
+                    .collect()
+            })
+            .unwrap_or_default())
     }
 
     fn download(&self, blob: &str, name: &str, mime: &str) -> Result<Vec<u8>, PhoneError> {
@@ -847,16 +1045,46 @@ impl Jmap {
             .send(raw)
             .map_err(|e| http_failed(&url, &e))?;
         let v: Value = r.body_mut().read_json().map_err(failed)?;
-        let blob = v["blobId"].as_str().ok_or_else(|| failed("upload refused"))?.to_owned();
+        let blob = v["blobId"]
+            .as_str()
+            .ok_or_else(|| failed("upload refused"))?
+            .to_owned();
         let sent = self.mailbox("sent")?;
-        self.call(json!([["Email/import", {"accountId": self.account, "emails": {"m": {
-            "blobId": blob, "mailboxIds": {sent: true}, "keywords": {"$seen": true}}}}, "i"]]))?;
+        self.call(
+            json!([["Email/import", {"accountId": self.account, "emails": {"m": {
+            "blobId": blob, "mailboxIds": {sent: true}, "keywords": {"$seen": true}}}}, "i"]]),
+        )?;
         Ok(())
     }
 }
 
+/// The mail server's refusal of an `Email/set`, in words, if it refused any of it.
+fn refused(answers: &[Value], member: &str) -> Result<(), PhoneError> {
+    let Some(no) = answers.first().and_then(|r| r[1][member].as_object()) else {
+        return Ok(());
+    };
+    match no.values().next() {
+        None => Ok(()),
+        Some(why) => Err(failed(format!(
+            "the mail server refused: {}",
+            why["description"]
+                .as_str()
+                .or(why["type"].as_str())
+                .unwrap_or("no reason given")
+        ))),
+    }
+}
+
 const SUMMARY: [&str; 9] = [
-    "id", "from", "to", "subject", "preview", "receivedAt", "keywords", "hasAttachment", "size",
+    "id",
+    "from",
+    "to",
+    "subject",
+    "preview",
+    "receivedAt",
+    "keywords",
+    "hasAttachment",
+    "size",
 ];
 
 /// Percent-encodes one part of a URL template.
@@ -946,14 +1174,22 @@ fn opened(e: &Value) -> Opened {
                     Some(AttachmentInfo {
                         blob: a["blobId"].as_str()?.to_owned(),
                         name: a["name"].as_str().unwrap_or("attachment").to_owned(),
-                        mime: a["type"].as_str().unwrap_or("application/octet-stream").to_owned(),
+                        mime: a["type"]
+                            .as_str()
+                            .unwrap_or("application/octet-stream")
+                            .to_owned(),
                         size: a["size"].as_u64().unwrap_or(0),
                     })
                 })
                 .collect()
         })
         .unwrap_or_default();
-    Opened { summary: summary(e), cc: people(&e["cc"]), text, attachments }
+    Opened {
+        summary: summary(e),
+        cc: people(&e["cc"]),
+        text,
+        attachments,
+    }
 }
 
 /// An HTML body's words, for a message with no plain text.
@@ -970,9 +1206,17 @@ fn strip_html(html: &str) -> String {
             }
             '>' if in_tag => {
                 in_tag = false;
-                let t = tag.trim_start_matches('/').split_whitespace().next().unwrap_or("").to_ascii_lowercase();
+                let t = tag
+                    .trim_start_matches('/')
+                    .split_whitespace()
+                    .next()
+                    .unwrap_or("")
+                    .to_ascii_lowercase();
                 skip = !tag.starts_with('/') && (t == "style" || t == "script");
-                if matches!(t.as_str(), "br" | "p" | "div" | "tr" | "li" | "h1" | "h2" | "h3") {
+                if matches!(
+                    t.as_str(),
+                    "br" | "p" | "div" | "tr" | "li" | "h1" | "h2" | "h3"
+                ) {
                     out.push('\n');
                 }
             }
@@ -996,6 +1240,20 @@ fn strip_html(html: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_refusal_of_the_mail_server_is_said() {
+        assert!(
+            refused(
+                &[json!(["Email/set", {"updated": {"M1": null}}, "s"])],
+                "notUpdated"
+            )
+            .is_ok()
+        );
+        let no = json!(["Email/set", {"notDestroyed": {"M1": {"type": "notFound"}}}, "s"]);
+        let e = refused(&[no], "notDestroyed").unwrap_err();
+        assert!(format!("{e:?}").contains("notFound"), "{e:?}");
+    }
 
     #[test]
     fn times_read_as_unix_seconds() {
@@ -1073,7 +1331,9 @@ mod tests {
         let info = mail_info("radiopost.org", "https://po.radiopost.org/rp/v1").unwrap();
         let jmap = info["mail"]["jmap"].as_str().unwrap().to_owned();
         assert!(jmap.starts_with("https://"), "{jmap}");
-        let e = Jmap::session(&jmap, "nobody@radiopost.org", "wrong").err().unwrap();
+        let e = Jmap::session(&jmap, "nobody@radiopost.org", "wrong")
+            .err()
+            .unwrap();
         assert!(e.to_string().contains("refused the password"), "{e}");
     }
 
@@ -1083,8 +1343,13 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         let p = Phone::new(dir.to_string_lossy().into_owned()).unwrap();
         // not enrolled: refused before anything is kept
-        let d = Draft { to: "a@example.org".into(), cc: String::new(), subject: "s".into(),
-            text: "t".into(), attachments: vec![] };
+        let d = Draft {
+            to: "a@example.org".into(),
+            cc: String::new(),
+            subject: "s".into(),
+            text: "t".into(),
+            attachments: vec![],
+        };
         assert!(p.send(d, None).is_err());
         assert_eq!(p.waiting().len(), 0);
         let a = p.account().unwrap();

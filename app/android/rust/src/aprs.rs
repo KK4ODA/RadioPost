@@ -83,7 +83,11 @@ pub enum Heard {
     /// A status text.
     Status(String),
     /// A message to `to`; `id` empty when it asks no acknowledgement.
-    Message { to: String, text: String, id: String },
+    Message {
+        to: String,
+        text: String,
+        id: String,
+    },
     /// An acknowledgement of message `id` sent to `to`.
     Ack { to: String, id: String },
     /// Anything else.
@@ -412,7 +416,9 @@ pub fn tag_of(comment: &str) -> Option<(u64, Option<u64>)> {
         if !(1.0..10_000.0).contains(&mhz) || !mhz.is_finite() {
             return None;
         }
-        let width = width.and_then(|w| w.parse::<f64>().ok()).filter(|w| *w > 0.0 && *w < 1000.0);
+        let width = width
+            .and_then(|w| w.parse::<f64>().ok())
+            .filter(|w| *w > 0.0 && *w < 1000.0);
         return Some((
             (mhz * 1e6).round() as u64,
             width.map(|w| (w * 1000.0).round() as u64),
@@ -476,9 +482,12 @@ fn position(s: &str) -> Heard {
             return Heard::Other;
         }
         let num = |t: &str| -> Option<f64> { t.replace(' ', "0").parse().ok() };
-        let (Some(ld), Some(lm), Some(od), Some(om)) =
-            (num(&s[0..2]), num(&s[2..7]), num(&s[9..12]), num(&s[12..17]))
-        else {
+        let (Some(ld), Some(lm), Some(od), Some(om)) = (
+            num(&s[0..2]),
+            num(&s[2..7]),
+            num(&s[9..12]),
+            num(&s[12..17]),
+        ) else {
             return Heard::Other;
         };
         let mut lat = ld + lm / 60.0;
@@ -504,7 +513,9 @@ fn position(s: &str) -> Heard {
         }
         let b91 = |x: &[u8]| -> Option<f64> {
             x.iter().try_fold(0.0f64, |acc, &c| {
-                (33..=124).contains(&c).then(|| acc * 91.0 + f64::from(c - 33))
+                (33..=124)
+                    .contains(&c)
+                    .then(|| acc * 91.0 + f64::from(c - 33))
             })
         };
         let (Some(y), Some(x)) = (b91(&b[1..5]), b91(&b[5..9])) else {
@@ -533,7 +544,11 @@ fn mic_e(info: &[u8], dest: &str) -> Heard {
             _ => None,
         }
     };
-    let Some(ds) = d[..6].iter().map(|&c| digit(c)).collect::<Option<Vec<u8>>>() else {
+    let Some(ds) = d[..6]
+        .iter()
+        .map(|&c| digit(c))
+        .collect::<Option<Vec<u8>>>()
+    else {
         return Heard::Other;
     };
     let mut lat = f64::from(ds[0] * 10 + ds[1])
@@ -607,7 +622,12 @@ mod tests {
 
     #[test]
     fn a_position_reads_back_as_it_was_sent() {
-        let info = position_info(33.7512, -84.3880, Precision::Exact, "RadioPost RP1 145.530/25");
+        let info = position_info(
+            33.7512,
+            -84.3880,
+            Precision::Exact,
+            "RadioPost RP1 145.530/25",
+        );
         assert_eq!(info, "=3345.07N/08423.28W[RadioPost RP1 145.530/25");
         match read_info(info.as_bytes(), TOCALL) {
             Heard::Position { lat, lon, comment } => {
@@ -638,7 +658,10 @@ mod tests {
     fn tags_with_and_without_a_width() {
         assert_eq!(tag(145_530_000, None), "RP1 145.530");
         assert_eq!(tag(145_530_000, Some(12_500)), "RP1 145.530/12.5");
-        assert_eq!(tag_of("hello RP1 145.530/12.5 73"), Some((145_530_000, Some(12_500))));
+        assert_eq!(
+            tag_of("hello RP1 145.530/12.5 73"),
+            Some((145_530_000, Some(12_500)))
+        );
         assert_eq!(tag_of("RP1 145.530"), Some((145_530_000, None)));
         assert_eq!(tag_of("RP2 145.530"), None);
         assert_eq!(tag_of("RP1 junk"), None);

@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -52,6 +53,9 @@ import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import org.radiopost.ui.Button
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -143,10 +147,18 @@ class MailActivity : ComponentActivity() {
 }
 
 private enum class Tab { MAIL, RADIO, ACCOUNT }
-private enum class Box { INBOX, OUTBOX, SENT, APRS }
+private enum class Box { INBOX, OUTBOX, SENT, TRASH, APRS }
 
-/** A reply or forward to start the composer from. */
-private data class Start(val to: String = "", val subject: String = "", val text: String = "")
+/** What the composer starts from: a reply, a forward, or an outbox message being edited ([replacing]). */
+private data class Start(
+    val to: String = "",
+    val subject: String = "",
+    val text: String = "",
+    val cc: String = "",
+    val attachments: List<Attachment> = emptyList(),
+    val replacing: Replacing? = null,
+    val byRadio: Boolean? = null,
+)
 
 /** One line of a mail list, whichever way the message travelled. */
 private data class Item(
@@ -159,6 +171,8 @@ private data class Item(
     val date: Long,
     val seen: Boolean,
     val attachment: Boolean,
+    /** Moves it to the trash, or deletes it for good from the trash; null where a swipe deletes nothing. */
+    val delete: (() -> Unit)?,
     val open: () -> Unit,
 )
 
@@ -236,7 +250,7 @@ private fun App(model: MailModel) {
                 tablet -> Row(Modifier.fillMaxSize()) {
                     // the list's own Write button, so it never covers the radio column's buttons
                     Box(Modifier.weight(if (wide) 0.3f else 0.4f).fillMaxHeight()) {
-                        MailList(model, box, { box = it }, aprsTo)
+                        MailList(model, box, { box = it }, aprsTo, answer)
                     }
                     VerticalDivider(color = Ink.line)
                     Box(Modifier.weight(if (wide) 0.42f else 0.6f).fillMaxHeight().background(Ink.white), contentAlignment = Alignment.TopStart) {
@@ -254,7 +268,7 @@ private fun App(model: MailModel) {
                 }
                 writing != null -> Write(model, writing!!) { writing = null }
                 reading -> Read(model, answer)
-                else -> MailList(model, box, { box = it }, aprsTo)
+                else -> MailList(model, box, { box = it }, aprsTo, answer)
             }
         }
         }
@@ -352,32 +366,38 @@ private fun stamp(seconds: Long): String =
     if (seconds == 0L) "" else DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(seconds * 1000))
 
 private fun Summary.item(model: MailModel) = Item(
-    "i$id", false, from, to, subject, preview, received.toLong(), seen, hasAttachment,
+    "i$id", false, from, to, subject, preview, received.toLong(), seen, hasAttachment, { model.delete(id) },
 ) { model.open(id) }
 
 private fun RadioMessage.item(model: MailModel, folder: RadioFolder) = Item(
-    "r$folder$id", true, from, to, subject, text.take(160).replace('\n', ' '), date.toLong(), true, false,
-) { model.openedRadio = folder to this }
+    "r$folder$id", true, from, to, subject, text.take(160).replace('\n', ' '), date.toLong(), seen, files.isNotEmpty(),
+    { model.deleteRadio(folder, this) },
+) { model.openRadio(folder, this) }
 
 @Composable
-private fun MailList(model: MailModel, box: Box, choose: (Box) -> Unit, aprsTo: String) {
+private fun MailList(model: MailModel, box: Box, choose: (Box) -> Unit, aprsTo: String, edit: (Start) -> Unit) {
     val items: List<Item> = when (box) {
         Box.INBOX -> model.inbox.map { it.item(model) } + model.radioInbox.map { it.item(model, RadioFolder.INBOX) }
         Box.OUTBOX -> model.waiting.mapIndexed { i, d ->
-            Item("w$i", false, "", d.to, d.subject, d.text.take(160), 0L, true, d.attachments.isNotEmpty()) {}
+            Item("w$i", false, "", d.to, d.subject, d.text.take(160), 0L, true, d.attachments.isNotEmpty(), { model.dropWaiting(i) }) {
+                edit(Start(d.to, d.subject, d.text, d.cc, d.attachments, Replacing.Internet(i), byRadio = false))
+            }
         } + model.radioOutbox.map { it.item(model, RadioFolder.OUTBOX) }
         Box.SENT -> model.sent.map { it.item(model) } + model.radioSent.map { it.item(model, RadioFolder.SENT) }
+        Box.TRASH -> model.trash.map { it.item(model) } + model.radioTrash.map { it.item(model, RadioFolder.TRASH) }
         Box.APRS -> emptyList()
     }.sortedByDescending { it.date }
     val outCount = model.waiting.size + model.radioOutbox.size
     Column(Modifier.fillMaxSize()) {
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(12.dp, 10.dp),
+        FlowRow(
+            Modifier.fillMaxWidth().padding(12.dp, 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Pill("Inbox", box == Box.INBOX, { choose(Box.INBOX); model.close() }, model.inbox.count { !it.seen })
+            Pill("Inbox", box == Box.INBOX, { choose(Box.INBOX); model.close() }, model.inbox.count { !it.seen } + model.radioInbox.count { !it.seen })
             Pill("Outbox", box == Box.OUTBOX, { choose(Box.OUTBOX); model.close() }, outCount)
             Pill("Sent", box == Box.SENT, { choose(Box.SENT); model.close() })
+            Pill("Trash", box == Box.TRASH, { choose(Box.TRASH); model.close() })
             Pill("APRS", box == Box.APRS, { choose(Box.APRS); model.close() })
         }
         if (!model.online && outCount > 0) Banner(
@@ -392,15 +412,53 @@ private fun MailList(model: MailModel, box: Box, choose: (Box) -> Unit, aprsTo: 
                     Modifier.padding(16.dp, 2.dp), style = MaterialTheme.typography.labelSmall, color = Ink.third,
                 )
             }
+            if (box == Box.TRASH && items.isNotEmpty()) item {
+                Row(Modifier.padding(16.dp, 0.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "Deleted mail. Internet mail is in your post office's Trash; radio mail is on this phone only.",
+                        Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = Ink.second,
+                    )
+                    var asking by remember { mutableStateOf(false) }
+                    TextButton(onClick = { asking = true }, enabled = !model.busy) { Text("Empty trash") }
+                    if (asking) AlertDialog(
+                        onDismissRequest = { asking = false },
+                        title = { Text("Empty the trash?") },
+                        text = { Text("${items.size} message${if (items.size == 1) "" else "s"} will be deleted for good.") },
+                        confirmButton = { TextButton(onClick = { asking = false; model.emptyTrash() }) { Text("Delete for good", color = Ink.bad) } },
+                        dismissButton = { TextButton(onClick = { asking = false }) { Text("Cancel") } },
+                    )
+                }
+            }
             if (items.isEmpty()) item { Text("Nothing here.", Modifier.padding(16.dp), color = Ink.second) }
-            items(items, key = { it.key }) { m -> MailRow(m, box == Box.INBOX) }
+            items(items, key = { it.key }) { m -> MailRow(m, box == Box.INBOX || box == Box.TRASH, box == Box.TRASH) }
             item { Spacer(Modifier.height(88.dp)) }
         }
     }
 }
 
 @Composable
-private fun MailRow(m: Item, inbox: Boolean) {
+private fun MailRow(m: Item, inbox: Boolean, inTrash: Boolean) {
+    val delete = m.delete
+    if (delete == null) { MailLine(m, inbox); return }
+    val state = rememberSwipeToDismissBoxState()
+    LaunchedEffect(state.currentValue) {
+        if (state.currentValue == SwipeToDismissBoxValue.EndToStart) {
+            delete()
+            state.snapTo(SwipeToDismissBoxValue.Settled)
+        }
+    }
+    SwipeToDismissBox(
+        state, enableDismissFromStartToEnd = false,
+        backgroundContent = {
+            Row(Modifier.fillMaxSize().background(Ink.bad).padding(horizontal = 24.dp), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                Text(if (inTrash) "Delete for good" else "Delete", color = Ink.white, style = MaterialTheme.typography.titleSmall)
+            }
+        },
+    ) { MailLine(m, inbox) }
+}
+
+@Composable
+private fun MailLine(m: Item, inbox: Boolean) {
     val bold = inbox && !m.seen
     Column(Modifier.fillMaxWidth().background(Ink.white).clickable(onClick = m.open).padding(16.dp, 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -475,7 +533,7 @@ private fun AprsMessages(model: MailModel, startTo: String) {
 @Composable
 private fun Read(model: MailModel, answer: (Start) -> Unit) {
     val r = model.openedRadio
-    if (r != null) { ReadRadio(r.first, r.second, answer); return }
+    if (r != null) { ReadRadio(model, r.first, r.second, answer); return }
     val m = model.opened ?: return
     val context = LocalContext.current
     var saving by remember { mutableStateOf<Pair<String, ByteArray>?>(null) }
@@ -487,6 +545,8 @@ private fun Read(model: MailModel, answer: (Start) -> Unit) {
         }
         saving = null
     }
+    val inTrash = model.trash.any { it.id == m.summary.id }
+    val own = model.account?.address
     Column(Modifier.fillMaxSize().background(Ink.white).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 16.dp).widthIn(max = 680.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(m.summary.subject.ifEmpty { "(no subject)" }, style = MaterialTheme.typography.headlineSmall)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -495,13 +555,26 @@ private fun Read(model: MailModel, answer: (Start) -> Unit) {
         }
         Text("To ${m.summary.to}" + if (m.cc.isNotEmpty()) "\nCc ${m.cc}" else "", style = MaterialTheme.typography.bodySmall, color = Ink.third)
         Text(stamp(m.summary.received.toLong()), style = MaterialTheme.typography.labelSmall, color = Ink.third)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = {
-                answer(Start(firstAddress(m.summary.from), re(m.summary.subject), quoted(m.summary.from, m.text)))
-            }) { Text("Reply") }
-            OutlinedButton(onClick = {
-                answer(Start("", fwd(m.summary.subject), forwarded(m.summary.from, m.summary.subject, m.text)))
-            }) { Text("Forward") }
+        if (inTrash) Banner("In the Trash on your mail server.", Ink.warn, Ink.warnBack)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (inTrash) {
+                OutlinedButton(onClick = { model.restore(m.summary.id) }) { Text("Restore") }
+                DeleteForGood { model.delete(m.summary.id) }
+            } else {
+                OutlinedButton(onClick = {
+                    answer(Start(firstAddress(m.summary.from), re(m.summary.subject), quoted(m.summary.from, m.text)))
+                }) { Text("Reply") }
+                val all = others(listOf(m.summary.from, m.summary.to), own)
+                val copies = others(listOf(m.cc), own).filter { it !in all }
+                if (all.size + copies.size > 1) OutlinedButton(onClick = {
+                    answer(Start(all.joinToString(", "), re(m.summary.subject), quoted(m.summary.from, m.text), cc = copies.joinToString(", ")))
+                }) { Text("Reply all") }
+                OutlinedButton(onClick = {
+                    answer(Start("", fwd(m.summary.subject), forwarded(m.summary.from, m.summary.subject, m.text)))
+                }) { Text("Forward") }
+                OutlinedButton(onClick = { model.markUnread(m.summary.id) }) { Text("Mark unread") }
+                OutlinedButton(onClick = { model.delete(m.summary.id) }) { Text("Delete") }
+            }
         }
         HorizontalDivider(color = Ink.hairline)
         for (a in m.attachments) {
@@ -516,23 +589,96 @@ private fun Read(model: MailModel, answer: (Start) -> Unit) {
     }
 }
 
+/** Delete for good, asked once more: it cannot be undone. */
 @Composable
-private fun ReadRadio(folder: RadioFolder, m: RadioMessage, answer: (Start) -> Unit) {
+private fun DeleteForGood(delete: () -> Unit) {
+    var asking by remember { mutableStateOf(false) }
+    OutlinedButton(onClick = { asking = true }) { Text("Delete for good") }
+    if (asking) AlertDialog(
+        onDismissRequest = { asking = false },
+        title = { Text("Delete for good?") },
+        text = { Text("It cannot be put back.") },
+        confirmButton = { TextButton(onClick = { asking = false; delete() }) { Text("Delete") } },
+        dismissButton = { TextButton(onClick = { asking = false }) { Text("Cancel") } },
+    )
+}
+
+/** The addresses in [lists] (comma separated, possibly with names), each once, less the account's own. */
+private fun others(lists: List<String>, own: String?): List<String> {
+    val seen = mutableListOf<String>()
+    for (list in lists) for (part in list.split(',')) {
+        val a = firstAddress(part)
+        if (a.isEmpty() || (own != null && a.equals(own, true)) || seen.any { it.equals(a, true) }) continue
+        seen.add(a)
+    }
+    return seen
+}
+
+@Composable
+private fun ReadRadio(model: MailModel, folder: RadioFolder, m: RadioMessage, answer: (Start) -> Unit) {
+    val context = LocalContext.current
+    var saving by remember { mutableStateOf<ByteArray?>(null) }
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
+        val bytes = saving ?: return@rememberLauncherForActivityResult
+        if (uri != null) {
+            context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+            model.said = "saved"
+        }
+        saving = null
+    }
+    val own = model.account?.address
     Column(Modifier.fillMaxSize().background(Ink.white).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 16.dp).widthIn(max = 680.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(m.subject.ifEmpty { "(no subject)" }, style = MaterialTheme.typography.headlineSmall)
         when (folder) {
             RadioFolder.INBOX -> Banner("Came by radio, over FM, with no Internet on this side.", Ink.good, Ink.goodBack)
-            RadioFolder.OUTBOX -> Banner("Waits in the radio's outbox: it goes at the next gateway or station call.", Ink.warn, Ink.warnBack)
+            RadioFolder.OUTBOX -> if (m.queuedAt != null) {
+                Banner("Handed to ${m.queuedAt}, which passes it on. Changing it here changes nothing there.", Ink.warn, Ink.warnBack)
+            } else {
+                Banner("Waits in the radio's outbox: it goes at the next gateway or station call.", Ink.warn, Ink.warnBack)
+            }
             RadioFolder.SENT -> Banner("Went by radio.", Ink.good, Ink.goodBack)
+            RadioFolder.TRASH -> Banner("In the trash on this phone.", Ink.warn, Ink.warnBack)
         }
         Text("From ${m.from}", style = MaterialTheme.typography.titleSmall)
         Text("To ${m.to}", style = MaterialTheme.typography.bodySmall, color = Ink.third)
         if (m.date > 0UL) Text(stamp(m.date.toLong()), style = MaterialTheme.typography.labelSmall, color = Ink.third)
-        if (folder == RadioFolder.INBOX) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { answer(Start(firstAddress(m.from), re(m.subject), quoted(m.from, m.text))) }) { Text("Reply") }
-            OutlinedButton(onClick = { answer(Start("", fwd(m.subject), forwarded(m.from, m.subject, m.text))) }) { Text("Forward") }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            when (folder) {
+                RadioFolder.TRASH -> {
+                    OutlinedButton(onClick = { model.restoreRadio(m) }) { Text("Restore") }
+                    DeleteForGood { model.deleteRadio(folder, m) }
+                }
+                RadioFolder.OUTBOX -> {
+                    if (m.queuedAt == null) OutlinedButton(onClick = {
+                        model.radioFiles(m) { files ->
+                            answer(Start(m.to, m.subject, m.text, attachments = files, replacing = Replacing.Radio(m.id), byRadio = true))
+                        }
+                    }) { Text("Edit") }
+                    OutlinedButton(onClick = { model.deleteRadio(folder, m) }) { Text("Delete") }
+                }
+                else -> {
+                    if (folder == RadioFolder.INBOX) {
+                        OutlinedButton(onClick = { answer(Start(firstAddress(m.from), re(m.subject), quoted(m.from, m.text), byRadio = true)) }) { Text("Reply") }
+                        val all = others(listOf(m.from, m.to), own)
+                        if (all.size > 1) OutlinedButton(onClick = {
+                            answer(Start(all.joinToString(", "), re(m.subject), quoted(m.from, m.text), byRadio = true))
+                        }) { Text("Reply all") }
+                    }
+                    OutlinedButton(onClick = { answer(Start("", fwd(m.subject), forwarded(m.from, m.subject, m.text))) }) { Text("Forward") }
+                    if (folder == RadioFolder.INBOX) OutlinedButton(onClick = { model.markRadioUnread(m) }) { Text("Mark unread") }
+                    OutlinedButton(onClick = { model.deleteRadio(folder, m) }) { Text("Delete") }
+                }
+            }
         }
         HorizontalDivider(color = Ink.hairline)
+        for ((i, f) in m.files.withIndex()) {
+            TextButton(onClick = {
+                model.radioFile(m.id, i) { bytes -> saving = bytes; save.launch(f.name) }
+            }) {
+                Icon(Icons.Filled.AttachFile, null, Modifier.size(16.dp))
+                Text(" ${f.name} (${size(f.size)}): save")
+            }
+        }
         Text(m.text, style = MaterialTheme.typography.bodyLarge)
     }
 }
@@ -557,11 +703,11 @@ private fun forwarded(from: String, subject: String, text: String) =
 private fun Write(model: MailModel, start: Start, done: () -> Unit) {
     val context = LocalContext.current
     var to by rememberSaveable(start) { mutableStateOf(start.to) }
-    var cc by rememberSaveable(start) { mutableStateOf("") }
+    var cc by rememberSaveable(start) { mutableStateOf(start.cc) }
     var subject by rememberSaveable(start) { mutableStateOf(start.subject) }
     var text by rememberSaveable(start) { mutableStateOf(start.text) }
-    var byRadio by rememberSaveable(start) { mutableStateOf(!model.online || !model.hasPassword) }
-    val attached = remember(start) { mutableStateListOf<Attachment>() }
+    var byRadio by rememberSaveable(start) { mutableStateOf(start.byRadio ?: (!model.online || !model.hasPassword)) }
+    val attached = remember(start) { mutableStateListOf<Attachment>().apply { addAll(start.attachments) } }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         for (uri in uris) attachmentOf(context, uri)?.let { attached.add(it) } ?: run { model.said = "could not read that file" }
     }
@@ -598,7 +744,7 @@ private fun Write(model: MailModel, start: Start, done: () -> Unit) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = {
                 val d = Draft(to, cc, subject, text, attached.toList())
-                if (byRadio) model.sendByRadio(d) { done() } else model.send(d) { done() }
+                if (byRadio) model.sendByRadio(d, start.replacing) { done() } else model.send(d, start.replacing) { done() }
             }, enabled = to.isNotBlank() && !model.busy && (byRadio || model.hasPassword)) {
                 Icon(Icons.AutoMirrored.Filled.Send, null); Text(" Send")
             }
