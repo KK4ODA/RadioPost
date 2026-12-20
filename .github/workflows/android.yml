@@ -71,11 +71,11 @@ jobs:
             "platforms;android-36" "build-tools;35.0.0" "ndk;$NDK_VERSION" >/dev/null
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
 
-      - name: Cross tools for VOACAP
+      - name: Cross tools for VOACAP, ALSA for the host build of the bindings
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q gfortran-aarch64-linux-gnu gcc-aarch64-linux-gnu \
-            binutils-aarch64-linux-gnu autoconf automake
+            binutils-aarch64-linux-gnu autoconf automake libasound2-dev
 
       - name: Rust
         run: |
