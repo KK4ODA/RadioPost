@@ -2307,7 +2307,26 @@ struct Course {
     error: Option<ErrorCode>,
     /// A message arrived only in part.
     partial: bool,
+    /// The first bytes the link delivered, [`OPENING`] at most: what the other station opened with.
+    opening: Vec<u8>,
 }
+
+/// How many of the first bytes [`Course`] keeps to tell text from RadioPost's frames.
+const OPENING: usize = 8;
+
+/// Whether bytes a station opened with are typed text (printable ASCII, spaces, line ends), not a
+/// RadioPost frame: a frame opens with its length's two bytes (RP-3 §2), and a length whose first
+/// byte is printable is 8,192 bytes or more, past any `max_pdu` a station uses.
+fn looks_like_text(opening: &[u8]) -> bool {
+    opening.len() >= 2
+        && opening
+            .iter()
+            .all(|&b| (0x20..0x7f).contains(&b) || matches!(b, b'\r' | b'\n' | b'\t'))
+}
+
+/// What a refusal of a caller that opened with text says: a chat program, or another mail
+/// system's, called the gateway's callsign, and RadioPost could read none of it.
+const SENT_TEXT: &str = "it sent text, not RadioPost (a chat or other mail program called)";
 
 impl Course {
     /// One event from the modem, before the carrier has it: `over` is whether this side's engine is
@@ -2322,6 +2341,13 @@ impl Course {
         {
             self.link = Some((reason.clone(), text.clone()));
             self.done = over;
+        }
+        if let Event::Received { link: l, data } = event
+            && link == Some(l.as_str())
+            && self.opening.len() < OPENING
+        {
+            let room = OPENING - self.opening.len();
+            self.opening.extend(data.iter().take(room));
         }
     }
 
@@ -2352,6 +2378,13 @@ impl Course {
             }
         }
         if let Some(code) = self.refused {
+            // a frame's length read from typed text is past any `max_pdu`, and may be `malformed`
+            // once a PDU is read from it
+            if matches!(code, ErrorCode::TooLarge | ErrorCode::Malformed)
+                && looks_like_text(&self.opening)
+            {
+                return Over::with(End::Refused, SENT_TEXT);
+            }
             return Over::with(End::Refused, code.name());
         }
         if let Some(code) = self.error {
@@ -2913,6 +2946,42 @@ mod course {
         }]);
         c.said(&[SessionEvent::Refused(ErrorCode::Malformed)]);
         assert_eq!(c.end(&[], false), Over::with(End::Refused, "malformed"));
+    }
+
+    /// A caller that opened with typed text (KE4QCM's chat to KK4ODA-1, 2026-12-20) is refused
+    /// for that, not for a frame too large: the text's first two bytes read as a length.
+    #[test]
+    fn a_caller_that_sent_text_is_said_to_have() {
+        let text = Event::Received {
+            link: "c1".into(),
+            data: b"Hi Facundo, test...\n".to_vec(),
+        };
+        let mut c = Course::default();
+        c.heard(&text, Some("c1"), false);
+        c.said(&[SessionEvent::Refused(ErrorCode::TooLarge)]);
+        c.heard(&gone("timeout", Some("link timeout")), Some("c1"), true);
+        assert_eq!(c.end(&[], false), Over::with(End::Refused, SENT_TEXT));
+        assert_eq!(
+            c.end(&[], false).said(),
+            "the caller was refused: it sent text, not RadioPost (a chat or other mail program called)"
+        );
+        // a frame too large is still that
+        let mut f = Course::default();
+        f.heard(
+            &Event::Received {
+                link: "c1".into(),
+                data: vec![0x40, 0x00, 0xa1, 0x01],
+            },
+            Some("c1"),
+            false,
+        );
+        f.said(&[SessionEvent::Refused(ErrorCode::TooLarge)]);
+        assert_eq!(f.end(&[], false), Over::with(End::Refused, "too-large"));
+        // another link's bytes are not this session's
+        let mut o = Course::default();
+        o.heard(&text, Some("c2"), false);
+        o.said(&[SessionEvent::Refused(ErrorCode::TooLarge)]);
+        assert_eq!(o.end(&[], false), Over::with(End::Refused, "too-large"));
     }
 
     /// A call this gateway placed is done when its own engine was over as the link ended.

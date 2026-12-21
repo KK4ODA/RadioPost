@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.117.0 |
+| **Version** | 1.118.0 |
 | **Updated** | 2026-12-21 |
 | **Describes** | RadioPost 0.1.0-beta.77 |
 | **Licence** | CC BY 4.0 |
@@ -3088,6 +3088,7 @@ pixels under the top bar.
 | Timed out | Nothing was heard for five minutes, so the gateway hung up. |
 | Refused by you | The caller is on your **Refused** list ([section 20](#20-refusing-a-caller)). |
 | Refused: … | The gateway refused the caller: its credential, for example, is missing or invalid. |
+| Refused: it sent text, not RadioPost | A chat program, or another mail system's, called the gateway's callsign and typed text. The gateway reads no RadioPost in it. |
 | Post office unreachable | The caller's post office did not answer. The caller was told. |
 | Post office not found | The gateway could not find the caller's post office. |
 | Post office refused: … | The caller's post office refused the session: its credential expired, for example. |
@@ -4304,3 +4305,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.115.0 | 2026-12-19 | [Section 4.2](#42-a-stick-of-your-ham-programs-radiopost-flash): Graywolf's window from the stick shows what it hears, as at home (0.1.0-beta.75 left it empty). |
 | 1.116.0 | 2026-12-19 | [Section 19](#19-running-the-gateway): the gateway's **Sessions** list shows each session's **Frequency** and **Modem** (with the link's bandwidth). |
 | 1.117.0 | 2026-12-21 | [Section 38](#38-reporting-a-problem): **Report a problem…** and **Suggest a feature…** in Setup (*Problems and ideas*) and in the Android app's *App* settings open RadioPost's GitHub forms filled in with what the window shows, the log lines optional (new Figure 65). |
+| 1.118.0 | 2026-12-21 | [Section 19](#19-running-the-gateway): a caller that typed text to the gateway (a chat program, or another mail system's) is shown as *Refused: it sent text, not RadioPost*, not *too-large*. |
