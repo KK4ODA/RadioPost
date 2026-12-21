@@ -5,8 +5,8 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.116.0 |
-| **Updated** | 2026-12-19 |
+| **Version** | 1.117.0 |
+| **Updated** | 2026-12-21 |
 | **Describes** | RadioPost 0.1.0-beta.76 |
 | **Licence** | CC BY 4.0 |
 
@@ -2089,6 +2089,11 @@ USB stick says that it is not updated by itself, and **Check for updates** is gr
 A copy built from the repository has none installed: both buttons open the copies on GitHub
 instead.
 
+### Problems and ideas
+
+**Report a problem…** and **Suggest a feature…** open RadioPost's bug report or feature request
+on GitHub, filled in with what you choose ([section 38](#38-reporting-a-problem)).
+
 ## 13. Addresses and the Trash
 
 **Addresses** is your address list. Everyone you write to is added, with the name you typed before
@@ -3992,7 +3997,24 @@ These notes follow the US rules (Part 97). Check your own country's.
 
 ## 38. Reporting a problem
 
-Open an issue on [RadioPost's repository](https://github.com/KK4ODA/RadioPost/issues). Say:
+The quickest way is from RadioPost itself. In the client, **Setup**, *Problems and ideas*, click
+**Report a problem…** (or **Suggest a feature…** for an idea). On a phone, **Settings**, *App*,
+tap **Report a problem** or **Suggest a feature**.
+
+![The Report a problem window: the lines that go with the report, and the client's last log lines](screens/client-problem.png)
+
+*Figure 65. Report a problem.*
+
+The window shows what goes with the report: RadioPost's version, the computer's system, the
+modem, your callsign and your post office's name, in the box *This station*. Change or delete any line. For a problem the
+client also offers its last 40 log lines, with email addresses and your user folder's name taken
+out; untick *Add the session log's last lines* to leave them out. **Open on GitHub** opens the bug report
+or feature request form in your browser with those lines filled in. Nothing is sent until you
+submit the form there. You need a GitHub account, and what you submit is public: leave out
+anything you would not post.
+
+You can also open an issue on [RadioPost's repository](https://github.com/KK4ODA/RadioPost/issues)
+yourself, and choose **Bug report** or **Feature request**. Say:
 
 - the date and time (UTC), the band, frequency and bandwidth, and your grid square;
 - what you did, what you expected, and what happened;
@@ -4281,3 +4303,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.114.0 | 2026-12-19 | [Section 4.2](#42-a-stick-of-your-ham-programs-radiopost-flash): Flash shows what it is looking for and what it has found while it looks; JS8Call is no longer copied (security software stopped it from a stick) and a refresh takes it off; Graywolf's empty window, and Flash opening its page. |
 | 1.115.0 | 2026-12-19 | [Section 4.2](#42-a-stick-of-your-ham-programs-radiopost-flash): Graywolf's window from the stick shows what it hears, as at home (0.1.0-beta.75 left it empty). |
 | 1.116.0 | 2026-12-19 | [Section 19](#19-running-the-gateway): the gateway's **Sessions** list shows each session's **Frequency** and **Modem** (with the link's bandwidth). |
+| 1.117.0 | 2026-12-21 | [Section 38](#38-reporting-a-problem): **Report a problem…** and **Suggest a feature…** in Setup (*Problems and ideas*) and in the Android app's *App* settings open RadioPost's GitHub forms filled in with what the window shows, the log lines optional (new Figure 65). |

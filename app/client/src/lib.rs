@@ -42,6 +42,7 @@ pub mod compose;
 pub mod contacts;
 pub mod downloads;
 pub mod grid;
+pub mod issue;
 pub use radiopost::logfile;
 /// The token an Aether on another computer asks for, kept in the first home
 /// ([`radiopost_aether::tokens`]): a program names the home at its start, as it names its log.

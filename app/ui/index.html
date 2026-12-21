@@ -1215,6 +1215,13 @@
             <button id="doc-licences" title="The folder of licences installed with RadioPost: its own (MIT or Apache 2.0 for the programs, CC BY 4.0 for the documents) and those of the open-source parts it is built from. You agree to nothing to use RadioPost">Licences</button>
           </div>
         </div>
+        <div class="card">
+          <h2 title="Tell the RadioPost project about a problem or an idea: a GitHub issue opens in your browser, filled in with this program's version and setup">Problems and ideas</h2>
+          <div class="row">
+            <button id="issue-bug" title="Open a bug report on GitHub, filled in with this program's version, the computer and the modem. You see everything before it goes, and you need a GitHub account to send it">Report a problem…</button>
+            <button id="issue-feature" title="Open a feature request on GitHub, filled in with this program's version and setup. You see everything before it goes, and you need a GitHub account to send it">Suggest a feature…</button>
+          </div>
+        </div>
       </section>
     </main>
   </div>
@@ -1276,6 +1283,22 @@
         <button id="ask-no" title="Not now: Listen for P2P under Station starts it whenever you want">Not now</button>
       </div>
       <label class="check" title="Untick it and RadioPost no longer asks; Setup, When RadioPost starts, brings the question back"><input type="checkbox" id="ask-again" checked> Ask each time RadioPost starts</label>
+    </div>
+  </div>
+  <div class="ask issue" id="issue" role="dialog" aria-modal="true" aria-labelledby="issue-head" hidden>
+    <div class="ask-box">
+      <h2 id="issue-head">Report a problem</h2>
+      <p>The report opens on GitHub in your browser, where anyone can read it. Check what goes with it and change anything, then send it there. You need a free GitHub account.</p>
+      <label for="issue-station" class="issue-label" title="This program's version and setup: edit or delete any line">This station</label>
+      <textarea id="issue-station" rows="7" spellcheck="false" title="This program's version and setup: edit or delete any line"></textarea>
+      <div id="issue-log-block">
+        <label class="check" title="Add the session log's last lines. Email addresses and your user folder's name are taken out"><input type="checkbox" id="issue-log" checked> <span id="issue-log-text">Add the session log's last lines</span></label>
+        <pre id="issue-log-lines" title="The lines that go with the report when the box is ticked"></pre>
+      </div>
+      <div class="row">
+        <button class="primary" id="issue-go" title="Open the filled-in issue in your browser; nothing is sent until you press Submit there">Open on GitHub</button>
+        <button id="issue-cancel" title="Close this: nothing is sent">Cancel</button>
+      </div>
     </div>
   </div>
   <div class="toast" id="toast" role="status" hidden><span id="toast-text"></span><button id="toast-act" hidden></button></div>

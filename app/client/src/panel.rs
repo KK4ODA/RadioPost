@@ -1365,6 +1365,21 @@ impl Panel {
                 let opened = radiopost_update::docs::open(self.docs.as_deref(), doc)?;
                 Ok(json!({"opened": opened}))
             }
+            // a bug report or an idea: what goes, for the page to show; then the link, made
+            // here from what the user kept, opened in the browser (crate::issue)
+            (Method::Get, "/api/issue") => Ok(self.report_view()),
+            (Method::Post, "/api/issue") => {
+                let kind =
+                    crate::issue::Kind::named(&text("kind")).ok_or("kind: bug or feature")?;
+                let log = if body["log"].as_bool().unwrap_or(false) {
+                    self.report_log()
+                } else {
+                    Vec::new()
+                };
+                let (link, kept) = crate::issue::url(kind, &text("station"), &log);
+                crate::reports::open_in_browser(&link)?;
+                Ok(json!({"opened": link, "log_lines": kept}))
+            }
             (Method::Post, "/api/form-position") => form_position(&text("text")),
             (Method::Get, "/api/settings") => {
                 let store = Store::open(&self.home())?;
@@ -3126,6 +3141,47 @@ impl Panel {
 
     /// The modem the page names, as the page shows it: its address, its words, and the RP-0 §9.4
     /// name of its channels (null for a modem none is, or one that has not answered yet).
+    /// What a report carries (Setup's **Report a problem…**): this program's version, the
+    /// computer, the modem as it named itself, the callsign and post office in use, and the
+    /// session log's last lines, cleaned for a public page.
+    fn report_view(&self) -> Value {
+        let mut lines = vec![
+            format!("RadioPost: {}", env!("CARGO_PKG_VERSION")),
+            format!("Computer: {}", crate::issue::computer()),
+            "Program: RadioPost client".to_owned(),
+        ];
+        {
+            let m = self
+                .modem_named
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            lines.push(match (&m.said, m.adapter.is_empty()) {
+                (Some(said), _) => format!("Modem: {said} at {}", m.adapter),
+                (None, false) => format!("Modem: {} (not answering)", m.adapter),
+                (None, true) => "Modem: none chosen".to_owned(),
+            });
+        }
+        if let Ok(store) = Store::open(&self.home())
+            && let Ok(me) = store.me()
+        {
+            lines.push(format!("Callsign: {}", me.operator));
+            if let Some((_, domain)) = me.address.rsplit_once('@') {
+                lines.push(format!("Post office: {}", domain.to_ascii_lowercase()));
+            }
+        }
+        json!({"station": lines.join("\n"), "log": self.report_log()})
+    }
+
+    /// The session log's last [`crate::issue::LOG_LINES`] lines, scrubbed.
+    fn report_log(&self) -> Vec<String> {
+        let a = lock(&self.activity);
+        let from = a.log.len().saturating_sub(crate::issue::LOG_LINES);
+        a.log[from..]
+            .iter()
+            .map(|line| crate::issue::scrub(line))
+            .collect()
+    }
+
     fn modem_view(&self) -> Value {
         let m = self
             .modem_named

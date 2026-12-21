@@ -1,0 +1,35 @@
+name: Feature request
+description: Suggest something RadioPost should do, or do differently
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for the idea. **Suggest a feature…** in the client and the Android app fills in your version and setup for you. A change to the protocols is welcome too: name the specification (RP-0 to RP-8).
+  - type: textarea
+    id: problem
+    attributes:
+      label: What you are trying to do
+      description: What you cannot do today, or what takes too many steps. Describe the situation, not only the solution.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Your idea
+      description: How you would like RadioPost to do it. Another program that does it well is a good example.
+  - type: dropdown
+    id: often
+    attributes:
+      label: How often it comes up
+      options: [every session, every week, now and then, once, for other operators more than for me]
+  - type: input
+    id: version
+    attributes:
+      label: RadioPost version
+      placeholder: 0.1.0-beta.76
+  - type: textarea
+    id: setup
+    attributes:
+      label: Your station
+      description: Optional. Computer or phone, modem, radio, and how you use RadioPost.

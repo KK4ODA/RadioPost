@@ -752,6 +752,19 @@ function clientApi(world) {
       case "forms": return world.formsKept ? [...FORMS, ...FORMS_KEPT] : FORMS;
       case "form-position": return body ? FORM_POSITION_SHOWN : FORM_POSITION;
       case "reports": return REPORTS;
+      // Report a problem: what the GitHub issue carries, before the browser opens it
+      case "issue": return body ? {opened: "https://github.com/KK4ODA/RadioPost/issues/new"}
+        : {station: [`RadioPost: ${VERSION}`, "Computer: Windows x86_64",
+                     "Program: RadioPost client",
+                     "Modem: Aether 0.3.0-beta.19 at ws://127.0.0.1:8515/v1",
+                     "Callsign: KK4ODA", "Post office: radiopost.org"].join("\n"),
+           log: ["14:02:11 calling KK4ODA-1 on 7.101 MHz at 2300 Hz",
+                 "14:02:23 connected to KK4ODA-1",
+                 "14:02:40 sent 2 messages, 3.1 kB",
+                 "14:03:02 received 1 message, 1.4 kB",
+                 "14:03:15 KK4ODA-1 ended the session",
+                 "14:05:40 calling KK4ODA-1 on 7.101 MHz at 2300 Hz",
+                 "14:06:52 no answer from KK4ODA-1 after 4 tries"]};
       case "modem": return {};
       // Getting started: radiopost.org's info, and Aether read for the air chosen
       case "post-office-info": return OFFICE_INFO;
@@ -1630,6 +1643,19 @@ const SHOTS = {
     await page.waitForTimeout(400);
     await page.evaluate(() => document.getElementById("forms-card").scrollIntoView());
     await shot(page, "client-forms-kept", "#forms-card");
+    await context.close();
+  },
+
+  // Setup's Report a problem: the program's setup and the session log, before GitHub opens
+  async "client-problem"(browser) {
+    const {page, context} = await open(browser, {ui: CLIENT_UI, api: clientApi(clientWorld()),
+                                                 height: 1000});
+    await page.click("#setup-open");
+    await page.waitForTimeout(400);
+    await page.evaluate(() => document.getElementById("issue-bug").scrollIntoView());
+    await page.click("#issue-bug");
+    await page.waitForTimeout(500);
+    await shot(page, "client-problem", "#issue .ask-box");
     await context.close();
   },
 

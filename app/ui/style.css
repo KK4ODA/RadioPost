@@ -627,6 +627,15 @@ details.hint code, .note code { font-family: var(--mono); font-size: 12px; backg
 .ask-box p { margin: 0; line-height: 1.45; }
 .ask .row { margin: 16px 0 10px; }
 .ask label.check { margin: 0; }
+/* a bug report or an idea: what the GitHub issue carries, editable (Setup, Problems and ideas) */
+.issue .ask-box { width: min(640px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow: auto; }
+.issue-label { display: block; margin: 12px 0 4px; font-size: 12px; }
+#issue-station { width: 100%; box-sizing: border-box; font-family: var(--mono, monospace);
+                  font-size: 12px; resize: vertical; }
+#issue-log-lines { max-height: 10rem; overflow: auto; margin: 6px 0 0; padding: 6px 8px;
+                    border: 1px solid var(--line); border-radius: 6px; font-size: 11px;
+                    white-space: pre-wrap; }
+#issue-log-lines.off { opacity: .4; }
 .banner { display: flex; align-items: center; gap: 10px; margin: -6px 0 14px; padding: 8px 12px;
           border: 1px solid var(--busy); border-left-width: 4px; border-radius: 6px; background: var(--panel); }
 .banner span { flex: 1; }

@@ -1,0 +1,56 @@
+name: Bug report
+description: Something in RadioPost does not work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for the report. **Setup › Problems and ideas › Report a problem…** in the client, and **Settings › Report a problem** in the Android app, fill in the version, the computer or phone and the modem for you. Please do not paste passwords, tokens, credentials or other people's email addresses.
+  - type: input
+    id: version
+    attributes:
+      label: RadioPost version
+      description: The version beside the program's name, or the Android app's Settings.
+      placeholder: 0.1.0-beta.76
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Computer or phone
+      description: Operating system and its version.
+      placeholder: Windows 11, macOS 15, Ubuntu 24.04, Android 15 (Pixel 8)
+    validations:
+      required: true
+  - type: dropdown
+    id: program
+    attributes:
+      label: Program
+      options: [RadioPost client (desktop), RadioPost for Android, RadioPost Gateway, post office (radiopost-po) or radiopost.org, an adapter (Aether / Mercury / VARA / Data2G / ARDOP / packet / TCP), RadioPost Flash, the specifications or the manual]
+  - type: textarea
+    id: setup
+    attributes:
+      label: Modem and radio
+      description: The modem (Aether, Mercury, VARA…), the radio and how it is keyed, the callsign and post office in use.
+      placeholder: Aether 0.3.0-beta.19 on ws://127.0.0.1:8515, FTDX10 on CAT; KK4ODA at radiopost.org
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did and what RadioPost did. The time (with your time zone) helps us find it in the log.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log
+      description: The session log's lines around the problem. `radiopost.log` (in the program's home folder) has more.
+      render: text

@@ -896,6 +896,9 @@ private fun AccountScreen(model: MailModel) {
     var radioName by remember { mutableStateOf(AudioWatch.radioName) }
     var air by remember { mutableStateOf(Setup.air(context)) }
     var rangeTick by remember { mutableStateOf(0) }
+    // A report being prepared: true for a problem, false for an idea, and the facts it carries.
+    var reporting by remember { mutableStateOf<Boolean?>(null) }
+    var reportFacts by remember { mutableStateOf("") }
     val locate = {
         whereSaid = "asking the GPS…"
         Where.locate(context) { why -> whereSaid = why; grid = Where.grid(context) }
@@ -1034,6 +1037,14 @@ private fun AccountScreen(model: MailModel) {
                 }, enabled = !Updater.busy) { Text("Check for updates") }
             }
             Updater.said?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Ink.second) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = {
+                    reportFacts = Issue.facts(version, a.operator, a.postOffice, air, radioName); reporting = true
+                }) { Text("Report a problem") }
+                TextButton(onClick = {
+                    reportFacts = Issue.facts(version, a.operator, a.postOffice, air, radioName); reporting = false
+                }) { Text("Suggest a feature") }
+            }
             Text(
                 "Type: IBM Plex, under the SIL Open Font License 1.1. RadioPost and Aether: MIT or Apache-2.0.",
                 style = MaterialTheme.typography.bodySmall, color = Ink.third,
@@ -1050,6 +1061,32 @@ private fun AccountScreen(model: MailModel) {
         Columns(
             groups,
             Modifier.fillMaxSize().background(Ink.page).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
+        )
+    }
+    reporting?.let { bug ->
+        AlertDialog(
+            onDismissRequest = { reporting = null },
+            title = { Text(if (bug) "Report a problem" else "Suggest a feature") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "This opens RadioPost's ${if (bug) "bug report" else "feature request"} form on GitHub with the lines below. " +
+                            "Edit or delete any of them. Nothing goes until you submit the form there, and what you submit is public.",
+                        style = MaterialTheme.typography.bodySmall, color = Ink.second,
+                    )
+                    OutlinedTextField(
+                        reportFacts, { reportFacts = it }, Modifier.fillMaxWidth(), label = { Text("Sent with the report") },
+                        textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = Mono), minLines = 4,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    reporting = null
+                    runCatching { Issue.open(context, bug, reportFacts) }
+                }) { Text("Open on GitHub") }
+            },
+            dismissButton = { TextButton(onClick = { reporting = null }) { Text("Cancel") } },
         )
     }
     if (forgetting) AlertDialog(

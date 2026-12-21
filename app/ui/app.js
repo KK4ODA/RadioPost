@@ -7720,6 +7720,7 @@ function wire() {
   $("update-go").addEventListener("click", () => act("update", {}));
   $("updates-check").addEventListener("click", () => act("update/check", {}));
   // the window opens no other page: the program opens the installed copy in the system's viewer
+  wireIssue();
   for (const doc of ["manual", "licences"]) {
     $(`doc-${doc}`).addEventListener("click", () => act("doc", {doc}));
   }
@@ -8062,3 +8063,55 @@ async function start() {
 }
 
 (ALONE ? startAlone() : start()).catch((e) => toast(e.message, true));
+
+// A bug report or an idea (Setup, Problems and ideas): what the GitHub issue carries is shown
+// first, editable; the program makes the link from what is kept and opens the browser.
+let issueKind = "bug";
+
+async function openIssue(kind) {
+  issueKind = kind;
+  const bug = kind === "bug";
+  $("issue-head").textContent = bug ? "Report a problem" : "Suggest a feature";
+  $("issue-log-block").hidden = !bug;
+  $("issue-station").value = "Reading this program's setup…";
+  $("issue").hidden = false;
+  try {
+    const view = await api("issue");
+    $("issue-station").value = view.station;
+    const lines = view.log ?? [];
+    $("issue-log-text").textContent = lines.length
+      ? `Add the session log's last ${lines.length} lines`
+      : "Add the session log's last lines (it is empty)";
+    $("issue-log").checked = lines.length > 0;
+    $("issue-log").disabled = lines.length === 0;
+    $("issue-log-lines").textContent = lines.join("\n");
+    $("issue-log-lines").classList.remove("off");
+  } catch (e) {
+    $("issue-station").value = "RadioPost: \nComputer: \n";
+    toast(`Could not read the setup: ${e.message}`, true);
+  }
+  $("issue-station").focus();
+}
+
+function wireIssue() {
+  $("issue-bug").addEventListener("click", () => openIssue("bug"));
+  $("issue-feature").addEventListener("click", () => openIssue("feature"));
+  $("issue-cancel").addEventListener("click", () => { $("issue").hidden = true; });
+  $("issue").addEventListener("keydown", (e) => {
+    if (e.key === "Escape") $("issue").hidden = true;
+  });
+  $("issue-log").addEventListener("change", () => {
+    $("issue-log-lines").classList.toggle("off", !$("issue-log").checked);
+  });
+  $("issue-go").addEventListener("click", async () => {
+    const bug = issueKind === "bug";
+    try {
+      await api("issue", {kind: issueKind, station: $("issue-station").value,
+                                        log: bug && $("issue-log").checked});
+      $("issue").hidden = true;
+      toast(`${bug ? "The bug report" : "The idea"} is open on GitHub in your browser: write what happened, then Submit there.`);
+    } catch (e) {
+      toast(e.message, true);
+    }
+  });
+}

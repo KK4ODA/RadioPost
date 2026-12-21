@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: The RadioPost manual
+    url: https://github.com/KK4ODA/RadioPost/blob/main/docs/manual/manual.md
+    about: How to set up the client, the gateway and a post office
+  - name: Aether (the modem)
+    url: https://github.com/KK4ODA/aether-hf/issues/new/choose
+    about: A problem with the modem itself, its panel or the radio's keying goes to Aether's issues
