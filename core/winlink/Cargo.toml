@@ -11,6 +11,8 @@ authors.workspace = true
 
 [dependencies]
 md-5 = "0.10"
+# AX.25 connected mode, for Winlink over packet (RMS Packet gateways).
+aether-packet = { git = "https://github.com/KK4ODA/aether-hf", rev = "840ef5db5850e850e262d9d66c17cf25bcb939bd" }
 
 [lints]
 workspace = true

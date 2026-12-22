@@ -32,6 +32,11 @@ version = "0.3.0-beta.18"
 source = "git+https://github.com/KK4ODA/aether-hf?rev=eeb16c2a704f4975e6bf17e3a4048ea686f2f6e7#eeb16c2a704f4975e6bf17e3a4048ea686f2f6e7"
 
 [[package]]
+name = "aether-packet"
+version = "0.3.0-beta.22"
+source = "git+https://github.com/KK4ODA/aether-hf?rev=840ef5db5850e850e262d9d66c17cf25bcb939bd#840ef5db5850e850e262d9d66c17cf25bcb939bd"
+
+[[package]]
 name = "aether-phy"
 version = "0.3.0-beta.18"
 source = "git+https://github.com/KK4ODA/aether-hf?rev=eeb16c2a704f4975e6bf17e3a4048ea686f2f6e7#eeb16c2a704f4975e6bf17e3a4048ea686f2f6e7"
@@ -59,7 +64,7 @@ dependencies = [
  "aether-chat",
  "aether-fec",
  "aether-link",
- "aether-packet",
+ "aether-packet 0.3.0-beta.18",
  "aether-phy",
  "aether-phy-fm",
  "alsa",
@@ -1782,7 +1787,7 @@ name = "radiopost-android"
 version = "0.0.1"
 dependencies = [
  "aether-link",
- "aether-packet",
+ "aether-packet 0.3.0-beta.18",
  "aether-phy-fm",
  "aetherd",
  "base64 0.22.1",
@@ -1891,6 +1896,7 @@ dependencies = [
 name = "radiopost-winlink"
 version = "0.1.0-beta.78"
 dependencies = [
+ "aether-packet 0.3.0-beta.22",
  "md-5",
 ]
 

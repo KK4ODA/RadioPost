@@ -10,3 +10,4 @@ pub mod exchange;
 pub mod lzhuf;
 pub mod mailbox;
 pub mod message;
+pub mod packet;
