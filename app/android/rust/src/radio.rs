@@ -470,27 +470,53 @@ pub struct Radio {
     setup: Mutex<Option<StationSetup>>,
     /// A radio's own TNC, when one is connected: APRS then goes through it, not the station.
     tnc: Arc<Mutex<Option<TncLink>>>,
-    /// Where frames heard through the TNC go while a packet Winlink session runs.
-    packet: Arc<Mutex<Option<Sender<Vec<u8>>>>>,
+    /// Where frames heard go while a packet Winlink session runs.
+    packet: Arc<Mutex<Option<PacketSlot>>>,
 }
 
-/// A radio's TNC lent to one AX.25 connected-mode link (packet Winlink): frames out in KISS,
-/// frames heard passed on by [`Radio::tnc_heard`]. The loan ends when it is dropped.
+/// A packet Winlink session's ear: frames heard through the outlet it was lent are sent on.
+struct PacketSlot {
+    to: Sender<Vec<u8>>,
+    station: bool,
+}
+
+/// What a packet session's frames go out through.
+enum Outlet {
+    /// The radio's own KISS TNC, over Bluetooth.
+    Tnc(Arc<dyn Tnc>),
+    /// The station's own 1200 Bd AFSK, through the radio interface (a DigiRig): the frames
+    /// as `datagram.send` takes them, waiting for a clear channel.
+    Station,
+}
+
+/// A radio's TNC, or the station's own packet modem, lent to one AX.25 connected-mode link
+/// (packet Winlink): frames heard passed on by [`Radio::tnc_heard`] or the station's `packet`
+/// events. The loan ends when it is dropped.
 pub struct PacketTnc {
-    port: Arc<dyn Tnc>,
+    outlet: Outlet,
     heard: Receiver<Vec<u8>>,
-    slot: Arc<Mutex<Option<Sender<Vec<u8>>>>>,
+    slot: Arc<Mutex<Option<PacketSlot>>>,
     start: Instant,
 }
 
 impl radiopost_winlink::packet::Tnc for PacketTnc {
     fn send(&mut self, frame: &[u8]) -> std::io::Result<()> {
-        match self.port.write(crate::tnc::kiss_of(frame)) {
-            None => Ok(()),
-            Some(why) => Err(std::io::Error::new(
-                std::io::ErrorKind::BrokenPipe,
-                format!("the radio's TNC: {why}"),
-            )),
+        let broken = |why: String| std::io::Error::new(std::io::ErrorKind::BrokenPipe, why);
+        match &self.outlet {
+            Outlet::Tnc(port) => match port.write(crate::tnc::kiss_of(frame)) {
+                None => Ok(()),
+                Some(why) => Err(broken(format!("the radio's TNC: {why}"))),
+            },
+            Outlet::Station => {
+                use base64::Engine as _;
+                let data = base64::engine::general_purpose::STANDARD.encode(frame);
+                ask_station(
+                    "datagram.send",
+                    &json!({"data": data, "frame_type": 0, "wait_for_clear": true}),
+                )
+                .map(|_| ())
+                .map_err(|why| broken(format!("the station: {why}")))
+            }
         }
     }
 
@@ -501,7 +527,7 @@ impl radiopost_winlink::packet::Tnc for PacketTnc {
             Err(RecvTimeoutError::Timeout) => Ok(None),
             Err(RecvTimeoutError::Disconnected) => Err(std::io::Error::new(
                 std::io::ErrorKind::BrokenPipe,
-                "the radio's TNC was disconnected",
+                "the radio's TNC was disconnected, or the station stopped",
             )),
         }
     }
@@ -852,10 +878,10 @@ impl Radio {
             .map_err(failed)?;
         *self.station.lock().map_err(failed)? = Some(thread);
         let (book, shared, me) = (Arc::clone(&self.aprs), Arc::clone(&self.shared), callsign);
-        let tnc = Arc::clone(&self.tnc);
+        let (tnc, packet) = (Arc::clone(&self.tnc), Arc::clone(&self.packet));
         let _ = std::thread::Builder::new()
             .name("aprs".into())
-            .spawn(move || hear_aprs(&aprs_stop, &book, &shared, &tnc, &me));
+            .spawn(move || hear_aprs(&aprs_stop, &book, &shared, &tnc, &packet, &me));
         Ok(())
     }
 
@@ -1414,7 +1440,9 @@ impl Radio {
         let gone = self.tnc.lock().ok().and_then(|mut t| t.take());
         if let Ok(mut p) = self.packet.lock() {
             // a packet session reading the TNC hears it gone
-            *p = None;
+            if p.as_ref().is_some_and(|s| !s.station) {
+                *p = None;
+            }
         }
         if let (Some(t), Ok(mut s)) = (gone, self.shared.lock()) {
             s.say(&match why {
@@ -1444,9 +1472,9 @@ impl Radio {
         };
         if !heard.frames.is_empty() {
             if let Ok(p) = self.packet.lock() {
-                if let Some(to) = p.as_ref() {
+                if let Some(slot) = p.as_ref().filter(|s| !s.station) {
                     for f in &heard.frames {
-                        let _ = to.send(f.clone());
+                        let _ = slot.to.send(f.clone());
                     }
                 }
             }
@@ -1668,26 +1696,51 @@ pub fn set_engine(dir: String) -> Option<String> {
 }
 
 impl Radio {
-    /// Lends the radio's TNC to one connected-mode link until the loan is dropped.
+    /// Lends the radio's TNC to one connected-mode link until the loan is dropped, or with no
+    /// TNC the station's own packet modem while it runs on FM.
     ///
     /// # Errors
-    /// When no TNC is connected, or another link holds it.
+    /// When neither is there, or another link holds it.
     pub fn packet_tnc(&self) -> Result<PacketTnc, String> {
         let port = self
             .tnc
             .lock()
             .map_err(|e| e.to_string())?
             .as_ref()
-            .map(|t| Arc::clone(&t.port))
-            .ok_or("connect the radio's TNC first, on the Radio tab")?;
+            .map(|t| Arc::clone(&t.port));
+        let outlet = match port {
+            Some(p) => Outlet::Tnc(p),
+            None if self.running()
+                && !self
+                    .setup
+                    .lock()
+                    .is_ok_and(|s| s.as_ref().is_some_and(StationSetup::hf)) =>
+            {
+                Outlet::Station
+            }
+            None if self.running() => {
+                return Err(
+                    "packet goes on FM: start the station on FM, or connect the radio's TNC".into(),
+                );
+            }
+            None => {
+                return Err(
+                    "start the station on FM (the radio interface), or connect the radio's TNC, on the Radio tab"
+                        .into(),
+                );
+            }
+        };
         let mut slot = self.packet.lock().map_err(|e| e.to_string())?;
         if slot.is_some() {
             return Err("a packet session is already running".into());
         }
         let (to, heard) = channel();
-        *slot = Some(to);
+        *slot = Some(PacketSlot {
+            to,
+            station: matches!(outlet, Outlet::Station),
+        });
         Ok(PacketTnc {
-            port,
+            outlet,
             heard,
             slot: Arc::clone(&self.packet),
             start: Instant::now(),
@@ -1728,6 +1781,7 @@ fn hear_aprs(
     book: &Mutex<Book>,
     shared: &Mutex<Shared>,
     tnc: &Mutex<Option<TncLink>>,
+    packet: &Mutex<Option<PacketSlot>>,
     me: &str,
 ) {
     use base64::Engine as _;
@@ -1788,6 +1842,11 @@ fn hear_aprs(
             else {
                 continue;
             };
+            if let Ok(p) = packet.lock() {
+                if let Some(slot) = p.as_ref().filter(|s| s.station) {
+                    let _ = slot.to.send(frame.clone());
+                }
+            }
             let reply = book.lock().ok().and_then(|mut b| b.take(&frame, me, now()));
             if let Some(m) = detail["monitor"].as_str() {
                 say(&format!("Packet heard: {m}"));

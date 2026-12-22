@@ -10,6 +10,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 
+use aether_packet::afsk;
 use aether_packet::connected::Config;
 use radiopost_winlink::exchange::Account;
 use radiopost_winlink::lzhuf;
@@ -31,6 +32,9 @@ struct World {
     busy_until: f64,
     stations: [Station; 2],
     loss: f64,
+    /// With a value, every frame crosses the phone's own 1200 Bd AFSK modem through white
+    /// noise at this SNR in 3 kHz, and arrives only if the receiver decodes it.
+    snr_db: Option<f64>,
     draws: u64,
     sent: usize,
     lost: usize,
@@ -46,6 +50,33 @@ impl World {
         #[allow(clippy::cast_precision_loss, reason = "a fraction from 53 bits")]
         let f = (z >> 11) as f64 / (1u64 << 53) as f64;
         f
+    }
+
+    /// One normal draw (Box–Muller).
+    fn normal(&mut self) -> f64 {
+        let u = self.draw().max(f64::MIN_POSITIVE);
+        let v = self.draw();
+        (-2.0 * u.ln()).sqrt() * (std::f64::consts::TAU * v).cos()
+    }
+
+    /// Whether `frame` crosses the air: drawn against the loss, or through the AFSK modem.
+    fn crosses(&mut self, frame: &[u8]) -> bool {
+        let Some(snr_db) = self.snr_db else {
+            return self.draw() >= self.loss;
+        };
+        let rate = afsk::DEMOD_RATE;
+        // a unit sine carries 1/2; white noise of variance σ² puts half of it in 3 kHz of 6
+        let sigma = 10f64.powf(-snr_db / 20.0);
+        let mut audio = vec![0.0; rate as usize / 4];
+        audio.extend(afsk::modulate(&[frame.to_vec()], rate, 32, 4, 1.0));
+        audio.extend(vec![0.0; rate as usize / 4]);
+        for x in &mut audio {
+            *x += sigma * self.normal();
+        }
+        afsk::demodulate(&audio, rate)
+            .unwrap()
+            .iter()
+            .any(|h| h.frame == frame)
     }
 
     /// Move the clock once every station still here waits.
@@ -85,11 +116,11 @@ impl Tnc for SimTnc {
         let end = start + air_s;
         w.busy_until = end;
         w.sent += 1;
-        if w.draw() < w.loss {
-            w.lost += 1;
-        } else {
+        if w.crosses(frame) {
             let other = 1 - self.me;
             w.stations[other].inbox.push_back((end, frame.to_vec()));
+        } else {
+            w.lost += 1;
         }
         cv.notify_all();
         Ok(())
@@ -135,7 +166,7 @@ impl Drop for SimTnc {
     }
 }
 
-fn air(loss: f64, seed: u64) -> Air {
+fn air(loss: f64, snr_db: Option<f64>, seed: u64) -> Air {
     let station = || Station {
         inbox: VecDeque::new(),
         waiting: None,
@@ -147,6 +178,7 @@ fn air(loss: f64, seed: u64) -> Air {
             busy_until: 0.0,
             stations: [station(), station()],
             loss,
+            snr_db,
             draws: seed,
             sent: 0,
             lost: 0,
@@ -285,11 +317,12 @@ fn gateway(tnc: SimTnc, incoming: &[u8]) -> Vec<u8> {
 }
 
 /// One exchange; the air's clock at its end and the frames sent and lost.
-fn exchange(loss_percent: u32, seed: u64) -> (f64, usize, usize) {
+fn exchange(loss_percent: u32, snr_db: Option<f64>, seed: u64) -> (f64, usize, usize) {
     let dir: PathBuf = std::env::temp_dir().join(format!(
-        "rp-winlink-packet-{}-{seed}-{}",
+        "rp-winlink-packet-{}-{seed}-{}-{}",
         std::process::id(),
-        loss_percent
+        loss_percent,
+        snr_db.map_or(0, f64::to_bits)
     ));
     let _ = std::fs::remove_dir_all(&dir);
     let mailbox = Mailbox::open(&dir, "KK4ODA").unwrap();
@@ -306,7 +339,7 @@ fn exchange(loss_percent: u32, seed: u64) -> (f64, usize, usize) {
     let incoming = draft("IN0000000001", "W1AW", "KK4ODA", "Coming in", &body);
     let incoming_bytes = incoming.to_bytes();
 
-    let air = air(f64::from(loss_percent) / 100.0, seed);
+    let air = air(f64::from(loss_percent) / 100.0, snr_db, seed);
     let theirs = SimTnc {
         air: air.clone(),
         me: 1,
@@ -346,7 +379,7 @@ fn exchange(loss_percent: u32, seed: u64) -> (f64, usize, usize) {
 
 #[test]
 fn an_exchange_crosses_a_clean_channel() {
-    let (t, sent, _) = exchange(0, 1);
+    let (t, sent, _) = exchange(0, None, 1);
     eprintln!("clean: {t:.0} s, {sent} frames");
     assert!(t < 200.0, "took {t:.0} s");
 }
@@ -355,7 +388,7 @@ fn an_exchange_crosses_a_clean_channel() {
 fn an_exchange_crosses_a_channel_that_loses_frames() {
     let mut lost_all = 0;
     for seed in 1..=6 {
-        let (t, sent, lost) = exchange(15, seed);
+        let (t, sent, lost) = exchange(15, None, seed);
         eprintln!("15 % loss, seed {seed}: {t:.0} s, {lost} of {sent} frames lost");
         lost_all += lost;
     }
@@ -364,7 +397,7 @@ fn an_exchange_crosses_a_channel_that_loses_frames() {
 
 #[test]
 fn a_call_nobody_answers_fails_plainly() {
-    let air = air(0.0, 1);
+    let air = air(0.0, None, 1);
     drop(SimTnc {
         air: air.clone(),
         me: 1,
@@ -374,4 +407,26 @@ fn a_call_nobody_answers_fails_plainly() {
         panic!("connected to nobody");
     };
     assert_eq!(e.kind(), io::ErrorKind::TimedOut, "{e}");
+}
+
+/// The phone's own AFSK modem (W4) carries a whole check: at 8 dB a 128-byte frame is lost now
+/// and then, and the link sends it again.
+#[test]
+fn an_exchange_crosses_the_phones_afsk_modem() {
+    let (t, sent, lost) = exchange(0, Some(8.0), 1);
+    eprintln!("AFSK at 8 dB: {t:.0} s, {lost} of {sent} frames lost");
+    assert!(t < 120.0, "took {t:.0} s");
+}
+
+/// 1200 Bd AFSK falls off a cliff: on 2026-12-22, 0 frames of 34 lost at 10 dB, 0–1 of 34–41
+/// at 8, 181–216 of 375–448 at 6 (523–697 s), and the link gave up at 5.
+#[test]
+#[ignore = "a bench: prints each SNR's time and frames lost"]
+fn bench_the_afsk_modem() {
+    for snr in [12.0, 10.0, 8.0, 7.0, 6.0] {
+        for seed in 1..=3 {
+            let (t, sent, lost) = exchange(0, Some(snr), seed);
+            eprintln!("{snr} dB, seed {seed}: {t:.0} s, {lost} of {sent} frames lost");
+        }
+    }
 }

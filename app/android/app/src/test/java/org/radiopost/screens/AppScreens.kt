@@ -334,6 +334,14 @@ open class AppScreens {
         )
         shot("16d-winlink-packet")
     }
+    /** With no TNC, a packet check goes through the station's own modem: the button stays on. */
+    @Test fun winlinkByPacketWithoutTnc() {
+        seed(); seedWinlink(); tap("Winlink")
+        compose.onAllNodesWithText("Check by packet").onFirst().assertIsEnabled()
+        org.junit.Assert.assertTrue(
+            compose.onAllNodesWithText("station's own modem", substring = true).fetchSemanticsNodes().isNotEmpty(),
+        )
+    }
     /** A reply to a Winlink message is written from the Winlink account, to the sender's callsign. */
     @Test fun winlinkReply() {
         seed(); seedWinlink()

@@ -285,7 +285,8 @@ internal fun WinlinkPanel(model: MailModel) {
 
 /**
  * Checking through an RMS Packet gateway: its callsign, the digipeaters on the way, and the
- * button. The radio's own KISS TNC carries it, connected on the Radio tab.
+ * button. The radio's own KISS TNC carries it when one is connected on the Radio tab, else the
+ * station's own 1200 Bd packet through the radio interface (a DigiRig), with the station on FM.
  */
 @Composable
 private fun PacketRow(model: MailModel) {
@@ -309,13 +310,14 @@ private fun PacketRow(model: MailModel) {
         )
         OutlinedButton(
             onClick = { model.setPacketRoute(gateway, via); model.checkWinlinkByPacket(Where.grid(context)) },
-            enabled = model.winlinkProgress.isEmpty() && tnc != null && gateway.isNotBlank(),
+            enabled = model.winlinkProgress.isEmpty() && gateway.isNotBlank(),
             modifier = Modifier.align(Alignment.CenterVertically),
         ) { Text("Check by packet") }
     }
     Text(
         if (tnc != null) "By packet through $tnc's TNC, 1200 bit/s: a few minutes."
-        else "Check by packet needs the radio's TNC: connect it on the Radio tab.",
+        else "By packet through the station's own modem and the radio interface, with the station on FM; " +
+            "or connect the radio's TNC on the Radio tab. 1200 bit/s: a few minutes.",
         Modifier.padding(16.dp, 0.dp, 16.dp, 8.dp), style = MaterialTheme.typography.labelSmall, color = Ink.third,
     )
 }

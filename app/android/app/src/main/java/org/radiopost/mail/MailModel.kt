@@ -485,7 +485,8 @@ class MailModel(app: Application) : AndroidViewModel(app) {
 
     /**
      * Sends the Winlink outbox and fetches new mail through an RMS Packet gateway, over the
-     * radio's own KISS TNC (connected on the Radio tab). Takes minutes at 1200 bit/s.
+     * radio's own KISS TNC (connected on the Radio tab) or the station's own packet modem.
+     * Takes minutes at 1200 bit/s.
      */
     fun checkWinlinkByPacket(locator: String) {
         val via = packetVia.split(' ', ',').filter { it.isNotBlank() }
