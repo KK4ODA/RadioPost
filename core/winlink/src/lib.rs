@@ -6,5 +6,7 @@
 //! protocol. [`lzhuf`] is the compression every B2F message travels in.
 
 pub mod b2f;
+pub mod exchange;
 pub mod lzhuf;
+pub mod mailbox;
 pub mod message;
