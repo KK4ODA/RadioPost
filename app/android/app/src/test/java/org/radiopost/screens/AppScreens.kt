@@ -33,6 +33,9 @@ import uniffi.radiopost_android.RadioMessage
 import uniffi.radiopost_android.RadioState
 import uniffi.radiopost_android.SavedDraft
 import uniffi.radiopost_android.Summary
+import uniffi.radiopost_android.WinlinkAccount
+import uniffi.radiopost_android.WinlinkMessage
+import uniffi.radiopost_android.WinlinkSummary
 
 /**
  * The app's screens as they render, with made-up sample mail, on a phone (this class) and on the
@@ -296,6 +299,53 @@ open class AppScreens {
         org.junit.Assert.assertTrue(compose.onAllNodesWithText("Show 100 older", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() ||
             compose.onAllNodesWithText("Older messages need the Internet", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
         shot("15-older")
+    }
+    /** A Winlink account beside RadioPost's: its own folders, with made-up messages. */
+    private fun seedWinlink() {
+        val m = model()
+        set(m, "winlinkAccount", WinlinkAccount("KK4ODA", "EM73", now - 1800, "1 received, 1 sent"))
+        set(m, "hasWinlinkPassword", true)
+        set(m, "winlinkLists", mapOf(
+            "in" to listOf(
+                WinlinkSummary("8XK2M1QW4ZTA", "W4NET", listOf("KK4ODA"), "Net roster for Saturday", "2026/12/21 14:02", 1900UL, 0u, false),
+                WinlinkSummary("3LQ9D8VB1NRE", "SERVICE", listOf("KK4ODA"), "Winlink system notice", "2026/12/20 09:15", 900UL, 0u, true),
+            ),
+            "out" to listOf(WinlinkSummary("5HB2C7PQ0MJK", "KK4ODA", listOf("N1CALL"), "Exercise check-in", "2026/12/21 15:40", 700UL, 0u, true)),
+            "sent" to emptyList(), "archive" to emptyList(),
+        ))
+        compose.waitForIdle()
+    }
+    @Test fun winlink() {
+        seed(); seedWinlink(); tap("Winlink")
+        org.junit.Assert.assertTrue(compose.onAllNodesWithText("Net roster for Saturday").fetchSemanticsNodes().isNotEmpty())
+        org.junit.Assert.assertTrue(compose.onAllNodesWithText("Send and check").fetchSemanticsNodes().isNotEmpty())
+        shot("16-winlink")
+    }
+    /** A reply to a Winlink message is written from the Winlink account, to the sender's callsign. */
+    @Test fun winlinkReply() {
+        seed(); seedWinlink()
+        set(model(), "winlinkOpened", "in" to WinlinkMessage("8XK2M1QW4ZTA", "W4NET", listOf("KK4ODA"), emptyList(),
+            "Net roster for Saturday", "2026/12/21 14:02", "Saturday's net at 20:00 on 145.530 MHz.\r\nRoster attached below.\r\n", emptyList()))
+        shot("16b-winlink-read")
+        tap("Reply")
+        val boxes = compose.onAllNodes(androidx.compose.ui.test.hasSetTextAction()).fetchSemanticsNodes()
+            .map { it.config[androidx.compose.ui.semantics.SemanticsProperties.EditableText].text }
+            .filter { it.isNotEmpty() }
+        org.junit.Assert.assertEquals("W4NET", boxes[0])
+        org.junit.Assert.assertTrue(compose.onAllNodesWithText("KK4ODA (Winlink)").fetchSemanticsNodes().isNotEmpty())
+        shot("16c-winlink-reply")
+    }
+    @Test fun winlinkSettings() {
+        seed(); seedWinlink(); tap("Settings")
+        org.junit.Assert.assertTrue(compose.onAllNodesWithText("Forget the password").fetchSemanticsNodes().isNotEmpty())
+    }
+    /** A new account's password, from Winlink's first message, is shown once. */
+    @Test fun winlinkNewPassword() {
+        seed(); seedWinlink()
+        set(model(), "winlinkNewPassword", "K1CHN7")
+        settle()
+        org.junit.Assert.assertTrue(compose.onAllNodesWithText("K1CHN7").fetchSemanticsNodes().isNotEmpty())
+        shot("16d-winlink-password")
     }
     /** The address book is in Settings; a group in To offers its members together. */
     @Test fun addressBook() {

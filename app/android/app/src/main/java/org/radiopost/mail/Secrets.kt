@@ -12,17 +12,18 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /**
- * The mail password, kept encrypted under a key in the Android Keystore.
+ * A password (the mail's, or the Winlink account's under another [name]), kept encrypted under a
+ * key in the Android Keystore.
  *
  * The key never leaves the Keystore (on most phones, its secure hardware); the file holds only
  * the AES-GCM ciphertext and its nonce. The Rust core never stores the password: the app hands
  * it over for each call that needs the mail server.
  */
-class Secrets(context: Context) {
+class Secrets(context: Context, private val name: String = KEY) {
     private val prefs = context.getSharedPreferences("secrets", Context.MODE_PRIVATE)
 
     fun password(): String? {
-        val text = prefs.getString(KEY, null) ?: return null
+        val text = prefs.getString(name, null) ?: return null
         return try {
             val all = Base64.decode(text, Base64.NO_WRAP)
             val cipher = Cipher.getInstance(CIPHER)
@@ -37,11 +38,11 @@ class Secrets(context: Context) {
         val cipher = Cipher.getInstance(CIPHER)
         cipher.init(Cipher.ENCRYPT_MODE, key())
         val sealed = cipher.iv + cipher.doFinal(password.toByteArray(Charsets.UTF_8))
-        prefs.edit().putString(KEY, Base64.encodeToString(sealed, Base64.NO_WRAP)).apply()
+        prefs.edit().putString(name, Base64.encodeToString(sealed, Base64.NO_WRAP)).apply()
     }
 
     fun forget() {
-        prefs.edit().remove(KEY).apply()
+        prefs.edit().remove(name).apply()
     }
 
     private fun key(): SecretKey {

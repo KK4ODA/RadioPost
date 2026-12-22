@@ -23,6 +23,12 @@ import uniffi.radiopost_android.RadioFolder
 import uniffi.radiopost_android.RadioMessage
 import uniffi.radiopost_android.SavedDraft
 import uniffi.radiopost_android.Summary
+import uniffi.radiopost_android.Winlink
+import uniffi.radiopost_android.WinlinkAccount
+import uniffi.radiopost_android.WinlinkException
+import uniffi.radiopost_android.WinlinkFile
+import uniffi.radiopost_android.WinlinkMessage
+import uniffi.radiopost_android.WinlinkSummary
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -74,6 +80,23 @@ class MailModel(app: Application) : AndroidViewModel(app) {
     /** The operator chose to go on without the mail password: the radio's mail only. */
     var radioOnly by mutableStateOf(false)
 
+    // Winlink: an account and mailbox of their own, apart from RadioPost's (design D58).
+    private val winlink = Winlink(app.filesDir.resolve("home").path)
+    private val winlinkSecrets = Secrets(app, "winlink-password")
+    private val version = runCatching { app.packageManager.getPackageInfo(app.packageName, 0).versionName }.getOrNull() ?: "0"
+    var winlinkAccount by mutableStateOf(WinlinkAccount("", "", null, null)); private set
+    var hasWinlinkPassword by mutableStateOf(winlinkSecrets.password() != null); private set
+    /** Each Winlink folder's messages, by its name (`in`, `out`, `sent`, `archive`). */
+    var winlinkLists by mutableStateOf<Map<String, List<WinlinkSummary>>>(emptyMap()); private set
+    /** A Winlink message opened, with its folder. */
+    var winlinkOpened by mutableStateOf<Pair<String, WinlinkMessage>?>(null); private set
+    /** What a Winlink check under way is doing; empty when none is. */
+    var winlinkProgress by mutableStateOf(""); private set
+    /** Winlink messages in the inbox not yet opened. */
+    val winlinkUnread: Int get() = winlinkLists["in"]?.count { !it.read } ?: 0
+    /** A password Winlink just gave a new account, shown once. */
+    var winlinkNewPassword by mutableStateOf<String?>(null)
+
     init {
         val cm = app.getSystemService(ConnectivityManager::class.java)
         online = cm.getNetworkCapabilities(cm.activeNetwork)
@@ -88,6 +111,7 @@ class MailModel(app: Application) : AndroidViewModel(app) {
             while (true) { refreshRadio(); delay(5_000) }
         }
         refreshLocal()
+        launchWork(quiet = true) { refreshWinlink() }
         launchWork(quiet = true) {
             phone.renewIfDue()?.let { said = it }
             if (account?.enrolled == true && hasPassword) fetchLists()
@@ -147,6 +171,7 @@ class MailModel(app: Application) : AndroidViewModel(app) {
     fun close() {
         opened = null
         openedRadio = null
+        winlinkOpened = null
     }
 
     suspend fun refreshRadio() {
@@ -421,6 +446,86 @@ class MailModel(app: Application) : AndroidViewModel(app) {
         launchWork { phone.forgetMail(); account = phone.account() }
     }
 
+    private suspend fun refreshWinlink() {
+        val a = io { winlink.account() }
+        val lists = if (a.callsign.isEmpty()) emptyMap()
+        else io { listOf("in", "out", "sent", "archive").associateWith { f -> runCatching { winlink.list(f) }.getOrDefault(emptyList()) } }
+        if (org.radiopost.radio.Live.sample) return
+        winlinkAccount = a
+        winlinkLists = lists
+    }
+
+    /** Sets the Winlink callsign, grid square and, when typed, the password. */
+    fun setWinlink(callsign: String, locator: String, password: String?) = launchWork {
+        winlinkAccount = winlink.setAccount(callsign, locator)
+        if (password != null) {
+            if (password.isEmpty()) winlinkSecrets.forget() else winlinkSecrets.keep(password)
+            hasWinlinkPassword = password.isNotEmpty()
+        }
+        refreshWinlink()
+        said = "Winlink account kept"
+    }
+
+    /** Sends the Winlink outbox and fetches new Winlink mail over the Internet. */
+    fun checkWinlink(locator: String) {
+        if (winlinkProgress.isNotEmpty()) return
+        winlinkProgress = "Connecting to Winlink"
+        val watch = viewModelScope.launch {
+            while (true) { delay(300); winlink.progress().takeIf { it.isNotEmpty() }?.let { winlinkProgress = it } }
+        }
+        launchWork {
+            try {
+                if (winlinkAccount.locator.isEmpty() && locator.isNotEmpty()) {
+                    winlinkAccount = winlink.setAccount(winlinkAccount.callsign, locator)
+                }
+                val r = winlink.check(winlinkSecrets.password(), version)
+                r.newPassword?.let { p ->
+                    winlinkSecrets.keep(p)
+                    hasWinlinkPassword = true
+                    winlinkNewPassword = p
+                }
+                said = r.said
+            } finally {
+                watch.cancel()
+                winlinkProgress = ""
+                refreshWinlink()
+            }
+        }
+    }
+
+    fun openWinlink(folder: String, mid: String) = launchWork {
+        winlinkOpened = folder to winlink.open(folder, mid)
+        refreshWinlink()
+    }
+
+    fun closeWinlink() { winlinkOpened = null }
+
+    fun deleteWinlink(folder: String, mid: String) = launchWork {
+        winlink.delete(folder, mid)
+        if (winlinkOpened?.second?.mid == mid) winlinkOpened = null
+        refreshWinlink()
+    }
+
+    fun archiveWinlink(mid: String) = launchWork {
+        winlink.moveTo("in", "archive", mid)
+        if (winlinkOpened?.second?.mid == mid) winlinkOpened = null
+        refreshWinlink()
+    }
+
+    fun markWinlinkUnread(mid: String) = launchWork {
+        winlink.markRead(mid, false)
+        winlinkOpened = null
+        refreshWinlink()
+    }
+
+    /** Puts a Winlink message in its outbox; it goes at the next check. */
+    fun sendWinlink(to: List<String>, cc: List<String>, subject: String, text: String, files: List<Attachment>, done: () -> Unit) = launchWork {
+        winlink.write(to, cc, subject, text, files.map { WinlinkFile(it.name, it.bytes) })
+        refreshWinlink()
+        said = if (online) "In the Winlink outbox: it goes when you check Winlink mail" else "In the Winlink outbox"
+        withContext(Dispatchers.Main) { done() }
+    }
+
     private suspend fun <T> io(f: () -> T): T = withContext(Dispatchers.IO) { f() }
 
     private fun launchWork(quiet: Boolean = false, work: suspend () -> Unit) {
@@ -429,6 +534,8 @@ class MailModel(app: Application) : AndroidViewModel(app) {
             try {
                 withContext(Dispatchers.IO) { work() }
             } catch (e: PhoneException.Failed) {
+                if (!quiet) said = e.why
+            } catch (e: WinlinkException.Failed) {
                 if (!quiet) said = e.why
             } catch (e: Exception) {
                 if (!quiet) said = e.message ?: e.toString()

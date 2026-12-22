@@ -31,6 +31,7 @@ pub mod forms;
 pub mod phone;
 pub mod radio;
 pub mod tnc;
+pub mod winlink;
 
 /// The audio rate every function takes and gives, samples a second.
 pub const RATE: u32 = 48_000;

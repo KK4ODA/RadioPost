@@ -153,10 +153,10 @@ class MailActivity : ComponentActivity() {
 }
 
 private enum class Tab { MAIL, RADIO, ACCOUNT }
-private enum class Box { INBOX, DRAFTS, OUTBOX, SENT, TRASH, APRS }
+private enum class Box { INBOX, DRAFTS, OUTBOX, SENT, TRASH, APRS, WINLINK }
 
 /** What the composer starts from: a reply, a forward, or an outbox message being edited ([replacing]). */
-private data class Start(
+internal data class Start(
     val to: String = "",
     val subject: String = "",
     val text: String = "",
@@ -165,6 +165,8 @@ private data class Start(
     val replacing: Replacing? = null,
     val byRadio: Boolean? = null,
     val form: FormFill? = null,
+    /** Written from the Winlink account, into the Winlink outbox. */
+    val winlink: Boolean = false,
 )
 
 /** One line of a mail list, whichever way the message travelled. */
@@ -205,7 +207,7 @@ private fun App(model: MailModel) {
     val wide = widthDp >= 1360
     val account = model.account
     val ready = account?.enrolled == true && (model.hasPassword || model.radioOnly)
-    val reading = model.opened != null || model.openedRadio != null
+    val reading = model.opened != null || model.openedRadio != null || model.winlinkOpened != null
 
     Scaffold(
         containerColor = Ink.page,
@@ -235,7 +237,7 @@ private fun App(model: MailModel) {
         },
         floatingActionButton = {
             if (ready && tab == Tab.MAIL && writing == null && box != Box.APRS && !reading && !tablet) {
-                WriteButton { model.close(); writing = Start() }
+                WriteButton { model.close(); writing = Start(winlink = box == Box.WINLINK) }
             }
         },
         snackbarHost = { SnackbarHost(snack) },
@@ -280,6 +282,7 @@ private fun App(model: MailModel) {
         }
         }
     }
+    WinlinkNewPassword(model)
     BackHandler(enabled = writing != null || reading || tab != Tab.MAIL) {
         when {
             writing != null -> writing = null
@@ -369,7 +372,7 @@ private fun MailPassword(model: MailModel) {
     }
 }
 
-private fun stamp(seconds: Long): String =
+internal fun stamp(seconds: Long): String =
     if (seconds == 0L) "" else DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(seconds * 1000))
 
 private fun Summary.item(model: MailModel) = Item(
@@ -398,7 +401,7 @@ private fun MailList(model: MailModel, box: Box, choose: (Box) -> Unit, aprsTo: 
         }
         Box.SENT -> model.sent.map { it.item(model) } + model.radioSent.map { it.item(model, RadioFolder.SENT) }
         Box.TRASH -> model.trash.map { it.item(model) } + model.radioTrash.map { it.item(model, RadioFolder.TRASH) }
-        Box.APRS -> emptyList()
+        Box.APRS, Box.WINLINK -> emptyList()
     }.sortedByDescending { it.date }
     val outCount = model.waiting.size + model.radioOutbox.size
     Column(Modifier.fillMaxSize()) {
@@ -416,7 +419,11 @@ private fun MailList(model: MailModel, box: Box, choose: (Box) -> Unit, aprsTo: 
             Pill("Sent", box == Box.SENT, { choose(Box.SENT); model.close() })
             Pill("Trash", box == Box.TRASH, { choose(Box.TRASH); model.close() })
             Pill("APRS", box == Box.APRS, { choose(Box.APRS); model.close() })
+            if (model.winlinkAccount.callsign.isNotEmpty()) {
+                Pill("Winlink", box == Box.WINLINK, { choose(Box.WINLINK); model.close() }, model.winlinkUnread)
+            }
         }
+        if (box == Box.WINLINK) { WinlinkMail(model, edit); return@Column }
         if (!model.online && outCount > 0) Banner(
             "No Internet. $outCount message${if (outCount == 1) "" else "s"} wait${if (outCount == 1) "s" else ""} to go by radio.",
             Ink.warn, Ink.warnBack, Modifier.padding(12.dp, 0.dp, 12.dp, 8.dp),
@@ -608,6 +615,8 @@ private fun AprsMessages(model: MailModel, startTo: String) {
 private fun Read(model: MailModel, answer: (Start) -> Unit) {
     val r = model.openedRadio
     if (r != null) { ReadRadio(model, r.first, r.second, answer); return }
+    val w = model.winlinkOpened
+    if (w != null) { WinlinkRead(model, w.first, w.second, answer); return }
     val m = model.opened ?: return
     val context = LocalContext.current
     var saving by remember { mutableStateOf<Pair<String, ByteArray>?>(null) }
@@ -757,20 +766,20 @@ private fun ReadRadio(model: MailModel, folder: RadioFolder, m: RadioMessage, an
     }
 }
 
-private fun size(bytes: ULong): String = when {
+internal fun size(bytes: ULong): String = when {
     bytes < 1024UL -> "$bytes B"
     bytes < 1024UL * 1024UL -> "${bytes / 1024UL} kB"
     else -> "%.1f MB".format(bytes.toDouble() / 1048576.0)
 }
 
-private fun firstAddress(from: String): String =
+internal fun firstAddress(from: String): String =
     Regex("<([^>]+)>").find(from)?.groupValues?.get(1) ?: from.trim()
 
-private fun re(subject: String) = if (subject.startsWith("Re:", true)) subject else "Re: $subject"
-private fun fwd(subject: String) = if (subject.startsWith("Fwd:", true)) subject else "Fwd: $subject"
-private fun quoted(from: String, text: String) =
+internal fun re(subject: String) = if (subject.startsWith("Re:", true)) subject else "Re: $subject"
+internal fun fwd(subject: String) = if (subject.startsWith("Fwd:", true)) subject else "Fwd: $subject"
+internal fun quoted(from: String, text: String) =
     "\n\n$from wrote:\n" + text.lines().joinToString("\n") { "> $it" }
-private fun forwarded(from: String, subject: String, text: String) =
+internal fun forwarded(from: String, subject: String, text: String) =
     "\n\n---------- Forwarded message ----------\nFrom: $from\nSubject: $subject\n\n$text"
 
 @Composable
@@ -781,6 +790,8 @@ private fun Write(model: MailModel, start: Start, done: () -> Unit) {
     var subject by rememberSaveable(start) { mutableStateOf(start.subject) }
     var text by rememberSaveable(start) { mutableStateOf(start.text) }
     var byRadio by rememberSaveable(start) { mutableStateOf(start.byRadio ?: (!model.online || !model.hasPassword)) }
+    var winlink by rememberSaveable(start) { mutableStateOf(start.winlink) }
+    val hasWinlink = model.winlinkAccount.callsign.isNotEmpty()
     val attached = remember(start) { mutableStateListOf<Attachment>().apply { addAll(start.attachments) } }
     val templates = remember { model.forms }
     var form by remember(start) {
@@ -794,12 +805,21 @@ private fun Write(model: MailModel, start: Start, done: () -> Unit) {
         Modifier.fillMaxSize().background(Ink.white).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 16.dp).widthIn(max = 680.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        if (hasWinlink || winlink) {
+            Label("From")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Pill(model.account?.address ?: "RadioPost", !winlink, { winlink = false })
+                Pill("${model.winlinkAccount.callsign} (Winlink)", winlink, { winlink = true })
+            }
+        }
         AddressField("To", to, { to = it }, model)
         AddressField("Cc", cc, { cc = it }, model)
         OutlinedTextField(subject, { subject = it }, Modifier.fillMaxWidth(), label = { Text("Subject") }, singleLine = true)
         val f = form
-        if (f == null) AddForm(templates) { form = FormState(it, null) }
-        else FormEditor(f, problem) { form = null }
+        if (!winlink) {
+            if (f == null) AddForm(templates) { form = FormState(it, null) }
+            else FormEditor(f, problem) { form = null }
+        }
         OutlinedTextField(
             text, { text = it }, Modifier.fillMaxWidth(),
             label = { Text(if (f == null) "Message" else "Note below the form") }, minLines = if (f == null) 8 else 3,
@@ -812,13 +832,17 @@ private fun Write(model: MailModel, start: Start, done: () -> Unit) {
             }
         }
         TextButton(onClick = { pick.launch(arrayOf("*/*")) }) { Icon(Icons.Filled.AttachFile, null); Text(" Attach") }
-        Label("Send by")
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Pill("Internet", !byRadio, { byRadio = false })
-            Pill("Radio", byRadio, { byRadio = true })
+        if (!winlink) {
+            Label("Send by")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Pill("Internet", !byRadio, { byRadio = false })
+                Pill("Radio", byRadio, { byRadio = true })
+            }
         }
         Text(
             when {
+                winlink -> "To a Winlink user, write the callsign; to an email address, write it whole. " +
+                    "It waits in the Winlink outbox and goes when you check Winlink mail."
                 byRadio && attached.isNotEmpty() -> "By radio, attachments are slow: about 1 kB a second on FM at best."
                 form != null && !byRadio -> "By Internet, the form goes as its text, with a map link for each position."
                 byRadio -> "It waits in the radio's outbox and goes at the next gateway or station call."
@@ -830,11 +854,15 @@ private fun Write(model: MailModel, start: Start, done: () -> Unit) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = {
                 val d = Draft(to, cc, subject, text, attached.toList(), form?.fill())
-                if (byRadio) model.sendByRadio(d, start.replacing) { done() } else model.send(d, start.replacing) { done() }
-            }, enabled = to.isNotBlank() && problem == null && !model.busy && (byRadio || model.hasPassword)) {
+                when {
+                    winlink -> model.sendWinlink(addresses(to), addresses(cc), subject, text, attached.toList()) { done() }
+                    byRadio -> model.sendByRadio(d, start.replacing) { done() }
+                    else -> model.send(d, start.replacing) { done() }
+                }
+            }, enabled = to.isNotBlank() && !model.busy && (winlink || (problem == null && (byRadio || model.hasPassword)))) {
                 Icon(Icons.AutoMirrored.Filled.Send, null); Text(" Send")
             }
-            OutlinedButton(onClick = {
+            if (!winlink) OutlinedButton(onClick = {
                 model.saveDraft(Draft(to, cc, subject, text, attached.toList(), form?.fill()), byRadio, start.replacing) { done() }
             }, enabled = !model.busy && (to.isNotBlank() || subject.isNotBlank() || text.isNotBlank() || attached.isNotEmpty() || form != null)) {
                 Text("Save draft")
@@ -1052,11 +1080,12 @@ private fun AccountScreen(model: MailModel) {
         }
     }
     val s7: @Composable () -> Unit = { AddressBook(model) }
+    val s8: @Composable () -> Unit = { WinlinkPanel(model) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val groups = when (columnsFor(maxWidth)) {
-            1 -> listOf(listOf(s1, s7, s2, s3, s4, s5, s6))
-            2 -> listOf(listOf(s1, s2, s3, s5), listOf(s7, s4, s6))
-            else -> listOf(listOf(s1, s2, s3), listOf(s7, s5), listOf(s4, s6))
+            1 -> listOf(listOf(s1, s7, s8, s2, s3, s4, s5, s6))
+            2 -> listOf(listOf(s1, s2, s3, s5), listOf(s7, s8, s4, s6))
+            else -> listOf(listOf(s1, s2, s3), listOf(s7, s8, s5), listOf(s4, s6))
         }
         Columns(
             groups,

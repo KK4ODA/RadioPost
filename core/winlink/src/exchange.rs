@@ -50,6 +50,9 @@ pub struct Report {
     pub remote: String,
     /// Lines the server said that are not protocol: its banner and its notices.
     pub said: Vec<String>,
+    /// The password Winlink gave a new account, read from its welcome message: the app must
+    /// keep it, or the account is locked out at its next connection.
+    pub new_password: Option<String>,
 }
 
 /// Why an exchange failed.
@@ -216,6 +219,9 @@ fn take(e: &Event, mailbox: &Mailbox, report: &mut Report) -> Result<(), Error> 
                 Error::Session(b2f::Error::Protocol(format!("{mid} does not read: {err}")))
             })?;
             mailbox.put(Folder::In, &m).map_err(Error::Mailbox)?;
+            if let Some(p) = new_account_password(&m) {
+                report.new_password = Some(p);
+            }
             report.received.push(mid.clone());
         }
         Event::Sent { mid } | Event::AlreadyThere { mid } => {
@@ -247,4 +253,70 @@ pub fn with_cms(
     let result = over(&mut link, &first, mailbox, account, CMS_TARGET, progress);
     let _ = link.shutdown(std::net::Shutdown::Both);
     result
+}
+
+/// The password in Winlink's welcome to a new account (from `SERVICE`, subject "Your New
+/// Winlink Account"): the quoted word of 6 to 12 letters and digits in a sentence that speaks of
+/// the password, and is not the callsign. Pat reads it the same way.
+#[must_use]
+pub fn new_account_password(m: &Message) -> Option<String> {
+    let from = m.get("From").unwrap_or("").trim();
+    if !from.eq_ignore_ascii_case("SERVICE")
+        || !m
+            .subject()
+            .trim()
+            .eq_ignore_ascii_case("Your New Winlink Account")
+    {
+        return None;
+    }
+    let to = m.get("To").unwrap_or("").trim().to_ascii_uppercase();
+    let body = m.body_text();
+    for sentence in body.split(['.', '!', '?']) {
+        if !sentence.to_ascii_lowercase().contains("password") {
+            continue;
+        }
+        let bytes: Vec<char> = sentence.chars().collect();
+        for (i, &q) in bytes.iter().enumerate() {
+            if !matches!(q, '\'' | '"' | '`') {
+                continue;
+            }
+            let word: String = bytes[i + 1..]
+                .iter()
+                .take_while(|c| c.is_ascii_alphanumeric())
+                .collect();
+            let closed = bytes
+                .get(i + 1 + word.chars().count())
+                .is_some_and(|c| matches!(c, '\'' | '"' | '`'));
+            if closed && (6..=12).contains(&word.len()) && word.to_ascii_uppercase() != to {
+                return Some(word);
+            }
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::message::Draft;
+
+    #[test]
+    fn reads_the_new_accounts_password_as_pat_does() {
+        // Pat's own example of the welcome (app/account_activation.go).
+        let m = Message::from_draft(&Draft {
+            mid: "ACT000000001".into(),
+            from: "SERVICE".into(),
+            to: vec!["LA5NTA".into()],
+            subject: "Your New Winlink Account".into(),
+            body: "A new Winlink account for 'LA5NTA' has been activated. The next time you connect to a Winlink server or gateway you will be required to use 'K1CHN7' as your account password (no quotes).".into(),
+            date: "2026/12/22 12:00".into(),
+            ..Draft::default()
+        })
+        .unwrap();
+        assert_eq!(new_account_password(&m).as_deref(), Some("K1CHN7"));
+        let mut other = m.clone();
+        other.headers.retain(|(k, _)| k != "From");
+        other.headers.push(("From".into(), "W1AW".into()));
+        assert_eq!(new_account_password(&other), None);
+    }
 }

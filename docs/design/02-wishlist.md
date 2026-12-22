@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | **Status** | Draft |
-| **Version** | 0.3.70 |
-| **Updated** | 2026-12-07 |
+| **Version** | 0.3.71 |
+| **Updated** | 2026-12-22 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | **Follows** | [The detailed design](00-detailed-design.md), §9 and §10 |
@@ -1295,7 +1295,7 @@ not lost. A wish is reconsidered on new evidence, not on being asked again by th
 | W39. A domain served by several post offices | The plan: concept §12, a later option | Not a goal for now (concept §1). A breaking protocol change: RP-1 §7.1 allows one API record per domain, and serials (RP-3 §6.2) are one post office's numbering. | Backups and a quick rebuild (W38); a user who owns their domain can move it. | The concept, 2026-11-09 | A group needs addresses that outlive its post office, and W38 is not enough. |
 | Two radios at once in one install (from W44) | The author | Needs Aether to run a modem per radio under one app, which is Aether's work; RadioPost would then hold a connection to each (RP-4 §2) and listen on both. For a gateway, W26. | Switch between radios (W44). | **The author**, 2026-11-11: switching only for now | Operators need HF and VHF, or two bands, live at the same time on one computer. |
 | Several accounts in one session (from W7) | The editor | A breaking change to RP-1 and RP-3 to save one call. | A call per account (W7). | 2026-11-11, recommended against; not decided | Emergency operators show the extra call matters. |
-| Work with Winlink's programs, or speak B2F | The concept | A client and protocol of RadioPost's own. | — | **The author**, 2026-11-09 ([CLAUDE.md](../../CLAUDE.md)) | Only by the author. |
+| RadioPost's network speaks B2F, or works with Winlink's programs | The concept | A protocol of RadioPost's own. A RadioPost program may also be a Winlink client with a separate Winlink account and mailbox (design D58; the Android app first). | — | **The author**, 2026-11-09, narrowed 2026-12-22 ([CLAUDE.md](../../CLAUDE.md)) | Only by the author. |
 | Encrypted or private mail on the air | The concept | Conflict: the rules forbid messages encoded to obscure their meaning (§97.113(a)(4)); RadioPost signs and never encrypts (RP-0 §5, §7). | Signatures for who sent what; encrypted email is refused at the door (RP-6 §2.1). | The concept and RP-0, 2026-11-09 | The rules change. |
 | Email for people who are not amateurs | The concept, §1 | RadioPost is not a public email provider. | Email-only members of a group (W36). | The concept, 2026-11-09 | — |
 | A list of post offices kept by the project | D9, D32 | A gatekeeper, against the design's having no centre. | DNS, and each operator's own blocks (RP-1 §7.3). | **The author**, 2026-11-09 (D32) | Only by the author. |
@@ -1390,3 +1390,4 @@ not lost. A wish is reconsidered on new evidence, not on being asked again by th
 | 0.3.68 | 2026-12-02 | G25: a gateway's record updated with `PUT`, no longer registered again at each change of its scan (RP-5 1.10.0 §6.4); the desk shows one line a device key. |
 | 0.3.69 | 2026-12-05 | W20: Data2G built (RP-4 1.10.0 §9.7, the modem name `data2g` in RP-0 1.7.0 §9.4); W26: Data2G as a gateway's third modem. |
 | 0.3.70 | 2026-12-07 | W15's coverage, at the author's ask: the client asks when it starts whether to listen for P2P. |
+| 0.3.71 | 2026-12-22 | The set-aside row on Winlink narrowed by D58: a RadioPost program may also be a Winlink client. |

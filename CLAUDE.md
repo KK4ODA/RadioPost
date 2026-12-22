@@ -891,7 +891,11 @@ one decision left to the user.
   its mail live since 2026-11-11: MX `po.radiopost.org`, SPF `mx`, DMARC `quarantine` with reports
   to `postmaster@`, to go to `reject` once the reports are clean; Gmail checks the RSA DKIM key
   and ignores the Ed25519 one).
-- No compatibility with Winlink's programs or B2F; a new client.
+- No compatibility with Winlink's programs or B2F; a new client. (2026-12-22, D58) That holds for RadioPost's
+  network; a RadioPost program may also be a Winlink client, with a separate Winlink account and mailbox, so an
+  operator needs one program for both systems. The Android app is first (`core/winlink`: B2F, the Winlink message
+  format, lzhuf and the CMS login written here, Pat and wl2k-go read for behaviour only; over the Internet first,
+  then packet). Never Pat's Winlink API key: ARSFI is asked for RadioPost's own once Internet mail works.
 - (2026-11-10) RadioPost is not meant to replace Winlink. It is an environment for amateurs to
   experiment and develop their own applications on a common protocol; the documents say so
   (README, concept §1, the design's introduction) and never speak of a move from Winlink.

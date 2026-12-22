@@ -86,7 +86,8 @@ fail. It is a fallback beside Winlink: nobody is asked to move.
 | G7 | It is open and documented, so that anyone can experiment with it and build their own programs on it: a published specification, test vectors and open-source code. |
 | G8 | It follows the amateur rules (Part 97 in the US) by design. |
 
-**Not goals.** Replacing Winlink. Compatibility with Winlink's programs or its B2F protocol. Encryption on the air,
+**Not goals.** Replacing Winlink. Compatibility with Winlink's programs or its B2F protocol inside RadioPost's network
+(a RadioPost program may also be a Winlink client, with a separate account: design D58). Encryption on the air,
 which the rules forbid. Being an email provider for people who are not amateurs. A single domain
 served by several post offices (a later option, §12).
 
