@@ -463,7 +463,8 @@ mod tests {
         assert_eq!(m.body, "Line one\r\nLine two");
         assert_eq!(m.from, "KK4ODA");
         w.delete("out".into(), mid).unwrap();
-        assert!(w.list("out".into()).unwrap().is_empty());
+        let out = w.list("out".into()).unwrap();
+        assert!(out.is_empty(), "left in the outbox: {}", out.len());
         std::fs::remove_dir_all(home).unwrap();
     }
 }

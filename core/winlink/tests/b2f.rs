@@ -200,7 +200,8 @@ fn a_challenge_without_a_password_is_refused_before_anything_goes() {
     c.password = None;
     let mut s = Session::new(c);
     assert_eq!(s.feed(BANNER).unwrap_err(), Error::PasswordNeeded);
-    assert!(s.take_output().is_empty());
+    let out = s.take_output();
+    assert!(out.is_empty(), "output after the end: {out:?}");
 }
 
 #[test]

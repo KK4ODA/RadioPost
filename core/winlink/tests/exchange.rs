@@ -154,7 +154,8 @@ fn an_exchange_sends_the_outbox_and_keeps_what_arrives() {
     assert_eq!(report.received, ["IN0000000001"]);
     assert_eq!(report.remote, "[WL2K-5.0-B2FWIHJM$]");
     assert!(events > 3);
-    assert!(mailbox.list(Folder::Out).unwrap().is_empty());
+    let out = mailbox.list(Folder::Out).unwrap();
+    assert!(out.is_empty(), "left in the outbox: {out:?}");
     assert_eq!(mailbox.list(Folder::Sent).unwrap()[0].mid, "OUT000000001");
     assert_eq!(mailbox.get(Folder::In, "IN0000000001").unwrap(), incoming);
     std::fs::remove_dir_all(dir).unwrap();

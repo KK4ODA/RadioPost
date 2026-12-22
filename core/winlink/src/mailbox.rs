@@ -293,7 +293,8 @@ mod tests {
             "About AAAA"
         );
         b.delete(Folder::In, "BBBB").unwrap();
-        assert!(b.list(Folder::In).unwrap().is_empty());
+        let inbox = b.list(Folder::In).unwrap();
+        assert!(inbox.is_empty(), "inbox not empty: {inbox:?}");
         fs::remove_dir_all(dir).unwrap();
     }
 
