@@ -15,9 +15,10 @@
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use aetherd::audio::{AudioConfig, ExternalCard, ExternalFeed};
 use aetherd::daemon::{Embedded, Ended, run_embedded};
@@ -469,6 +470,53 @@ pub struct Radio {
     setup: Mutex<Option<StationSetup>>,
     /// A radio's own TNC, when one is connected: APRS then goes through it, not the station.
     tnc: Arc<Mutex<Option<TncLink>>>,
+    /// Where frames heard through the TNC go while a packet Winlink session runs.
+    packet: Arc<Mutex<Option<Sender<Vec<u8>>>>>,
+}
+
+/// A radio's TNC lent to one AX.25 connected-mode link (packet Winlink): frames out in KISS,
+/// frames heard passed on by [`Radio::tnc_heard`]. The loan ends when it is dropped.
+pub struct PacketTnc {
+    port: Arc<dyn Tnc>,
+    heard: Receiver<Vec<u8>>,
+    slot: Arc<Mutex<Option<Sender<Vec<u8>>>>>,
+    start: Instant,
+}
+
+impl radiopost_winlink::packet::Tnc for PacketTnc {
+    fn send(&mut self, frame: &[u8]) -> std::io::Result<()> {
+        match self.port.write(crate::tnc::kiss_of(frame)) {
+            None => Ok(()),
+            Some(why) => Err(std::io::Error::new(
+                std::io::ErrorKind::BrokenPipe,
+                format!("the radio's TNC: {why}"),
+            )),
+        }
+    }
+
+    fn receive(&mut self, until: f64) -> std::io::Result<Option<Vec<u8>>> {
+        let wait = (until - self.now()).max(0.0);
+        match self.heard.recv_timeout(Duration::from_secs_f64(wait)) {
+            Ok(f) => Ok(Some(f)),
+            Err(RecvTimeoutError::Timeout) => Ok(None),
+            Err(RecvTimeoutError::Disconnected) => Err(std::io::Error::new(
+                std::io::ErrorKind::BrokenPipe,
+                "the radio's TNC was disconnected",
+            )),
+        }
+    }
+
+    fn now(&self) -> f64 {
+        self.start.elapsed().as_secs_f64()
+    }
+}
+
+impl Drop for PacketTnc {
+    fn drop(&mut self) {
+        if let Ok(mut s) = self.slot.lock() {
+            *s = None;
+        }
+    }
 }
 
 fn station_dir(home: &Path) -> PathBuf {
@@ -709,6 +757,7 @@ impl Radio {
             mailbox: Mutex::new(()),
             aprs: Arc::new(Mutex::new(Book::open(Path::new(&home)))),
             tnc: Arc::new(Mutex::new(None)),
+            packet: Arc::new(Mutex::new(None)),
             setup: Mutex::new(None),
         })
     }
@@ -1346,9 +1395,9 @@ impl Radio {
     }
 
     /// Sends APRS through a radio's own TNC from now on (its KISS mode, over Bluetooth), the
-    /// station or no station. Needs the phone enrolled: the frames go as its callsign.
+    /// station or no station, and lends it to packet Winlink ([`Radio::packet_tnc`]). APRS
+    /// needs the phone enrolled: its frames go as its callsign.
     pub fn tnc_attach(&self, port: Arc<dyn Tnc>) -> Result<(), PhoneError> {
-        self.callsign()?;
         let name = port.describe();
         *self.tnc.lock().map_err(failed)? = Some(TncLink {
             port,
@@ -1363,6 +1412,10 @@ impl Radio {
     /// Stops using the radio's TNC: APRS goes through the station again.
     pub fn tnc_detach(&self, why: Option<String>) {
         let gone = self.tnc.lock().ok().and_then(|mut t| t.take());
+        if let Ok(mut p) = self.packet.lock() {
+            // a packet session reading the TNC hears it gone
+            *p = None;
+        }
         if let (Some(t), Ok(mut s)) = (gone, self.shared.lock()) {
             s.say(&match why {
                 Some(w) => format!("{} disconnected: {w}", t.port.describe()),
@@ -1375,7 +1428,9 @@ impl Radio {
     /// into the APRS book, messages to this station are acknowledged, and messages not yet
     /// acknowledged go again when due.
     pub fn tnc_heard(&self, bytes: Vec<u8>) {
-        let Ok(me) = self.callsign() else { return };
+        // a phone not enrolled at a post office still reads its TNC for packet Winlink; it
+        // sends and acknowledges no APRS without a callsign
+        let me = self.callsign().unwrap_or_default();
         let (heard, port) = {
             let Ok(mut t) = self.tnc.lock() else { return };
             let Some(t) = t.as_mut() else { return };
@@ -1387,6 +1442,15 @@ impl Radio {
                 Arc::clone(&t.port),
             )
         };
+        if !heard.frames.is_empty() {
+            if let Ok(p) = self.packet.lock() {
+                if let Some(to) = p.as_ref() {
+                    for f in &heard.frames {
+                        let _ = to.send(f.clone());
+                    }
+                }
+            }
+        }
         let mut said = heard.said;
         for frame in heard.replies {
             if let Some(why) = port.write(frame) {
@@ -1601,6 +1665,34 @@ pub fn set_engine(dir: String) -> Option<String> {
     let why = hf.status()["why"].as_str().map(str::to_owned);
     let _ = ENGINE.set(hf);
     why
+}
+
+impl Radio {
+    /// Lends the radio's TNC to one connected-mode link until the loan is dropped.
+    ///
+    /// # Errors
+    /// When no TNC is connected, or another link holds it.
+    pub fn packet_tnc(&self) -> Result<PacketTnc, String> {
+        let port = self
+            .tnc
+            .lock()
+            .map_err(|e| e.to_string())?
+            .as_ref()
+            .map(|t| Arc::clone(&t.port))
+            .ok_or("connect the radio's TNC first, on the Radio tab")?;
+        let mut slot = self.packet.lock().map_err(|e| e.to_string())?;
+        if slot.is_some() {
+            return Err("a packet session is already running".into());
+        }
+        let (to, heard) = channel();
+        *slot = Some(to);
+        Ok(PacketTnc {
+            port,
+            heard,
+            slot: Arc::clone(&self.packet),
+            start: Instant::now(),
+        })
+    }
 }
 
 /// Puts an APRS frame with `info` on the air as `me`: through the radio's TNC when one is

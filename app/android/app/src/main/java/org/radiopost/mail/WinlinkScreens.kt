@@ -27,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material3.AlertDialog
 import org.radiopost.ui.Button
+import org.radiopost.radio.BluetoothTnc
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -96,8 +97,9 @@ internal fun WinlinkMail(model: MailModel, edit: (Start) -> Unit) {
                 enabled = model.winlinkProgress.isEmpty() && model.online,
             ) { Text(if (waiting > 0) "Send and check" else "Check") }
         }
+        PacketRow(model)
         if (!model.online) Banner(
-            "Winlink mail goes over the Internet for now: no Internet, so it waits.",
+            "No Internet: Check waits for it. Check by packet goes through the radio's TNC instead.",
             Ink.warn, Ink.warnBack, Modifier.padding(12.dp, 0.dp, 12.dp, 8.dp),
         )
         if (!model.hasWinlinkPassword) Banner(
@@ -237,7 +239,7 @@ internal fun WinlinkPanel(model: MailModel) {
     Panel("Winlink") {
         Text(
             "A Winlink account of its own, apart from RadioPost: its own callsign, password and folders. " +
-                "Mail goes to and from Winlink's server over the Internet; by radio comes later.",
+                "Mail goes to and from Winlink's server over the Internet, or by packet through an RMS Packet gateway.",
             style = MaterialTheme.typography.bodySmall, color = Ink.second,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -278,6 +280,43 @@ internal fun WinlinkPanel(model: MailModel) {
         text = { Text("The phone forgets it. The Winlink folders stay.") },
         confirmButton = { TextButton(onClick = { forgetting = false; model.setWinlink(a.callsign, a.locator, "") }) { Text("Forget") } },
         dismissButton = { TextButton(onClick = { forgetting = false }) { Text("Cancel") } },
+    )
+}
+
+/**
+ * Checking through an RMS Packet gateway: its callsign, the digipeaters on the way, and the
+ * button. The radio's own KISS TNC carries it, connected on the Radio tab.
+ */
+@Composable
+private fun PacketRow(model: MailModel) {
+    val context = LocalContext.current
+    var gateway by remember(model.packetGateway) { mutableStateOf(model.packetGateway) }
+    var via by remember(model.packetVia) { mutableStateOf(model.packetVia) }
+    val tnc = BluetoothTnc.connected
+    FlowRow(
+        Modifier.fillMaxWidth().padding(12.dp, 0.dp, 12.dp, 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        OutlinedTextField(
+            gateway, { gateway = it.trim().uppercase().take(10) }, Modifier.width(150.dp),
+            label = { Text("Packet gateway") }, singleLine = true,
+            textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = Mono),
+        )
+        OutlinedTextField(
+            via, { via = it.uppercase().take(40) }, Modifier.width(170.dp),
+            label = { Text("Via (optional)") }, singleLine = true,
+            textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = Mono),
+        )
+        OutlinedButton(
+            onClick = { model.setPacketRoute(gateway, via); model.checkWinlinkByPacket(Where.grid(context)) },
+            enabled = model.winlinkProgress.isEmpty() && tnc != null && gateway.isNotBlank(),
+            modifier = Modifier.align(Alignment.CenterVertically),
+        ) { Text("Check by packet") }
+    }
+    Text(
+        if (tnc != null) "By packet through $tnc's TNC, 1200 bit/s: a few minutes."
+        else "Check by packet needs the radio's TNC: connect it on the Radio tab.",
+        Modifier.padding(16.dp, 0.dp, 16.dp, 8.dp), style = MaterialTheme.typography.labelSmall, color = Ink.third,
     )
 }
 

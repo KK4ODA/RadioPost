@@ -6,12 +6,16 @@
 //! holds it in the Android Keystore and hands it to [`Winlink::check`] for each exchange.
 
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
+use radiopost_winlink::b2f::Event;
 use radiopost_winlink::exchange::{self, Account};
 use radiopost_winlink::mailbox::{Folder, Mailbox};
 use radiopost_winlink::message::{self, Draft, Message};
+use radiopost_winlink::packet::{self, Config as PacketConfig};
 use serde::{Deserialize, Serialize};
+
+use crate::radio::Radio;
 
 /// What went wrong, in words for the screen.
 #[derive(Debug, uniffi::Error)]
@@ -372,6 +376,64 @@ impl Winlink {
         password: Option<String>,
         app_version: String,
     ) -> Result<WinlinkReport, WinlinkError> {
+        self.say("Connecting to Winlink");
+        self.check_with(password, app_version, |b, account, progress| {
+            exchange::with_cms(&address, b, account, progress)
+        })
+    }
+
+    /// Calls an RMS Packet gateway through the radio's own TNC (KISS over Bluetooth), sends
+    /// the outbox and fetches new mail. `gateway` is its callsign with SSID (WD5EMA-10), `via`
+    /// the digipeaters, if any. Blocks until done: call it off the main thread.
+    pub fn check_by_packet(
+        &self,
+        radio: Arc<Radio>,
+        gateway: String,
+        via: Vec<String>,
+        password: Option<String>,
+        app_version: String,
+    ) -> Result<WinlinkReport, WinlinkError> {
+        let gateway = gateway.trim().to_ascii_uppercase();
+        let via: Vec<String> = via
+            .iter()
+            .map(|v| v.trim().to_ascii_uppercase())
+            .filter(|v| !v.is_empty())
+            .collect();
+        if gateway.is_empty() {
+            return Err(failed("name the gateway to call, such as WD5EMA-10"));
+        }
+        let tnc = radio.packet_tnc().map_err(failed)?;
+        self.say(format!("Calling {gateway} by packet"));
+        self.check_with(password, app_version, move |b, account, progress| {
+            let via: Vec<&str> = via.iter().map(String::as_str).collect();
+            packet::with_rms_packet(tnc, b, account, &gateway, &via, packet_config(), progress)
+        })
+    }
+}
+
+/// The link's settings for a 1200 Bd FM channel through a radio's own TNC.
+fn packet_config() -> PacketConfig {
+    PacketConfig {
+        // the TNC keys and sends; frames are handed to it whole, so its TXDELAY is ours to
+        // allow for in T1
+        t1_s: 4.0,
+        ..PacketConfig::default()
+    }
+}
+
+impl Winlink {
+    /// One exchange by `go`, with the account and the report kept as every way of checking
+    /// keeps them.
+    fn check_with(
+        &self,
+        password: Option<String>,
+        app_version: String,
+        go: impl FnOnce(
+            &Mailbox,
+            &Account,
+            &mut dyn FnMut(&Event),
+        ) -> Result<exchange::Report, exchange::Error>,
+    ) -> Result<WinlinkReport, WinlinkError> {
         let _g = self.lock.lock().map_err(failed)?;
         let mut a = load(&self.dir);
         let b = self.mailbox()?;
@@ -385,21 +447,18 @@ impl Winlink {
             },
             agent: ("RadioPost".into(), app_version),
         };
-        self.say("Connecting to Winlink");
-        let result = exchange::with_cms(&address, &b, &account, |e| {
-            use radiopost_winlink::b2f::Event;
-            match e {
-                Event::Remote(_) => self.say("Signed in"),
-                Event::Receiving {
-                    received, total, ..
-                } => {
-                    self.say(format!("Receiving, {received} of {total} bytes"));
-                }
-                Event::Received { .. } => self.say("Message received"),
-                Event::Sent { .. } | Event::AlreadyThere { .. } => self.say("Message sent"),
-                _ => {}
+        let mut progress = |e: &Event| match e {
+            Event::Remote(_) => self.say("Signed in"),
+            Event::Receiving {
+                received, total, ..
+            } => {
+                self.say(format!("Receiving, {received} of {total} bytes"));
             }
-        });
+            Event::Received { .. } => self.say("Message received"),
+            Event::Sent { .. } | Event::AlreadyThere { .. } => self.say("Message sent"),
+            _ => {}
+        };
+        let result = go(&b, &account, &mut progress);
         self.say("");
         a.last_check = Some(now());
         let report = match result {
@@ -432,6 +491,138 @@ impl Winlink {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::{Read as _, Write as _};
+    use std::sync::mpsc::{Receiver, Sender, channel};
+    use std::time::{Duration, Instant};
+
+    use aetherd::kiss::framing::{Decoded, Decoder};
+    use radiopost_winlink::packet::{PacketStream, Tnc as LinkTnc};
+
+    use crate::radio::Tnc;
+
+    /// The phone's TNC: KISS bytes the app would write over Bluetooth go to the gateway.
+    struct Bluetooth(Mutex<(Decoder, Sender<Vec<u8>>)>);
+
+    impl Tnc for Bluetooth {
+        fn write(&self, bytes: Vec<u8>) -> Option<String> {
+            let mut g = self.0.lock().unwrap();
+            let (decoder, to) = &mut *g;
+            for d in decoder.push(&bytes) {
+                if let Decoded::Frame(f) = d {
+                    assert_eq!(f.command, 0, "only data frames go to the TNC");
+                    let _ = to.send(f.data);
+                }
+            }
+            None
+        }
+        fn describe(&self) -> String {
+            "a stand-in TNC".into()
+        }
+    }
+
+    /// The gateway's radio: frames from the phone, and its own handed to the phone's TNC.
+    struct Gateway {
+        heard: Receiver<Vec<u8>>,
+        radio: Arc<Radio>,
+        start: Instant,
+    }
+
+    impl LinkTnc for Gateway {
+        fn send(&mut self, frame: &[u8]) -> std::io::Result<()> {
+            self.radio.tnc_heard(crate::tnc::kiss_of(frame));
+            Ok(())
+        }
+        fn receive(&mut self, until: f64) -> std::io::Result<Option<Vec<u8>>> {
+            let wait = (until - self.now()).max(0.0);
+            Ok(self.heard.recv_timeout(Duration::from_secs_f64(wait)).ok())
+        }
+        fn now(&self) -> f64 {
+            self.start.elapsed().as_secs_f64()
+        }
+    }
+
+    fn line(s: &mut impl std::io::Read, buf: &mut Vec<u8>, tail: &[u8]) -> String {
+        let mut chunk = [0u8; 256];
+        loop {
+            if let Some(i) = buf.windows(tail.len()).position(|w| w == tail) {
+                let got: Vec<u8> = buf.drain(..i + tail.len()).collect();
+                return String::from_utf8_lossy(&got).into_owned();
+            }
+            let n = s.read(&mut chunk).unwrap();
+            assert!(n > 0, "the phone ended the link early");
+            buf.extend_from_slice(&chunk[..n]);
+        }
+    }
+
+    #[test]
+    fn a_packet_check_goes_through_the_radios_tnc() {
+        let home = std::env::temp_dir().join(format!("rp-android-wlp-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        std::fs::create_dir_all(&home).unwrap();
+        let w = Winlink::new(home.to_string_lossy().into_owned()).unwrap();
+        w.set_account("KK4ODA".into(), "EM73WT".into()).unwrap();
+        w.write(
+            vec!["w1aw@example.org".into()],
+            vec![],
+            "By packet".into(),
+            "Through the radio's TNC.".into(),
+            vec![],
+        )
+        .unwrap();
+        let radio = Radio::new(home.join("radio").to_string_lossy().into_owned());
+        let refused = w.check_by_packet(
+            Arc::clone(&radio),
+            "WD5EMA-10".into(),
+            vec![],
+            Some("FOOBAR".into()),
+            "0.5.1".into(),
+        );
+        assert!(refused.is_err(), "checked with no TNC");
+
+        let (to_gateway, heard) = channel();
+        radio
+            .tnc_attach(Arc::new(Bluetooth(Mutex::new((
+                Decoder::new(1024),
+                to_gateway,
+            )))))
+            .unwrap();
+        let theirs = Gateway {
+            heard,
+            radio: Arc::clone(&radio),
+            start: Instant::now(),
+        };
+        let gateway = std::thread::spawn(move || {
+            let mut s = PacketStream::accept(theirs, "WD5EMA-10", PacketConfig::default()).unwrap();
+            let mut buf = Vec::new();
+            s.write_all(b"[WL2K-5.0-B2FWIHJM$]\r;PQ: 23753528\rWD5EMA-10 >\r")
+                .unwrap();
+            let hello = line(&mut s, &mut buf, b"F> ");
+            assert!(hello.contains(";PR: 72768415\r"), "{hello}");
+            assert!(hello.contains("FC EM "), "{hello}");
+            let _check = line(&mut s, &mut buf, b"\r");
+            // refuse the message: the exchange still ends cleanly
+            s.write_all(b"FS -\r").unwrap();
+            s.write_all(b"FF\r").unwrap();
+            let fq = line(&mut s, &mut buf, b"\r");
+            assert_eq!(fq, "FQ\r");
+            let mut rest = Vec::new();
+            let _ = s.read_to_end(&mut rest);
+            s.peer()
+        });
+        let report = w
+            .check_by_packet(
+                Arc::clone(&radio),
+                "wd5ema-10".into(),
+                vec![" ".into()],
+                Some("FOOBAR".into()),
+                "0.5.1".into(),
+            )
+            .unwrap();
+        assert_eq!(gateway.join().unwrap().as_deref(), Some("KK4ODA"));
+        assert_eq!(report.received, 0);
+        assert!(radio.packet_tnc().is_ok(), "the TNC was not given back");
+        std::fs::remove_dir_all(home).unwrap();
+    }
 
     #[test]
     fn dates_are_b2s() {

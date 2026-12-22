@@ -10,7 +10,9 @@
 use std::collections::VecDeque;
 use std::io::{self, Read, Write};
 
-use aether_packet::connected::{Config, End, Event as LinkEvent, Link, State};
+pub use aether_packet::connected::{Config, End};
+
+use aether_packet::connected::{Event as LinkEvent, Link, State};
 
 use crate::b2f::Event;
 use crate::exchange::{self, Account, Error, Report};

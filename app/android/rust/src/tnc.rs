@@ -17,6 +17,8 @@ const KISS_LIMIT: usize = 1024;
 pub struct Heard {
     pub said: Vec<String>,
     pub replies: Vec<Vec<u8>>,
+    /// Every AX.25 frame heard, for a connected-mode link running beside APRS.
+    pub frames: Vec<Vec<u8>>,
 }
 
 /// The stream from one radio's TNC.
@@ -49,6 +51,7 @@ impl Link {
                     continue;
                 }
             };
+            out.frames.push(frame.clone());
             out.said.push(match aether_packet::ax25::decode(&frame) {
                 Ok(f) => format!("Packet heard: {}", f.monitor()),
                 Err(_) => format!("Packet heard: {} bytes, not read as AX.25", frame.len()),
@@ -79,6 +82,12 @@ pub fn frame_of(me: &str, info: &str) -> Result<Vec<u8>, String> {
     let frame = aether_packet::ax25::ui_frame(me, aprs::TOCALL, info.as_bytes(), &aprs::PATH)
         .map_err(|e| format!("{me} cannot be an APRS source: {e:?}"))?;
     Ok(encode(0, 0, &frame))
+}
+
+/// An AX.25 frame in KISS for the radio's TNC (port 0, data).
+#[must_use]
+pub fn kiss_of(frame: &[u8]) -> Vec<u8> {
+    encode(0, 0, frame)
 }
 
 #[cfg(test)]

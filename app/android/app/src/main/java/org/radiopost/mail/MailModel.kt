@@ -10,6 +10,7 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import uniffi.radiopost_android.WinlinkReport
 import uniffi.radiopost_android.Account
 import uniffi.radiopost_android.Address
 import uniffi.radiopost_android.AddressGroup
@@ -466,10 +467,36 @@ class MailModel(app: Application) : AndroidViewModel(app) {
         said = "Winlink account kept"
     }
 
+    private val packetPrefs = app.getSharedPreferences("winlink-packet", android.content.Context.MODE_PRIVATE)
+    /** The RMS Packet gateway a packet check calls, and the digipeaters it goes through. */
+    var packetGateway by mutableStateOf(packetPrefs.getString("gateway", "WD5EMA-10") ?: "WD5EMA-10"); private set
+    var packetVia by mutableStateOf(packetPrefs.getString("via", "") ?: ""); private set
+
+    fun setPacketRoute(gateway: String, via: String) {
+        packetGateway = gateway.trim().uppercase()
+        packetVia = via.trim().uppercase()
+        packetPrefs.edit().putString("gateway", packetGateway).putString("via", packetVia).apply()
+    }
+
     /** Sends the Winlink outbox and fetches new Winlink mail over the Internet. */
-    fun checkWinlink(locator: String) {
+    fun checkWinlink(locator: String) = checkWinlinkBy(locator, "Connecting to Winlink") { password ->
+        winlink.check(password, version)
+    }
+
+    /**
+     * Sends the Winlink outbox and fetches new mail through an RMS Packet gateway, over the
+     * radio's own KISS TNC (connected on the Radio tab). Takes minutes at 1200 bit/s.
+     */
+    fun checkWinlinkByPacket(locator: String) {
+        val via = packetVia.split(' ', ',').filter { it.isNotBlank() }
+        checkWinlinkBy(locator, "Calling $packetGateway by packet") { password ->
+            winlink.checkByPacket(Station.radioOf(getApplication()), packetGateway, via, password, version)
+        }
+    }
+
+    private fun checkWinlinkBy(locator: String, first: String, go: (String?) -> WinlinkReport) {
         if (winlinkProgress.isNotEmpty()) return
-        winlinkProgress = "Connecting to Winlink"
+        winlinkProgress = first
         val watch = viewModelScope.launch {
             while (true) { delay(300); winlink.progress().takeIf { it.isNotEmpty() }?.let { winlinkProgress = it } }
         }
@@ -478,7 +505,7 @@ class MailModel(app: Application) : AndroidViewModel(app) {
                 if (winlinkAccount.locator.isEmpty() && locator.isNotEmpty()) {
                     winlinkAccount = winlink.setAccount(winlinkAccount.callsign, locator)
                 }
-                val r = winlink.check(winlinkSecrets.password(), version)
+                val r = go(winlinkSecrets.password())
                 r.newPassword?.let { p ->
                     winlinkSecrets.keep(p)
                     hasWinlinkPassword = true

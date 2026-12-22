@@ -2,6 +2,7 @@
 package org.radiopost.screens
 
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.hasAnyDescendant
@@ -320,6 +321,18 @@ open class AppScreens {
         org.junit.Assert.assertTrue(compose.onAllNodesWithText("Net roster for Saturday").fetchSemanticsNodes().isNotEmpty())
         org.junit.Assert.assertTrue(compose.onAllNodesWithText("Send and check").fetchSemanticsNodes().isNotEmpty())
         shot("16-winlink")
+    }
+    /** With the radio's TNC connected, a Winlink check can go by packet to the gateway named. */
+    @Test fun winlinkByPacket() {
+        seed(); seedWinlink()
+        org.radiopost.radio.BluetoothTnc.sample("VR-N7600", "connected: APRS goes through VR-N7600")
+        tap("Winlink")
+        org.junit.Assert.assertTrue(compose.onAllNodesWithText("WD5EMA-10").fetchSemanticsNodes().isNotEmpty())
+        compose.onAllNodesWithText("Check by packet").onFirst().assertIsEnabled()
+        org.junit.Assert.assertTrue(
+            compose.onAllNodesWithText("By packet through VR-N7600's TNC, 1200 bit/s: a few minutes.").fetchSemanticsNodes().isNotEmpty(),
+        )
+        shot("16d-winlink-packet")
     }
     /** A reply to a Winlink message is written from the Winlink account, to the sender's callsign. */
     @Test fun winlinkReply() {
