@@ -232,6 +232,7 @@ impl Running {
             &settings.info.contact,
             password.as_deref(),
             &programs(&settings.info.mail),
+            true,
         );
         self.tell(id, &a, &subject, &text);
     }

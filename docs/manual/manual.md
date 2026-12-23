@@ -5,9 +5,9 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.118.0 |
-| **Updated** | 2026-12-21 |
-| **Describes** | RadioPost 0.1.0-beta.78 |
+| **Version** | 1.119.0 |
+| **Updated** | 2026-12-23 |
+| **Describes** | RadioPost 0.1.0-beta.79 |
 | **Licence** | CC BY 4.0 |
 
 This manual shows you how to send and receive email by radio with RadioPost, how to run a
@@ -542,6 +542,13 @@ What the operators can decide:
 | *The application … was declined.* | The operators said no. Their reason is shown. | Fix what they asked for, and apply again. |
 | *A code … is coming by post.* | They want proof of where you live. A card goes to the address on your licence. | When it comes, choose **I have a code** and enroll with it. |
 | *The post office no longer knows the application* | Applications are kept 30 days. | Apply again. |
+
+When the operators approve, the post office also sends a welcome email to **Your email now**. It
+says that you need no code and have nothing to type: RadioPost takes the account by itself, on the
+computer you applied from, within a minute of being open (**Check now** does it at once). The
+password in that email is for a mail program only ([section 9.2](#92-in-a-mail-program)). If the
+computer you applied from no longer shows the application, ask the operator for a code and
+choose **I have a code**.
 
 ### 5.3 If the post office refuses
 
@@ -4306,3 +4313,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.116.0 | 2026-12-19 | [Section 19](#19-running-the-gateway): the gateway's **Sessions** list shows each session's **Frequency** and **Modem** (with the link's bandwidth). |
 | 1.117.0 | 2026-12-21 | [Section 38](#38-reporting-a-problem): **Report a problem…** and **Suggest a feature…** in Setup (*Problems and ideas*) and in the Android app's *App* settings open RadioPost's GitHub forms filled in with what the window shows, the log lines optional (new Figure 65). |
 | 1.118.0 | 2026-12-21 | [Section 19](#19-running-the-gateway): a caller that typed text to the gateway (a chat program, or another mail system's) is shown as *Refused: it sent text, not RadioPost*, not *too-large*. |
+| 1.119.0 | 2026-12-23 | Section 5: the welcome email after an approval says that no code is needed and nothing is typed, that RadioPost takes the account by itself on the computer that applied, and that its password is for a mail program only. A new user had looked for a code to type. |

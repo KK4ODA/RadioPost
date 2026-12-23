@@ -5,9 +5,9 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.12.0 |
-| **Updated** | 2026-12-17 |
-| **Describes** | RadioPost 0.1.0-beta.78 |
+| **Version** | 1.13.0 |
+| **Updated** | 2026-12-23 |
+| **Describes** | RadioPost 0.1.0-beta.79 |
 | **Licence** | CC BY 4.0 |
 
 This guide shows a club or a group how to run its own RadioPost post office: rent a server, set it
@@ -224,7 +224,7 @@ moment; it says so and waits.
 1. **Download the RadioPost tools** onto the server:
 
    ```
-   curl -LO https://github.com/KK4ODA/RadioPost/releases/download/v0.1.0-beta.78/radiopost-tools-linux-x64.zip
+   curl -LO https://github.com/KK4ODA/RadioPost/releases/download/v0.1.0-beta.79/radiopost-tools-linux-x64.zip
    apt-get install -y unzip
    unzip radiopost-tools-linux-x64.zip
    ```
@@ -495,7 +495,11 @@ covers it tab by tab. What to watch:
 **Applications.** With applications on, a licensee applies from their RadioPost: the address they
 want, their callsign, the name on their licence and an email address. Each waits on the desk with
 what the post office found of the callsign. **Approve** makes the account and its mailbox, and
-emails the new user their first password and where mail programs connect. **Decline…** sends a
+emails the new user their first password and where mail programs connect. The email says that no
+code is needed: the user's RadioPost, on the computer that applied, takes the account by itself the
+next time it is open. The password is for a mail program only. A user whose computer no longer
+holds the application needs a code (the desk's **New code**), which works for an account that
+already exists. **Decline…** sends a
 reason. **Send a postcard** makes a code for 30 days and a card to post to the address on the
 licence: the FCC's public data has no email addresses, so the post is the address that can be
 checked. When the applicant enrolls with the card's code, the post office makes the mailbox and
@@ -1135,7 +1139,7 @@ errors.
 
 ```
 apt install -y unzip
-curl -LO https://github.com/KK4ODA/RadioPost/releases/download/v0.1.0-beta.78/radiopost-tools-linux-x64.zip
+curl -LO https://github.com/KK4ODA/RadioPost/releases/download/v0.1.0-beta.79/radiopost-tools-linux-x64.zip
 unzip radiopost-tools-linux-x64.zip
 install -m 0755 radiopost-tools-linux-x64/radiopost-po /usr/local/bin/
 useradd --system --home-dir /var/lib/radiopost --create-home --shell /usr/sbin/nologin radiopost
@@ -1334,3 +1338,4 @@ drawn by `tools/figures/server.py`; its screenshots of the desk are the user's m
 | 1.10.1 | 2026-12-15 | Chapter 11: a backups folder that Dropbox or OneDrive copies elsewhere, and how to change it. The health check's backup line names **On this computer, by itself** as well as a download. |
 | 1.11.0 | 2026-12-16 | Chapter 3: *A computer of your own instead*, a post office at home on a Proxmox host: a fixed public address, port 25, reverse DNS, the router's ports, and a Debian virtual machine (a container not tried). |
 | 1.12.0 | 2026-12-17 | Chapters 3 and 5: a 64-bit ARM machine such as a Raspberry Pi, with the release's `radiopost-tools-linux-arm64.zip` (from 0.1.0-beta.64); the whole setup not yet tried on one. |
+| 1.13.0 | 2026-12-23 | Chapter 9: what the welcome email after an approval says (no code, nothing typed, the password for a mail program only), and a code for a user whose computer lost the application. |

@@ -104,25 +104,49 @@ pub struct MailPrograms {
 }
 
 /// The welcome to a new account, with the mailbox's first password when one was made: sent at an
-/// approval, and when an account approved by postcard enrolls with the card's code.
+/// approval (`enrolled` false: the client that applied has not asked yet, and takes its
+/// credential the next time it does), and when an account approved by postcard enrolls with the
+/// card's code (`enrolled` true). It says that nothing is typed into RadioPost and that the
+/// password is for a mail program only: KE4QCM, approved 2026-12-21, looked for a code to type.
 #[must_use]
 pub fn welcome(
     a: &Application,
     contact: &str,
     password: Option<&str>,
     programs: &MailPrograms,
+    enrolled: bool,
 ) -> (String, String) {
     let mut text = format!(
-        "{},\n\nYour RadioPost account {} is ready, for {}. Your RadioPost client took its \
-         credential when it last asked: it is enrolled, and calls gateways now.\n\n\
-         Email reaches you only from the addresses on your accept list, and writing to \
-         someone adds them. Add others in the client's Setup.\n",
+        "{},\n\nYour RadioPost account {} is ready, for {}.\n\n",
         a.name, a.address, a.operator
+    );
+    if enrolled {
+        text.push_str(
+            "Your RadioPost program is set up: it enrolled with the code, and it can call \
+             gateways now.\n",
+        );
+    } else {
+        text.push_str(
+            "You do not need a code, and there is nothing to type into RadioPost. Open the \
+             RadioPost program on the computer you applied from. It picks up your account by \
+             itself within a minute (in Setup, Check now does it at once), and then says \
+             \"Enrolled as ",
+        );
+        let _ = writeln!(text, "{}\".", a.address);
+        text.push_str(
+            "If that computer shows only \"I need an address\" and \"I have a code\", it no \
+             longer has your application: write to the address below for a code.\n",
+        );
+    }
+    text.push_str(
+        "\nEmail reaches you only from the addresses on your accept list, and writing to \
+         someone adds them. Add others in the program's Setup.\n",
     );
     if let Some(pw) = password {
         let _ = write!(
             text,
-            "\nYour mailbox works in an ordinary mail program too, when you have the \
+            "\nThe password below is not for RadioPost. It is for reading the same mailbox in \
+             an ordinary mail program, such as Thunderbird or Outlook, when you have the \
              Internet:\n  user name  {}\n  password   {pw}\n",
             a.address
         );
@@ -152,7 +176,7 @@ pub fn decided(
     let hello = format!("{},\n\n", a.name);
     let questions = format!("\nQuestions: {contact}\n\n73\n");
     match a.status.as_str() {
-        "approved" => Some(welcome(a, contact, password, programs)),
+        "approved" => Some(welcome(a, contact, password, programs, false)),
         "declined" => Some((
             "Your RadioPost application".into(),
             format!(
@@ -223,6 +247,22 @@ mod tests {
         assert_eq!(subject, "Welcome to RadioPost: jose@radiopost.org");
         assert!(
             text.contains("password   pw") && text.contains("po.radiopost.org:993"),
+            "{text}"
+        );
+        // approved, the client has not asked yet: no code, nothing to type, the password a mail
+        // program's
+        assert!(
+            text.contains("You do not need a code")
+                && text.contains("Check now")
+                && text.contains("\"Enrolled as jose@radiopost.org\".")
+                && text.contains("not for RadioPost")
+                && !text.contains("it enrolled with the code"),
+            "{text}"
+        );
+        // enrolled by a postcard's code: the program is set up already
+        let (_, text) = welcome(&a, "postmaster@radiopost.org", Some("pw"), &programs, true);
+        assert!(
+            text.contains("it enrolled with the code") && !text.contains("You do not need a code"),
             "{text}"
         );
         a.status = "declined".into();
