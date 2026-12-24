@@ -6,7 +6,7 @@ only.**
 | | |
 |---|---|
 | **Status** | Draft |
-| **Version** | 0.1.0 |
+| **Version** | 0.2.0 |
 | **Updated** | 2026-12-24 |
 | **Describes** | RadioPost 0.1.0-beta.79 |
 | **Licence** | CC BY 4.0 |
@@ -128,8 +128,8 @@ on the station with `hostname -I`):
   ```
 
 - Windows: open Notepad as administrator (right-click it, **Run as administrator**), open
-  `C:\Windows\System32\drivers\etc\hosts`, add the line `192.168.1.10 radiopost-station` at the
-  end, and save.
+  `C:\Windows\System32\drivers\etc\hosts` (choose **All files** in the **Open** box), add the
+  line `192.168.1.10 radiopost-station` at the end, and save.
 
 The user's line can be removed once the computer has enrolled. Leave it if the user will enroll
 again later.
@@ -208,19 +208,69 @@ the post office, your callsign and your address in place of `field.n0call.org`, 
    sudo ufw allow from 192.168.1.0/24 to any port 8770 proto tcp
    ```
 
-**On Windows (not tried).** Unpack `radiopost-tools-windows-x64.zip` to a folder such as
-`C:\RadioPost-PO`, add `127.0.0.1 radiopost-station` to the station's own hosts file (section 3),
-and in PowerShell:
+### On Windows
 
-```
-cd C:\RadioPost-PO\radiopost-tools-windows-x64
-.\radiopost-po.exe --dir C:\RadioPost-PO\data init --domain field.n0call.org --base-url http://radiopost-station:8770/rp/v1 --listen 0.0.0.0:8770 --operator N0CALL --contact n0call@field.n0call.org --country US
-.\radiopost-po.exe --dir C:\RadioPost-PO\data serve
-```
+None of the Windows steps has been run. The programs are the same ones, built for Windows, and
+RadioPost's client and RadioPost Gateway are in use on Windows; the post office has never run
+there. The commands are for Windows PowerShell, in your own user, not as administrator unless a
+step says so.
 
-The second command runs the post office while its window stays open. Windows Firewall asks once
-whether to let it reach private networks: allow it. To start it with the computer, make a task in
-Task Scheduler that runs the same command at log on.
+1. **Unpack the tools** into a folder in your own user folder, where other users of the computer
+   cannot read the post office's key (Windows does not restrict `key.hex` by itself): right-click
+   `radiopost-tools-windows-x64.zip`, **Extract All**, and give the folder
+   `C:\Users\<you>\RadioPost-PO`.
+
+2. **Name the station for itself.** Add the line `127.0.0.1 radiopost-station` to the station's
+   own hosts file, as section 3 says for a user's Windows computer. In Notepad's **Open** box,
+   choose **All files**: the file `hosts` has no extension and does not show otherwise.
+
+3. **Make the post office:**
+
+   ```
+   cd $HOME\RadioPost-PO\radiopost-tools-windows-x64
+   .\radiopost-po.exe --dir "$HOME\RadioPost-PO\data" init --domain field.n0call.org --base-url http://radiopost-station:8770/rp/v1 --listen 0.0.0.0:8770 --operator N0CALL --contact n0call@field.n0call.org --country US
+   ```
+
+   It makes the folder `data` and the same files as on Linux.
+
+4. **Run it:**
+
+   ```
+   .\radiopost-po.exe --dir "$HOME\RadioPost-PO\data" serve
+   ```
+
+   It runs while this window stays open and writes its log there. Windows Firewall asks whether to
+   let it reach networks: tick **Private networks** and allow it. The station's network must then
+   be a private one: in **Settings**, **Network & Internet**, the Wi-Fi network's **Properties**,
+   choose **Private network**. Leave the window open for the steps that follow.
+
+5. **Check it answers**, in a second PowerShell window:
+
+   ```
+   curl.exe -s http://radiopost-station:8770/rp/v1/info
+   ```
+
+   Type `curl.exe`, not `curl`: in Windows PowerShell `curl` is another command. It prints the
+   post office's signed info document, letters and dots such as `eyJhbGciOiJFZERTQSIs…`.
+
+6. **Start it with the computer.** Close the window of step 4, open PowerShell as administrator
+   (right-click it, **Run as administrator**), and make a task that starts the post office when
+   you log on:
+
+   ```
+   $po = "$HOME\RadioPost-PO\radiopost-tools-windows-x64\radiopost-po.exe"
+   $run = New-ScheduledTaskAction -Execute $po -Argument "--dir `"$HOME\RadioPost-PO\data`" serve"
+   $when = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
+   $how = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit 0 -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
+   Register-ScheduledTask -TaskName "RadioPost post office" -Action $run -Trigger $when -Settings $how
+   ```
+
+   A task made by hand in Task Scheduler stops after three days and does not start on battery
+   unless told otherwise; these settings tell it. The post office then runs with no window: check
+   it with step 5. Set the computer's account to sign in by itself, or sign in after each start.
+
+7. **Keep the computer awake.** In **Settings**, **System**, **Power**, set sleep to **Never**,
+   on battery and plugged in. A computer that sleeps answers no calls.
 
 ## 5. Codes for the users
 
@@ -248,6 +298,16 @@ Then one code a user, with each user's address, callsign and name:
 ```
 sudo -u radiopost radiopost-po --dir /var/lib/radiopost code --address ana@field.n0call.org --operator N1ANA --send --receive --name 'Ana'
 ```
+
+On Windows, with the post office running, the same commands in PowerShell are:
+
+```
+cd $HOME\RadioPost-PO\radiopost-tools-windows-x64
+.\radiopost-po.exe --dir "$HOME\RadioPost-PO\data" code --address ana@field.n0call.org --operator N1ANA --send --receive --name "Ana"
+```
+
+`code` asks the running post office for the code, on the station's own port 8771: it fails when
+the post office is not running.
 
 Give each code to its user by hand or by voice, never in a message by radio. `--send` and
 `--receive` let the account send and receive mail.
@@ -328,8 +388,9 @@ at the station. The gateway renews its own credential from the post office by it
 station whose clock is off by days may find its credential refused, or a renewal not offered when
 it should be.
 
-**Back it up.** The post office writes a backup each day to `/var/lib/radiopost/backups/`. Copy
-that folder and `/var/lib/radiopost/key.hex` to a USB stick now and then, and keep the stick
+**Back it up.** The post office writes a backup each day to `/var/lib/radiopost/backups/`
+(`RadioPost-PO\data\backups\` on Windows). Copy that folder and `key.hex` beside it to a USB
+stick now and then, and keep the stick
 apart from the computer. `key.hex` is the post office's identity: with it lost, every user must
 enroll again with a new post office.
 
@@ -353,8 +414,8 @@ These would make the station simpler or sturdier. None is needed for the steps a
 - **No mail-server-free setting.** A post office with no mail server still queues a mail-server
   copy of each message in **Mail out** (section 9).
 - **No installer for this station.** `radiopost-po install` sets up a public server with a mail
-  server and DNS. The steps here are by hand, and on Windows the post office runs in a window or
-  from Task Scheduler.
+  server and DNS. The steps here are by hand, and on Windows the post office has no service of its own:
+  it runs from a scheduled task.
 - **No enrollment by radio.** A user who makes no gateway call in their credential's last 30 days
   must reach the station's network, or the station, to enroll again.
 
@@ -375,7 +436,8 @@ channel (`rpmi-loopback`) between the gateway and one user.
 | Section 8: post office and gateway stopped and started again, mail sent again | Yes |
 | Section 9: renewal by radio | Not run here. RadioPost's automated tests cover it (the client's and the gateway's). |
 | Aether, a radio, the air | Not run |
-| Windows and macOS | Not run |
+| Windows: every step of section 4's *On Windows*, the codes on Windows, the client and the gateway enrolled and registered there | Not run. Checked against the code only: the commands and their options are the ones the Linux run used, and nothing in the post office is Linux-only but setting file permissions. Wine 9.0 would not start in the test container, so the Windows program was not run under it either. |
+| macOS | Not run |
 | The operator's desk over the local network | Not run |
 
 One thing was seen that the guide does not cover: on the simulated channel, a call that came less
@@ -388,4 +450,5 @@ later was answered. On the air a call's tries are seconds apart, so it should no
 
 | Version | Date | Changes |
 |---|---|---|
+| 0.2.0 | 2026-12-24 | The Windows steps written out (folder, hosts file, firewall and private network, `curl.exe`, a scheduled task that runs on battery and past three days, sleep, codes, backups), all marked not run. |
 | 0.1.0 | 2026-12-24 | First draft: a post office and a gateway on one computer with no Internet, its address by a name in the hosts files, the steps run on Linux with a simulated channel, and what was not tried. |
