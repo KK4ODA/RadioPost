@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Accepted (the author, 2026-12-24); being built |
-| **Version** | 0.4.0 |
+| **Version** | 0.5.0 |
 | **Updated** | 2026-12-24 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
@@ -190,6 +190,57 @@ are steps of `tools/station_check.mjs`; S1 is checked by building the window on 
 | W11 | The headless panel shows no **Start with the computer** box. |
 | S1 | In the window, ticking **Start with the computer** writes the system's autostart entry and unticking removes it (Linux checked; Windows and macOS not run). |
 
+## 9. A station near me: the `.local` name
+
+A user's computer finds the station on its Wi-Fi with nobody editing a hosts file. The station
+answers multicast DNS (RFC 6762) for its name and announces a service (DNS-SD, RFC 6763); the
+client's Getting started lists what it hears and enrolls there. A station made from now on is
+named `radiopost-station.local` unless the operator types another name, so its base URL is
+`http://radiopost-station.local:8770/rp/v1`. A station already made keeps the name it was made
+with: every credential signs the base URL (RP-5 §1), so a station renamed after users enrolled
+would refuse them. Such a station is reached through hosts files as before.
+
+**What the station sends.** While the post office runs, the gateway answers queries for its name
+with the addresses of every interface that is up, loopback left out, and announces one service,
+`_radiopost._tcp.local`, on `api_port`, whose TXT record holds `domain` (the post office's),
+`path` (`/rp/v1`) and `fp` (the post office key's fingerprint, RP-1 §7.6). A gateway that is not a
+station sends nothing. The crate is `mdns-sd` (MIT OR Apache-2.0, pure Rust, no system service).
+
+**What the client does.** **A station near me** in Getting started browses for the service for up
+to five seconds and lists each station heard by its domain and name. The user picks one; the
+client resolves the name itself by multicast DNS, so a computer whose system does not resolve
+`.local` (Linux without `nss-mdns`, some managed Windows machines) still reaches it, and fetches
+the post office's info document from it. The fingerprint of the key it fetched is shown beside a
+box for the one printed on the station's card, and nothing is kept until the two match. Then the
+user enrolls with a code or applies, as at any post office.
+
+**Why the card still decides.** Anyone on the same Wi-Fi can answer multicast DNS and announce a
+service. The TXT's `fp` is only a label for the list; the client trusts a key only when its own
+fingerprint matches what the user typed from the card, which the operator handed over in person.
+A false station gets no credential request signed for it, and a user's private key never leaves
+the user's computer.
+
+**Not specified yet.** The service type and its TXT keys are in this design only. They go into
+RP-1 §7 once a Windows station and a Windows laptop have used them, which keeps the published
+specifications to what has been tried. This is the author's choice to confirm.
+
+## 10. Pass criteria for the `.local` name
+
+Fixed before the build. L1 to L6 are tests (`core/gateway/tests/station_mdns.rs`, the client's
+own); W12 is a step of `tools/station_check.mjs`. Multicast needs an interface that carries it, so
+the tests run where the container gives one (a `dummy` or `veth` pair in a network namespace when
+loopback does not); Windows and macOS are not run.
+
+| | Criterion |
+|---|---|
+| L1 | A station made with the default name has the base URL `http://radiopost-station.local:8770/rp/v1`; one made with a typed plain name keeps that name. |
+| L2 | A multicast query for the station's name, from another process, is answered with an address of the interface it came in on within 2 s; the service is found with `domain`, `path` and `fp` matching the post office. |
+| L3 | A gateway that is not a station answers neither query. Stopping the post office withdraws the service (a goodbye, TTL 0). |
+| L4 | The client's browse lists the station within 5 s, resolves its name without the system resolver, and a code enrolls over it; the credential then carries mail through the station by the local link. |
+| L5 | A fingerprint typed that differs from the fetched key's is refused, and the client keeps no key and sends no request with a credential. A station announcing an `fp` that is not its key's is shown, but the typed card still decides (it is refused against the real card). |
+| L6 | A client enrolled at a station made with a plain name (hosts files) still carries mail after this change. |
+| W12 | In the client's Getting started, **A station near me** lists the station, the card's fingerprint is asked for, and with a code the user ends enrolled and sees the post office in Setup. |
+
 ## Change log
 
 | Version | Date | Change |
@@ -198,3 +249,4 @@ are steps of `tools/station_check.mjs`; S1 is checked by building the window on 
 | 0.2.0 | 2026-12-24 | As built: applications open at a new station, the Users endpoints' members, no `record.json`. M1 to M5 pass and fail on four planted faults. |
 | 0.3.0 | 2026-12-24 | The window: the tutorial, the Users page and the card (§5); criteria W1 to W8 (§6), fixed before the build. |
 | 0.4.0 | 2026-12-24 | Starting with the computer, backups to a folder and restore (§7); criteria B1 to B6, W9 to W11 and S1 (§8), fixed before the build. |
+| 0.5.0 | 2026-12-24 | A station near me: the `.local` name, multicast DNS and the service the client lists (§9); criteria L1 to L6 and W12 (§10), fixed before the build. |
