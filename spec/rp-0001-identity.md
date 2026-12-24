@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | **Status** | Stable |
-| **Version** | 1.3.0 |
-| **Updated** | 2026-12-14 |
+| **Version** | 1.4.0 |
+| **Updated** | 2026-12-24 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | **Depends on** | RP-0 |
@@ -353,6 +353,30 @@ post office trusted from DNS alone would give that to anyone who published a rec
 
 Test vectors: `vectors/dns.json`, `office_cases`.
 
+### 7.6 Checking a key by hand
+
+A station off the Internet can learn a post office's key only from what it hears, and a gateway
+that answers it could give any key. So the user checks the key against a copy that came another
+way: a printed card, the operator's voice on a net, a web page read at a library.
+
+A key's **fingerprint** is the first 8 bytes of SHA-256 of the public key, written as 16 lowercase
+hex digits in four groups of four:
+
+```
+fbbd 5f5c 4b59 770c
+```
+
+Its first two groups are the key's ID (RP-0 §5), so a user who knows the ID reads it at the start.
+A fingerprint of 64 bits leaves a gateway no way to make a key of its own that reads the same.
+
+A client that is given a key it found neither in DNS (§7.1) nor in an info document signed by one
+(§7.2) SHOULD show its fingerprint and keep the key, and anything checked with it, only after the
+user says it matches. A key kept so is trusted as one from DNS, for its own post office, until the
+client reaches DNS or the info document and finds the keys there. A client that cannot show the
+fingerprint MUST NOT keep the key.
+
+Test vectors: `vectors/applications-radio.json`, `fingerprints`.
+
 ---
 
 ## 8. Revocation
@@ -410,3 +434,4 @@ A serial MAY be dropped from the list once the credential it names has expired.
 | 1.1.0 | 2026-11-19 | From RadioPostKit, a second implementation (GitHub issue 4; D43). §5 step 3: a key known only from DNS has no validity period and passes; an info document's period applies to a key it lists. §6.3: a challenge-form statement relayed later, in a station-to-station report, is taken without a `time` (RP-5 1.3.0 §6.6). §6.4: after `AUTH`, the caller's proof is its challenge-form statement, on both sides. §7.1: two API records with different URLs leave a domain with no API (the Rust programs had taken whichever DNS gave first). Test vectors (`credentials.json`, `dns.json`, `direct.json`). MINOR, announced (RP-0 §8.4): a post office that does not take such a statement refuses the report, and nothing else changes. Implementations should keep the challenge-form proof and refuse two API URLs. |
 | 1.2.0 | 2026-11-24 | §6.3 step 2: the statement's `address` is the credential's by RP-0 §6.2, whatever the case of its ASCII letters; it had read as exact equality, so a statement written in lowercase (RP-0 1.5.0 §6.2) under a credential issued with capitals would have been refused. Test vectors: the credential `issued-in-capitals` and a `statements.json` case. MINOR, announced (RP-0 §8.4): a verifier should compare the addresses so; nothing is taken that is not the credential's account. |
 | 1.3.0 | 2026-12-14 | §7.3: a client whose DNS gives no keys for its own post office may take them from the info document at the URL it enrolled at, anchored on the key that signed its credential, as a gateway does. From the FM trial of 2026-12-14, where DNS over HTTPS failed on one computer and a station of its own post office was refused `unknown-post-office`. MINOR, announced (RP-0 §8.4): nothing on the air or in the API changes. |
+| 1.4.0 | 2026-12-24 | §7.6: a key's fingerprint, and a client that keeps a key heard from a gateway only once its user has checked the fingerprint against a copy that came another way. For enrolling by radio (RP-3 1.2.0 §5.11; design `09-enrolling-by-radio.md`). Test vectors: `applications-radio.json`. MINOR, announced (RP-0 §8.4): nothing changes for a client that learns its keys from DNS. |

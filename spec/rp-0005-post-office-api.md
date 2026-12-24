@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | **Status** | Stable |
-| **Version** | 1.11.0 |
-| **Updated** | 2026-12-14 |
+| **Version** | 1.12.0 |
+| **Updated** | 2026-12-24 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | **Depends on** | RP-0, RP-1, RP-2, RP-3 |
@@ -1149,6 +1149,52 @@ the table's, or an encoding that is not deterministic is malformed.
   Revoking a device ends the grants it made that have not been used. It does not revoke the
   devices it added: each is revoked by its own key.
 
+### 6.11 Applications by radio
+
+A station with no Internet applies through a gateway it can call (RP-3 §5.11). The gateway passes
+the application on with its own token.
+
+**`POST /radio-applications`**, with a gateway's token:
+
+```json
+{"as": "N7CALL", "address": "ruth@radiopost.org", "operator": "N7CALL", "name": "Ruth Bell",
+ "device": "K_W1ESyBU_w6…", "signature": "…"}
+```
+
+The members are `APPLY`'s (RP-3 §5.11), bytes in base64url: `as`, `address`, `operator`, `name`,
+`device`, `signature`, and `tag` when the applicant has a code. There is no `contact`: nothing on
+the air carries one. The post office checks, in this order:
+
+1. Every member is there and of the form of §6.7 or RP-3 §5.11, `name` only when there is no
+   `tag`, and no `contact`. Otherwise `400` `malformed`. A token that is not a gateway's is `403`
+   `not-authorized` before any of this (§3).
+2. With a `tag`: one of its codes not yet expired, for this `address` and `operator`, gives this
+   tag (below). Otherwise `403` `not-authorized`. That code is then used, whatever the next checks
+   find.
+3. Without a `tag`: §6.7's checks 2 to 4, in their order.
+4. The signature, `APPLY`'s, with the gateway's callsign from the token's credential as `gateway`.
+   Otherwise `422` `signature-invalid`.
+
+It answers `202` as §6.7 does. Without a `tag` the application waits for the operators, or is
+approved at once with automatic approval. With one it is approved at once, as an enrollment with
+the code would be (§6.1): the code's flags, an account that already exists given another device,
+whether or not applications are open. `GET /applications/{id}` answers for it as for any other.
+
+**The code's tag** is the first 16 bytes of HMAC-SHA256 keyed with the code (its UTF-8 bytes, in
+capitals, the hyphen kept), over the context `RadioPost-apply-code-v1`, one zero byte, then the
+device key, the UTF-8 bytes of `address`, a line feed and `operator`:
+
+```
+tag = HMAC-SHA256(code, "RadioPost-apply-code-v1" || 0x00 || device || address || 0x0A || operator)[0..16]
+```
+
+**Why a code is used at the first sight of its tag:** the tag is heard on the air beside the device
+key and the address, so a listener with a fast computer can find an eight-character code from it
+offline. By then the code is used. Their own device key gives another tag, which no code matches.
+
+**The operators see it.** In §7.3's list an application made this way has `"by_radio"`, the
+gateway's callsign, and `"as"`, the applicant's callsign on the air, and no `contact`.
+
 ---
 
 ## 7. Operator endpoints
@@ -1204,7 +1250,7 @@ received:
 ]}
 ```
 
-A decided entry has `decided`, the time, and what the decision gave: `flags` when approved, `text`
+An application heard by radio has `by_radio` and `as` (§6.11), and no `contact`. A decided entry has `decided`, the time, and what the decision gave: `flags` when approved, `text`
 when declined, `code` and `code_expires` when sent by postcard. A post office MAY add members of
 its own, such as what it found of the callsign in a licence database; a client shows them or
 ignores them.
@@ -1353,7 +1399,7 @@ approval or postcard (§7.3) and a code for it (§7.5) are `409` `already-have`,
 
 ## 9. Test vectors
 
-`vectors/api-office.json` (§6.7 and §7: an application approved, its credential collected and
+`vectors/applications-radio.json` (§6.11: an application by radio approved and asked after, a code proved by its tag and enrolled at once, and twelve refusals, a tag heard on the air and sent again with another key among them). `vectors/api-office.json` (§6.7 and §7: an application approved, its credential collected and
 used, another declined, one sent by postcard and enrolled with its code; the operator's status,
 accounts, codes and revocation; a gateway's registration withdrawn by an operator; and the refusals of
 both; a device added with a grant, seen and revoked by the operator, and each refusal of §6.1's
@@ -1414,3 +1460,4 @@ read from the home's and every post office it knows) and `vectors/api.json` (the
 | 1.9.1 | 2026-11-30 | §6.9: a list's email is RP-6 1.5.0 §2.7's, and its address at the mail server keeps nothing; §6.9 had said a list holds no mailbox, which still holds for this post office's mailboxes. |
 | 1.10.0 | 2026-12-02 | §6.4: `PUT /gateways/{callsign}`, which 1.0.0 named and said no more of: for the record's operator, the checks in their order, the record replaced whole, `204`, and no credential issued; registering again leaves the earlier credentials valid until they expire; a gateway that meets a `404` for an update reads the gateway list before it registers again. §8: who may update a registration. A gateway registered itself again with `POST` whenever its scan changed, and each registration added a credential: sixteen for KK4ODA-1 at radiopost.org in two weeks (2026-12-02). Test vectors (`api-exchanges.json`). MINOR, announced (RP-0 §8.4): a post office of 1.9.1 answers an update `404`, and its gateways register again as before. Post offices SHOULD offer it, and gateways update with it. |
 | 1.11.0 | 2026-12-14 | Device grants (§6.10, §6.1; design D57): an enrolled device signs a one-time grant, good for an hour, and a new device of the account enrolls with it, with no operator; the post office's checks in their order; `device_grants` in the info document (§4.1); `granted_by` in the operators' accounts (§7.4). Automatic approval (§6.7): a test post office approves every application as it arrives (`approval` `automatic`), published nowhere. From RadioPostKit's author: a client made for a test, or a second device, waited for an operator each time. Security considerations, test vectors. MINOR, announced (RP-0 §8.4): a post office that offers neither answers as before. |
+| 1.12.0 | 2026-12-24 | §6.11: applications by radio. A gateway passes an applicant's `APPLY` (RP-3 1.2.0 §5.11) on with `POST /radio-applications`; the signature is over the gateway's callsign, there is no contact, and a tag that proves an enrollment code approves at once and uses the code at its first sight. §7.3: such an entry shows `by_radio` and `as`. Design `09-enrolling-by-radio.md`. Test vectors: `applications-radio.json`. MINOR, announced (RP-0 §8.4): a post office that does not take them refuses the request as it refuses any gateway request it does not know, and the gateway passes the refusal to the applicant. |
