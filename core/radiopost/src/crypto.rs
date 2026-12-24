@@ -21,6 +21,10 @@ pub mod context {
     pub const API_GATEWAY: &str = "RadioPost-api-gateway-v1";
     /// An application for an account, from a new device (RP-5 §6.7).
     pub const API_APPLY: &str = "RadioPost-api-apply-v1";
+    /// An application sent by radio, signed over the gateway it is sent through (RP-3 §5.11).
+    pub const APPLY_RADIO: &str = "RadioPost-apply-radio-v1";
+    /// Not signed: the tag that proves an enrollment code without sending it (RP-3 §5.11).
+    pub const APPLY_CODE: &str = "RadioPost-apply-code-v1";
     /// A device's grant to add another device to its account (RP-5 §6.10).
     pub const DEVICE_GRANT: &str = "RadioPost-device-grant-v1";
     /// A post office's placement, as COSE external data (RP-7 §4.2).
@@ -44,6 +48,40 @@ pub fn sha256(data: &[u8]) -> [u8; 32] {
 pub fn kid(public: &[u8; 32]) -> [u8; 4] {
     let h = sha256(public);
     [h[0], h[1], h[2], h[3]]
+}
+
+/// RP-1 §7.6: a key's fingerprint, the first 8 bytes of SHA-256 of its public key as 16
+/// lowercase hex digits in four groups of four (`fbbd 5f5c 4b59 770c`). The first two groups
+/// are its key ID, so a fingerprint read aloud checks the key a credential names.
+#[must_use]
+pub fn fingerprint(public: &[u8; 32]) -> String {
+    let h = sha256(public);
+    h[..8]
+        .chunks(2)
+        .map(|pair| format!("{:02x}{:02x}", pair[0], pair[1]))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// RP-3 §5.11: what an applicant signs to send an application by radio through `gateway`.
+#[must_use]
+pub fn apply_signed(gateway: &str, address: &str, operator: &str) -> Vec<u8> {
+    format!("{address}\n{operator}\n{gateway}").into_bytes()
+}
+
+/// RP-3 §5.11: a code's tag for one device, account and callsign. The code is the key, so the
+/// tag proves the code without putting it on the air, and binds it to the device that applies.
+#[must_use]
+pub fn code_tag(code: &str, device: &[u8; 32], address: &str, operator: &str) -> [u8; 16] {
+    let mut data = Vec::with_capacity(32 + address.len() + operator.len() + 1);
+    data.extend_from_slice(device);
+    data.extend_from_slice(address.as_bytes());
+    data.push(b'\n');
+    data.extend_from_slice(operator.as_bytes());
+    let full = mac(code.as_bytes(), context::APPLY_CODE, &data);
+    let mut tag = [0u8; 16];
+    tag.copy_from_slice(&full[..16]);
+    tag
 }
 
 /// A content ID: the first 12 bytes of SHA-256 of a canonical encoding (RP-2 §3).

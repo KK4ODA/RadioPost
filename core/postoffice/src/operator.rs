@@ -37,9 +37,12 @@ pub struct Application {
     pub address: String,
     /// The applicant's callsign.
     pub operator: String,
-    /// The name on the licence, as the applicant gave it.
+    /// The name on the licence, as the applicant gave it; none in an application by radio that
+    /// carries a code's tag (RP-5 §6.11).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub name: String,
-    /// Where to write to the applicant.
+    /// Where to write to the applicant; none in an application by radio (RP-5 §6.11).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub contact: String,
     /// The new device's key, base64url.
     pub device: String,
@@ -60,6 +63,12 @@ pub struct Application {
     /// That code's end.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub code_expires: Option<u64>,
+    /// The gateway that heard the application by radio and passed it on (RP-5 §6.11).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by_radio: Option<String>,
+    /// The callsign the application was sent as on the air (RP-5 §6.11).
+    #[serde(default, rename = "as", skip_serializing_if = "Option::is_none")]
+    pub sent_as: Option<String>,
     /// The credential issued, base64url, for the applicant to collect.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub credential: Option<String>,
@@ -172,6 +181,11 @@ fn callsign(c: &str) -> bool {
         && parts.into_iter().all(base_callsign)
 }
 
+/// Two tags compared in time that does not depend on where they differ.
+fn same_tag(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).fold(0u8, |d, (x, y)| d | (x ^ y)) == 0
+}
+
 fn display_name(name: &str) -> bool {
     (1..=64).contains(&name.chars().count()) && !name.trim().is_empty()
 }
@@ -260,24 +274,10 @@ impl PostOffice {
         {
             return problem(ErrorCode::Malformed, None);
         }
-        let ours = self.config.domains.iter().any(|d| d == domain_of(address));
-        if !self.config.applications_open || !ours {
-            return problem(ErrorCode::RefusedByPolicy, None);
-        }
-        if self.operates(operator) {
-            return operates(operator); // RP-5 §7.1: nobody becomes an operator by applying
+        if let Some(refused) = self.refuses_application(address, operator) {
+            return refused;
         }
         let now = self.now();
-        let asked = self
-            .state
-            .applications
-            .iter()
-            .any(|a| a.address == address && a.pending(now));
-        // RP-5 §7.8: a list's address is taken as an account's is
-        if self.state.accounts.contains(address) || self.state.lists.contains_key(address) || asked
-        {
-            return problem(ErrorCode::AlreadyHave, None);
-        }
         let signed = format!("{address}\n{operator}\n{}", self.config.base_url);
         if !crypto::verify(context::API_APPLY, signed.as_bytes(), &signature, &device) {
             return problem(ErrorCode::SignatureInvalid, None);
@@ -308,6 +308,144 @@ impl PostOffice {
             202,
             json!({"application": id, "status": "pending", "expires": now + APPLICATION_S}),
         )
+    }
+
+    /// RP-5 §6.11: an application heard by radio, passed on by the gateway `gateway` (its
+    /// token's callsign). Checked as §6.7's, but signed over the gateway's callsign, with no
+    /// contact, and with an optional tag that proves an enrollment code, approved at once with
+    /// the code's flags. A code is spent when its tag matches, before any other check: the tag
+    /// was heard on the air, and anyone could search it for the code offline.
+    pub(crate) fn apply_by_radio(&mut self, gateway: &str, body: &Json) -> Response {
+        let string = |k: &str| body.get(k).and_then(Json::as_str);
+        let raw = |k: &str, size: usize| {
+            string(k)
+                .and_then(base64url::decode)
+                .filter(|d| d.len() == size)
+        };
+        let (address, operator, call) = (string("address"), string("operator"), string("as"));
+        let name = string("name");
+        let tagged = body.get("tag").is_some();
+        let device = raw("device", 32).and_then(|d| <[u8; 32]>::try_from(d).ok());
+        let (signature, tag) = (raw("signature", 64), raw("tag", 16));
+        let (Some(address), Some(operator), Some(call), Some(device), Some(signature)) =
+            (address, operator, call, device, signature)
+        else {
+            return problem(ErrorCode::Malformed, None);
+        };
+        let named = match name {
+            None => tagged, // RP-5 §6.11: only a tagged application may leave its name out
+            Some(n) => display_name(n),
+        };
+        if !(account_address(address)
+            && base_callsign(operator)
+            && callsign(call)
+            && named
+            && body.get("contact").is_none()
+            && (!tagged || tag.is_some()))
+        {
+            return problem(ErrorCode::Malformed, None);
+        }
+        let now = self.now();
+        let flags_of_code = if let Some(tag) = &tag {
+            let Some(f) = self.spend_tag(tag, &device, address, operator) else {
+                return problem(ErrorCode::NotAuthorized, None);
+            };
+            Some(f)
+        } else {
+            if let Some(refused) = self.refuses_application(address, operator) {
+                return refused;
+            }
+            None
+        };
+        let signed = crypto::apply_signed(gateway, address, operator);
+        if !crypto::verify(context::APPLY_RADIO, &signed, &signature, &device) {
+            return problem(ErrorCode::SignatureInvalid, None);
+        }
+        let id = format!("ap_{}", base64url::encode(&self.fresh("application", 16)));
+        let mut app = Application {
+            application: id.clone(),
+            status: "pending".into(),
+            address: address.to_owned(),
+            operator: operator.to_owned(),
+            name: name.unwrap_or_default().to_owned(),
+            device: base64url::encode(&device),
+            received: now,
+            by_radio: Some(gateway.to_owned()),
+            sent_as: Some(call.to_owned()),
+            ..Application::default()
+        };
+        if let Some(f) = flags_of_code {
+            // as an enrollment with the code would (RP-5 §6.1)
+            let credential = self.issue(address, operator, device, f);
+            app.status = "approved".into();
+            app.decided = Some(now);
+            app.flags = Some(f);
+            app.credential = Some(base64url::encode(&credential));
+            if let Some(name) = name {
+                self.state
+                    .names
+                    .insert(address::lowercase(address), name.to_owned());
+            }
+            self.state.applications.push(app);
+            let mut answer = self.application(&id);
+            answer.status = 202;
+            return answer;
+        }
+        self.state.applications.push(app);
+        if self.config.automatic_approval {
+            let decided = self.decide(&id, &json!({"decision": "approve"}));
+            if decided.status != 200 {
+                return decided;
+            }
+            let mut answer = self.application(&id);
+            answer.status = 202;
+            return answer;
+        }
+        Response::ok(
+            202,
+            json!({"application": id, "status": "pending", "expires": now + APPLICATION_S}),
+        )
+    }
+
+    /// RP-5 §6.11: the flags of the unexpired code for `address` and `operator` whose tag for
+    /// `device` is `tag`, spent at once; `None` when no such code is held.
+    fn spend_tag(
+        &mut self,
+        tag: &[u8],
+        device: &[u8; 32],
+        address: &str,
+        operator: &str,
+    ) -> Option<u64> {
+        let now = self.now();
+        let code = self.state.codes.iter().find_map(|(code, held)| {
+            let ours = held.expires > now
+                && held.address == address
+                && held.operator == operator
+                && same_tag(&crypto::code_tag(code, device, address, operator), tag);
+            ours.then(|| code.clone())
+        })?;
+        // spent at its first tag, whatever happens next
+        self.state.codes.remove(&code).map(|held| held.flags)
+    }
+
+    /// RP-5 §6.7's checks 2 to 4, which an application with no code must pass.
+    fn refuses_application(&self, address: &str, operator: &str) -> Option<Response> {
+        let ours = self.config.domains.iter().any(|d| d == domain_of(address));
+        if !self.config.applications_open || !ours {
+            return Some(problem(ErrorCode::RefusedByPolicy, None));
+        }
+        if self.operates(operator) {
+            return Some(operates(operator)); // RP-5 §7.1: nobody becomes an operator by applying
+        }
+        let now = self.now();
+        let asked = self
+            .state
+            .applications
+            .iter()
+            .any(|a| a.address == address && a.pending(now));
+        // RP-5 §7.8: a list's address is taken as an account's is
+        let taken = self.state.accounts.contains(address) || self.state.lists.contains_key(address);
+        (taken || asked).then(|| problem(ErrorCode::AlreadyHave, None))
     }
 
     /// RP-5 §6.7: what the applicant may see of an application.

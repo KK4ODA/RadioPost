@@ -239,6 +239,12 @@ impl Running {
 
     /// Emails the applicant of `id`, and records how it went in `told`.
     fn tell(&self, id: &str, a: &Application, subject: &str, text: &str) {
+        if a.contact.is_empty() {
+            // RP-5 §6.11: an application by radio gives no address; its answer goes on the air
+            let why = "applied by radio: no address to write to; the answer goes by radio";
+            self.note(id, |x| x.told = Some(json!({"error": why})));
+            return;
+        }
         let told = match self.send_notice(&a.contact, subject, text) {
             Ok(true) => {
                 eprintln!("radiopost-po: told {} of {}", a.contact, a.address);
