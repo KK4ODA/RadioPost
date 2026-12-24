@@ -12,6 +12,8 @@
 //! * [`backups`]: the post office's backups, fetched by its operator's computer by itself.
 //! * [`downloads`]: a received message's attachments saved as files, under safe names.
 //! * [`session`]: calling a gateway or a station, or answering a station, over RPMI.
+//! * [`by_radio`]: enrolling by radio: an application sent to a gateway with no credential, and
+//!   the credential kept once the user has compared the post office's key (RP-3 §5.11).
 //! * [`online`]: the post office over the Internet: enrollment, renewal, settings, the accept
 //!   list, station-to-station sessions reported (RP-5 §6), and the gateways it lists (§4.4).
 //! * [`renewal`]: renewing the credential by itself in its last month, over the Internet or by
@@ -37,6 +39,7 @@ pub mod addresses;
 pub mod alerts;
 pub mod backups;
 pub mod beacons;
+pub mod by_radio;
 pub mod callsigns;
 pub mod compose;
 pub mod contacts;

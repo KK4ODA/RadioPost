@@ -269,3 +269,142 @@ fn a_gateway_not_taking_applications_and_a_busy_one_refuse() {
         "an hour on, it is taken again"
     );
 }
+
+fn seed(label: &str) -> ed25519_dalek::SigningKey {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../vectors/keys.json");
+    let keys: Json =
+        serde_json::from_str(&std::fs::read_to_string(path).expect("keys.json")).expect("JSON");
+    let k = keys["keys"]
+        .as_array()
+        .expect("keys")
+        .iter()
+        .find(|k| k["label"] == label)
+        .expect("the key");
+    let seed: [u8; 32] = unhex(k["seed_hex"].as_str().expect("hex"))
+        .try_into()
+        .expect("32");
+    ed25519_dalek::SigningKey::from_bytes(&seed)
+}
+
+/// The story's code for Lena, made at the operator's desk.
+fn lenas_code(v: &Json) -> String {
+    v["story"]
+        .as_array()
+        .expect("story")
+        .iter()
+        .find(|s| s["request"]["path"] == "/office/codes")
+        .and_then(|s| s["response"]["body"]["code"].as_str())
+        .expect("a code")
+        .to_owned()
+}
+
+#[test]
+fn the_applicant_writes_each_apply_and_reads_each_applied_as_rp3_says() {
+    use radiopost::session::applicant::{Applicant, ApplyConfig, ApplyEvent, Asking};
+    let v = vectors();
+    let ruth = seed("device:ruth");
+    let lena = seed("device:lena");
+    let id: [u8; 16] = unhex("eb6087150165f8400cc27e6dddda6ec5")
+        .try_into()
+        .expect("16");
+    let calls = [
+        (
+            "APPLY, a new application",
+            "N7CALL",
+            Asking::New {
+                address: "ruth@radiopost.org".into(),
+                operator: "N7CALL".into(),
+                name: Some("Ruth Bell".into()),
+                code: None,
+                device: Box::new(ruth.clone()),
+            },
+            "APPLIED, pending",
+        ),
+        (
+            "APPLY, asking after an application",
+            "N7CALL",
+            Asking::After(id),
+            "APPLIED, approved",
+        ),
+        (
+            "APPLY, with a code's tag",
+            "N6CALL",
+            Asking::New {
+                address: "lena@radiopost.org".into(),
+                operator: "N6CALL".into(),
+                name: None,
+                code: Some(lenas_code(&v)),
+                device: Box::new(lena.clone()),
+            },
+            "APPLIED, approved at once",
+        ),
+    ];
+    let fingerprint = v["fingerprints"]
+        .as_array()
+        .expect("fingerprints")
+        .iter()
+        .find(|f| f["key"] == "po:radiopost.org")
+        .and_then(|f| f["fingerprint"].as_str())
+        .expect("a fingerprint")
+        .to_owned();
+    for (apply, as_call, asking, applied) in calls {
+        let mut a = Applicant::new(ApplyConfig {
+            gateway: "KK4ODA-1".into(),
+            as_call: as_call.into(),
+            asking,
+        });
+        let want = pdu(&v, apply)["frame_hex"]
+            .as_str()
+            .expect("hex")
+            .to_owned();
+        assert_eq!(cbor::hex(&a.opening()), want, "{apply}");
+        let answer = unhex(pdu(&v, applied)["frame_hex"].as_str().expect("hex"));
+        let events = a.receive(&answer);
+        assert!(a.is_over(), "{applied}: the caller hangs up");
+        let [ApplyEvent::Applied(got)] = events.as_slice() else {
+            panic!("{applied}: {events:?}");
+        };
+        if got.status == 0 {
+            assert_eq!(got.id_text(), "ap_62CHFQFl-EAMwn5t3dpuxQ");
+            assert!(got.credential.is_none() && got.expires.is_some());
+            continue;
+        }
+        let (device, address, operator) = if as_call == "N7CALL" {
+            (&ruth, "ruth@radiopost.org", "N7CALL")
+        } else {
+            (&lena, "lena@radiopost.org", "N6CALL")
+        };
+        let device = device.verifying_key().to_bytes();
+        let checked = got
+            .check(&device, address, operator, got.time)
+            .expect("the credential checks");
+        assert_eq!(checked.fingerprint, fingerprint, "{applied}");
+        assert!(
+            got.check(&[0; 32], address, operator, got.time).is_err(),
+            "{applied}: another device's credential is refused"
+        );
+        let mut forged = got.clone();
+        forged.keys = vec![[9; 32]];
+        assert!(
+            forged.check(&device, address, operator, got.time).is_err(),
+            "{applied}: a credential no handed-over key signed is refused"
+        );
+    }
+}
+
+#[test]
+fn an_older_gateway_answering_malformed_takes_no_applications() {
+    use radiopost::session::applicant::{Applicant, ApplyConfig, ApplyEvent, Asking};
+    let mut a = Applicant::new(ApplyConfig {
+        gateway: "KK4ODA-1".into(),
+        as_call: "N7CALL".into(),
+        asking: Asking::After([1; 16]),
+    });
+    let error = Value::int_map(vec![
+        (0, Value::Uint(radiopost::pdu::kind::ERROR)),
+        (1, Value::Uint(u64::from(ErrorCode::Malformed.code()))),
+    ]);
+    let events = a.receive(&radiopost::pdu::frame(&error).expect("a frame"));
+    assert_eq!(events, vec![ApplyEvent::NotTaken]);
+    assert!(a.is_over());
+}

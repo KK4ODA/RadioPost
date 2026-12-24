@@ -247,6 +247,29 @@ fn refresh_keys(
     let _ = ctx.store.change(|s| s.learn.clear());
 }
 
+/// Its own post office's keys fetched now and kept, when none are held yet: a gateway called just
+/// after it starts, before [`refresh_keys`] has run, needs them to hand an applicant (RP-3
+/// §5.12). Whether they are held now.
+pub(crate) fn own_keys_now(
+    settings: &Settings,
+    store: &Shared,
+    own: &str,
+    credential: &[u8],
+) -> bool {
+    if store.lock().keys.contains_key(own) {
+        return true;
+    }
+    let source = Source {
+        resolver: &settings.resolver,
+        url: settings.post_offices.get(own).map(String::as_str),
+        own_credential: Some(credential),
+    };
+    match keys::fetch(own, &source, now()) {
+        Ok(found) => store.change(|s| keys::keep(&mut s.keys, found)).is_ok(),
+        Err(_) => false,
+    }
+}
+
 /// RP-5 §4.4, RP-7 §5: the gateway lists of the post offices it trusts, fetched every six hours
 /// while it has partners, each checked with that post office's keys: where the partners' windows
 /// are read, kept for when the Internet is down. A list that cannot be fetched or checked keeps

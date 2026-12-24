@@ -10,6 +10,7 @@
 //! * [`called::Called`]: a client that answers a call, station to station (RP-3 §10).
 //! * [`gateway::Gateway`]: a gateway, carrying the session to the user's post office.
 
+pub mod applicant;
 pub mod called;
 pub mod client;
 pub mod gateway;
