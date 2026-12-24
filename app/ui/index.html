@@ -19,6 +19,7 @@
       <span id="who"></span>
       <select id="who-pick" class="narrow" aria-label="Callsign" title="The callsign this client works as: the account whose mail it shows and writes, and the callsign it calls and listens as. Change it between sessions" hidden></select>
     </div>
+    <button class="quiet" id="sign-out" title="Sign out of this account: the next person chooses their own account and types its passcode. Ten minutes with nothing done signs out by itself" hidden>Sign out</button>
     <div class="mini" id="mini" role="status" hidden><span class="mini-rings" id="mini-rings"></span><span id="mini-pct"></span></div>
     <div class="state" id="state" data-state="idle" title="What the station is doing">Idle</div>
     <div class="update" id="update" role="status" hidden>
@@ -26,6 +27,37 @@
       <button class="primary" id="update-go"></button>
     </div>
   </header>
+
+  <section class="signin" id="signin" aria-labelledby="signin-head" hidden>
+    <div class="signin-box">
+      <h1 id="signin-head">Who is using RadioPost?</h1>
+      <p class="note">This computer is shared: each account opens with its own passcode.</p>
+      <ul class="signin-list" id="signin-list" role="listbox" aria-label="Accounts on this computer"></ul>
+      <form class="card" id="signin-form" hidden>
+        <p class="signin-who" id="signin-who"></p>
+        <label title="This account's passcode">Passcode <input type="password" name="passcode" autocomplete="current-password" required></label>
+        <div class="row">
+          <button class="primary" type="submit" title="Open this account">Sign in</button>
+          <button class="quiet" type="button" id="signin-back" title="Choose another account">Back</button>
+        </div>
+      </form>
+      <button class="quiet" type="button" id="adduser-open" title="A user of this station who has no account on this computer yet: with the code the station's operator made for them in RadioPost Gateway, Users">Add a user here</button>
+      <form class="card" id="adduser" hidden>
+        <h2>Add a user here</h2>
+        <p class="note">The station's operator makes a code in RadioPost Gateway, Users. The account gets a key of its own on this computer, sealed with the passcode typed here.</p>
+        <label title="The user's name, shown in the list of accounts">Name <input name="name" required autocomplete="off"></label>
+        <label title="The user's callsign, as on their licence">Callsign <input name="operator" required spellcheck="false" autocomplete="off"></label>
+        <label title="The user's address at the station's post office, in lowercase">Address <input name="address" required spellcheck="false" autocapitalize="none" autocomplete="off"></label>
+        <label title="The one-time code from RadioPost Gateway, Users">Code <input name="code" required spellcheck="false" autocomplete="off"></label>
+        <label title="Six characters at least. Nobody can recover it: a forgotten passcode means a new code and adding the user again">Passcode <input type="password" name="passcode" required minlength="6" autocomplete="new-password"></label>
+        <label title="The same passcode again">Passcode again <input type="password" name="again" required minlength="6" autocomplete="new-password"></label>
+        <div class="row">
+          <button class="primary" type="submit" title="Enroll the user at the station's post office and open their account">Add and sign in</button>
+          <button class="quiet" type="button" id="adduser-cancel">Cancel</button>
+        </div>
+      </form>
+    </div>
+  </section>
 
   <div class="frame">
     <nav class="side" id="side" aria-label="Folders">
@@ -991,6 +1023,22 @@
           <div class="row" id="callsign-tools">
             <button class="quiet" type="button" id="callsign-add" title="Work another callsign from this computer, such as a club callsign: it has its own account, credential and mail, and you choose it from the list at the top. Enroll it with its own code, or apply for it">Add another callsign</button>
             <button class="quiet danger" type="button" id="callsign-remove" title="Take this callsign off this computer: its home and its credential, which stays good at the post office until it runs out or is revoked. Only when it holds no mail: empty its folders and trash first" hidden>Remove this callsign</button>
+          </div>
+        </form>
+        <form class="card" id="share">
+          <h2>Share this computer</h2>
+          <p id="share-state"></p>
+          <div id="share-fields" hidden>
+            <p class="note" id="share-note"></p>
+            <div id="share-codes"></div>
+            <div class="row">
+              <button class="primary" type="submit" id="share-go"></button>
+              <button class="quiet" type="button" id="share-cancel">Cancel</button>
+            </div>
+          </div>
+          <div class="row" id="share-tools">
+            <button type="button" id="share-open" title="Each account on this computer gets a passcode, and RadioPost opens on Who is using RadioPost? so that the station's users can read their own mail here and nobody else's"></button>
+            <button class="quiet" type="button" id="adduser-here" title="Add a user of this station with the code made for them in RadioPost Gateway, Users" hidden>Add a user here</button>
           </div>
         </form>
         <div class="card">

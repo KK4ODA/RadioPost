@@ -374,7 +374,7 @@ macOS are not run.
 | A3 | The right passcode opens that account alone: its mail and settings are served, choosing another account is refused, and signing out makes every account's routes refused again. |
 | A4 | A user added with a code has a device key unlike every other home's, its credential names that key, and its address list is its own. A code not issued by the station's post office enrolls nobody and leaves no home. |
 | A5 | A user signed in at the station, sent a message by the operator, calls the station's gateway over the local link: the message arrives, and the pickup the post office records is signed by the user's own key. |
-| A6 | Five wrong passcodes in a row: the sixth try within 30 s is refused without being checked; after the wait the right passcode opens the account, and the wait doubles after five more wrong ones. |
+| A6 | Five wrong passcodes in a row: the sixth try within 30 s is refused without being checked, the right passcode too; five more wrong ones after the wait make the next wait 60 s; the right passcode after a wait opens the account and starts the count again. |
 | A7 | Ten minutes with no request from a person, or **Sign out**: back to **Who is using RadioPost?**, and nothing in the program can sign as that account (the renewal, a call and the API all fail) until the passcode is typed again. |
 | A8 | Turning sharing off asks every passcode and refuses with one wrong; once off, each home holds its `device.key` again, the same seed as before, and the app is as before. |
 | A9 | With sharing off, nothing changes: every existing test of the client and the station passes unchanged. |

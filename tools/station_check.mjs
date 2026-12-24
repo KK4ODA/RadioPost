@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-// Checks RadioPost Gateway's station window (docs/design/10-station-mode.md §6, §8, §10 and §12, W1 to W13) in
+// Checks RadioPost Gateway's station window (docs/design/10-station-mode.md §6, §8, §10, §12 and §14, W1 to W14) in
 // headless Chromium against a real `radiopost-gateway panel` on an empty folder, with the real
 // `radiopost` client enrolling and applying at the station's post office. Nothing reaches the
 // Internet: the station's name is 127.0.0.1, so no hosts line is needed.
@@ -347,6 +347,64 @@ try {
   check("W13", madeWifi.status() === 200 && composed.status() === 200 && saidWifi.includes("Wi-Fi")
     && anaState.counts && anaState.counts.outbox === 0 && anaState.counts.sent > 0,
     `station made: ${madeWifi.status()}; said: ${JSON.stringify(saidWifi)}; composed: ${composed.status()}; counts: ${JSON.stringify(anaState.counts)}`);
+
+  // W14: accounts at the station's computer (design 10 §13): Lena shares her client, adds Ruth
+  // with a code from the Users page, and each signs in with a passcode of their own
+  const ruthCard = await (await wpost("/api/users/code",
+    {address: "ruth@wifi.n0call.org", operator: "KK4ODA"})).json();
+  await apage.goto(`http://127.0.0.1:${anaPort}/`);
+  // the accounts are listed once the page has read the state
+  await apage.waitForFunction(() => document.querySelector("#who").textContent.includes("@"));
+  await apage.click("#setup-open");
+  await apage.click("#share-open");
+  await apage.fill('#share-codes input[name="p1"]', "lena-pass");
+  await apage.fill('#share-codes input[name="p1again"]', "lena-pass");
+  await apage.click("#share-go");
+  await apage.waitForSelector("#signin:not([hidden])", {timeout: 15000});
+  const listed = await apage.locator("#signin-list").innerText();
+  await apage.click("#adduser-open");
+  await apage.fill('#adduser input[name="name"]', "Ruth");
+  await apage.fill('#adduser input[name="operator"]', "KK4ODA");
+  await apage.fill('#adduser input[name="address"]', "ruth@wifi.n0call.org");
+  await apage.fill('#adduser input[name="code"]', ruthCard.code || "");
+  await apage.fill('#adduser input[name="passcode"]', "ruth-pass");
+  await apage.fill('#adduser input[name="again"]', "ruth-pass");
+  await apage.click('#adduser button[type="submit"]');
+  await apage.waitForSelector("#sign-out:not([hidden])", {timeout: 30000});
+  const asRuth = await (await apage.request.get(`http://127.0.0.1:${anaPort}/api/state`)).json();
+  const signIn = async (who, passcode) => {
+    await apage.click("#sign-out");
+    await apage.waitForSelector("#signin:not([hidden])", {timeout: 15000});
+    await apage.locator("#signin-list button", {hasText: who}).click();
+    await apage.fill('#signin-form input[name="passcode"]', passcode);
+    await apage.click('#signin-form button[type="submit"]');
+    await apage.waitForSelector("#sign-out:not([hidden])", {timeout: 15000});
+  };
+  const callAndWait = async (done) => {
+    await apage.fill("#callsign", "N0CALL-13");
+    await apage.click("#call");
+    let st = {};
+    for (let i = 0; i < 60; i++) {
+      await apage.waitForTimeout(500);
+      st = await (await apage.request.get(`http://127.0.0.1:${anaPort}/api/state`)).json();
+      if (st.activity && st.activity.state === "idle" && done(st)) break;
+    }
+    return st;
+  };
+  await signIn("WD5EMA", "lena-pass");
+  await anaApi("/api/compose", {to: "ruth@wifi.n0call.org", subject: "Shelter list",
+    body: "The shelter list is on the board by the door.\n"});
+  const lenaSent = await callAndWait((st) => st.counts.outbox === 0);
+  await signIn("Ruth", "ruth-pass");
+  const ruthState = await callAndWait((st) => st.counts.inbox > 0);
+  const ruthInbox = await (await apage.request.get(`http://127.0.0.1:${anaPort}/api/folder?name=inbox`)).json();
+  const ruthSent = await (await apage.request.get(`http://127.0.0.1:${anaPort}/api/folder?name=sent`)).json();
+  const menuHidden = await apage.locator("#who-pick").evaluate((e) => e.hidden);
+  check("W14", listed.includes("WD5EMA") && asRuth.signed_in && asRuth.me
+    && asRuth.me.address === "ruth@wifi.n0call.org" && lenaSent.counts.outbox === 0
+    && Array.isArray(ruthInbox) && ruthInbox.some((m) => m.subject === "Shelter list")
+    && Array.isArray(ruthSent) && ruthSent.length === 0 && menuHidden,
+    `listed: ${JSON.stringify(listed)}; added as ${asRuth.me && asRuth.me.address}; Lena's outbox ${lenaSent.counts && lenaSent.counts.outbox}; Ruth's inbox ${JSON.stringify((ruthInbox || []).map?.((m) => m.subject))}, sent ${ruthSent.length}, inbox count ${ruthState.counts && ruthState.counts.inbox}; no callsign menu: ${menuHidden}`);
 
   // W8: a gateway without a post office of its own
   const plain = join(scratch, "plain");
