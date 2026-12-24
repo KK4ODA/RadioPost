@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Accepted (the author, 2026-12-24); being built |
-| **Version** | 0.5.1 |
+| **Version** | 0.6.0 |
 | **Updated** | 2026-12-24 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
@@ -241,6 +241,59 @@ multicast here; Windows and macOS are not run.
 | L6 | A client enrolled at a station made with a plain name (hosts files) still carries mail after this change. |
 | W12 | In the client's Getting started, **A station near me** lists the station, the card's fingerprint is asked for, and with a code the user ends enrolled and sees the post office in Setup. |
 
+## 11. The local link on the station's Wi-Fi
+
+A user's laptop on the station's network collects and sends mail through the station's gateway
+with no radio: the author's decision D2 (2026-12-24). Today the gateway's local link (RP-4's
+loopback channel inside the gateway's process) answers only the RadioPost app on the station's
+own computer, at `127.0.0.1:8622`. A station's gateway now also answers it on every interface at
+port **8623**, while the station's post office runs.
+
+**Why another port.** The loopback end keeps `127.0.0.1:8622`, so nothing changes for a gateway
+that is not a station or for the station's own computer. A listening socket on `0.0.0.0:8622`
+cannot sit beside one on `127.0.0.1:8622` (Linux refuses the second bind), and the link starts
+once a process, before the operator may make the station; a second port is opened when the
+station's post office starts and stays open for the process. Both ends are the same station of
+the channel, so a laptop and the station's own app see the same gateway. The port moves with
+`RADIOPOST_STATION_LINK_PORT` (`0` for none), as 8622 does with `RADIOPOST_LOCAL_LINK_PORT`; both
+programs read it, so it needs no announcement.
+
+**How the client finds it.** The client knows its post office's base URL. When that URL is plain
+`http://` and its host is a `.local` name (resolved by the client itself, §9) or resolves to a
+private, link-local or loopback address, the client asks port 8623 there for its `hello`, as it
+asks `127.0.0.1:8622`; a `hello` that names a gateway (`rpmi::local_link::gateway_of`) makes a
+gateway call to that callsign go there, with no dial, no scan and no bandwidth. The station's own
+computer finds 8622 first. A client whose post office is on the Internet (`https://`, or a public
+address) never asks: it would send a connection attempt to a server that is no station.
+
+**What it lets in.** Anyone on the Wi-Fi can open the link, as anyone in range can call the
+gateway by radio. A call over it is an ordinary gateway session (RP-3): mail moves only with a
+credential the post office issued and the caller's own signature, and a caller with none can only
+apply (design 09), which the operator decides. The channel never connects two hosts of the same
+station, so a laptop that claims the gateway's callsign does not receive another laptop's call:
+only the gateway's end, on loopback, answers calls to it. The link carries one session at a time
+(`max_links` 1): a second laptop is told the station is busy, as on the air. Nothing on the link
+is on the air, and nothing is encrypted: the Wi-Fi's own password is what keeps outsiders off it.
+
+**The firewall.** Windows asks once whether RadioPost Gateway may listen on private networks; the
+station's post office (8770) already asks the same. The guide says to allow it on Private, never
+on Public.
+
+## 12. Pass criteria for the local link on the Wi-Fi
+
+Fixed before the build. N1 to N5 are tests (`core/gateway/tests/station_link.rs`, the client's
+own); W13 is a step of `tools/station_check.mjs`. The tests reach the station by an address of the
+machine other than loopback where it has one; Windows and macOS are not run.
+
+| | Criterion |
+|---|---|
+| N1 | Once a station's post office runs in a program that offers the local link, port 8623 answers a `hello` on an address other than loopback, naming the gateway. A gateway that is not a station listens on 8623 nowhere; 8622 stays on loopback alone. |
+| N2 | A client enrolled at the station, with no radio modem that answers, finds the gateway from its post office's base URL and carries mail both ways by a gateway call over 8623. |
+| N3 | A call over 8623 with a credential the station's post office did not issue moves no mail (the session is refused as on the air). |
+| N4 | A second host on 8623 that claims the gateway's callsign and listens does not receive a laptop's call; the gateway does. |
+| N5 | The client asks 8623 only for a plain `http://` base URL whose host is `.local` or private, link-local or loopback: never for `https://`, never for a public address (a unit test of the rule). |
+| W13 | In the client's panel, with the post office at a station whose gateway answers, picking the station's gateway says it is reached over the station's network with no radio, and **Call** delivers a queued message. |
+
 ## Change log
 
 | Version | Date | Change |
@@ -251,3 +304,4 @@ multicast here; Windows and macOS are not run.
 | 0.4.0 | 2026-12-24 | Starting with the computer, backups to a folder and restore (§7); criteria B1 to B6, W9 to W11 and S1 (§8), fixed before the build. |
 | 0.5.0 | 2026-12-24 | A station near me: the `.local` name, multicast DNS and the service the client lists (§9); criteria L1 to L6 and W12 (§10), fixed before the build. |
 | 0.5.1 | 2026-12-24 | §9, §10 as built: the announcement includes loopback, so a client on the station's own computer finds it, and the tests run there. |
+| 0.6.0 | 2026-12-24 | The local link on the station's Wi-Fi: port 8623 on every interface while the station runs, found from the post office's base URL (§11); criteria N1 to N5 and W13 (§12), fixed before the build. |
