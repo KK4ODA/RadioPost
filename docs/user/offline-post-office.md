@@ -91,10 +91,19 @@ join. Each computer needs it once. Users can also bring their computers to the s
 
 **A correct clock.** Credentials have a start and an end, so every computer's clock must be right
 to within a few minutes. With no Internet to set the time, install
-[Aether Time](https://github.com/KK4ODA/Aether-Time) on the station's computer and on each user's:
-it was written to keep a radio station's clock right without the Internet. Set each user's clock
-before they enroll. (How Aether Time sets the clock, and which systems it runs on, is not in this
-guide yet.)
+[Aether Time](https://github.com/KK4ODA/Aether-Time) on the station's computer. It runs on
+Windows, macOS and Linux (a Raspberry Pi too), as a service that sets the clock, and takes time
+from a GPS receiver (serial, USB, Bluetooth or over the network), from gpsd, or from the DT of
+FT8 and FT4 decodes. While the computer is still online it learns the GPS receiver's delay; if
+every source is lost it keeps correcting from the clock's measured drift. Install it, connect the
+GPS and let it learn while you still have the Internet. Its downloads are on its
+[releases page](https://github.com/KK4ODA/Aether-Time/releases); the Windows installer is not
+code-signed yet, so SmartScreen may warn (**More info**, **Run anyway**).
+
+The station's Aether Time can then give the time to the users' computers on the local network:
+tick **Settings**, **Time server for your network** in it, and point each user's computer at the
+station's address as its NTP server (Aether Time's README says how, Windows included). Set each
+user's clock before they enroll.
 
 ## 3. The post office's address
 
@@ -453,6 +462,6 @@ later was answered. On the air a call's tries are seconds apart, so it should no
 
 | Version | Date | Changes |
 |---|---|---|
-| 0.3.0 | 2026-12-24 | Aether Time recommended for the clocks in sections 2 and 9. |
+| 0.3.0 | 2026-12-24 | Aether Time recommended for the clocks in sections 2 and 9: what it takes time from, its holdover, and the station serving time to the users' computers. |
 | 0.2.0 | 2026-12-24 | The Windows steps written out (folder, hosts file, firewall and private network, `curl.exe`, a scheduled task that runs on battery and past three days, sleep, codes, backups), all marked not run. |
 | 0.1.0 | 2026-12-24 | First draft: a post office and a gateway on one computer with no Internet, its address by a name in the hosts files, the steps run on Linux with a simulated channel, and what was not tried. |
