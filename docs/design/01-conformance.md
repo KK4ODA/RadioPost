@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | **Status** | Draft |
-| **Version** | 0.11.1 |
-| **Updated** | 2026-11-19 |
+| **Version** | 0.12.0 |
+| **Updated** | 2026-12-24 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | **Follows** | [The detailed design](00-detailed-design.md), §7 |
@@ -151,6 +151,7 @@ RP-0 §3: RP-1, RP-2 §2, §3, §4, §5, RP-3 gateway side, RP-5 §5 as the call
 | G-08 | Renewal by radio (RP-3 §5.8, RP-5 §6.2). | `api-account` |
 | G-09 | Which post offices it trusts: by DNS, one hop of lists, blocked ones unknown (RP-1 §7.3). | `dns` |
 | G-10 | A gateway that scans: its record lists the dials it scans, each with the modem's `scan_s`; it stops the scan for a call in a partner's window and starts it again after; an end it did not ask for is not undone (RP-4 §4.2, RP-5 §4.4, RP-7 §5). | `rpmi-conversations` |
+| G-11 | Applications by radio: an `APPLY` with a code's tag is approved in the same call with a credential that checks against the keys `APPLIED` carries and names the account, callsign and device sent; asking after it by ID gets the same; the code a second time, from another device, is `not-authorized`; an `APPLY` that both applies and asks after is `malformed`; one signed for another gateway is `signature-invalid`; four applications without a code from one callsign wait (`pending`, with `expires`) and the fifth within the hour is `busy` (RP-3 §5.11, §5.12; RP-5 §6.11). | `applications-radio` |
 
 ### 3.3 A forwarding gateway
 
@@ -235,6 +236,7 @@ RP-0 §3: RP-4, the adapter's side.
 | 4 | F-01 to F-06 (built; F-01 and F-05's calls wait for partners' windows, so they run with `--slow`; the gateway's driver gains `partner`, `window`, `register` and `forward`). | Forwarding gateway |
 | 5 | A-05, and A-01 to A-04 for each new adapter. | More adapters |
 | W50 | A-06 (built: run on the simulated adapter with a scanning modem, shared and not, and passed over by every adapter that does not scan). C-13 and G-10 next: the test post office serving a gateway list, and the test adapter's stations hearing each other only on the same dial. | Scanning |
+| Design 09 | G-11 (built, shown failing on three planted faults: no hourly limit, no keys in `APPLIED`, an `APPLY` with both forms taken as asking after). The tester builds `APPLY` from RP-3's table with the core encodings, none of the session engines. | Enrolling by radio |
 
 ---
 
@@ -269,3 +271,4 @@ RP-0 §3: RP-4, the adapter's side.
 | 0.10.0 | 2026-11-15 | §7: the public test service built (wishlist W43): what it checks, and what it leaves to this tester. |
 | 0.11.0 | 2026-11-17 | Gateways that scan (wishlist W50, RP-4 1.1.0 §4.2, RP-5 1.1.0 §4.4): A-06 built, shown failing on a planted fault; C-13 and G-10 outlined, with what the tester needs for them. |
 | 0.11.1 | 2026-11-19 | §3.1: a client's part of RP-1 and RP-3 as RP-0 1.2.0 §3 now names it (D43). |
+| 0.12.0 | 2026-12-24 | G-11, applications by radio (RP-3 §5.11, §5.12; [enrolling by radio](09-enrolling-by-radio.md)): built and shown failing on three planted faults. |

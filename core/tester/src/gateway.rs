@@ -441,7 +441,10 @@ impl Run<'_> {
         Ok(Gateway { _running: running })
     }
 
-    fn world(&self, test: &str) -> Result<(TestOffice, TestAdapter, Gateway, Peer), String> {
+    pub(crate) fn world(
+        &self,
+        test: &str,
+    ) -> Result<(TestOffice, TestAdapter, Gateway, Peer), String> {
         let office = TestOffice::start(&self.offices)?;
         let adapter = TestAdapter::new(4096)?;
         let gw = self.gateway(test, &office, adapter.program_at, GATEWAY, &[])?;
