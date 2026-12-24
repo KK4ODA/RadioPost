@@ -23,6 +23,8 @@ tauri-plugin-dialog = "2"
 tauri-plugin-updater = "2"
 # the window opens where, and as large as, the operator left it
 tauri-plugin-window-state = "2"
+# Start with the computer (design 10 §7): the system's entry that starts it at sign-in
+tauri-plugin-autostart = "2"
 # the configuration Tauri builds into the program, its plugins' among it
 serde_json = "1"
 radiopost-update = { path = "../../../core/update" }

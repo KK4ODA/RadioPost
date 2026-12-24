@@ -14,9 +14,10 @@
 use std::collections::BTreeMap;
 use std::io::Read;
 use std::net::SocketAddr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use radiopost::base64url;
 use serde_json::{Value, json};
@@ -65,7 +66,14 @@ pub struct Panel {
     /// The manual and the licences the release installed (`radiopost_update::docs`): beside the
     /// program, or among the desktop application's resources ([`Panel::with_docs`]).
     docs: Option<PathBuf>,
+    /// The system's start-at-sign-in entry, which only the desktop application can read and set
+    /// ([`Panel::with_start_at_login`]); `None` in the headless panel, which shows no box.
+    start_at_login: Option<StartAtLogin>,
 }
+
+/// Reads (given `None`) or sets the system's entry that starts the gateway when the operator signs
+/// in, answering whether it is set (design 10 §7).
+pub type StartAtLogin = Arc<dyn Fn(Option<bool>) -> Result<bool, String> + Send + Sync>;
 
 /// A callsign as RP-1 writes one: letters and digits, a `/` part or a `-` SSID allowed.
 pub(crate) fn callsign_ok(c: &str) -> bool {
@@ -90,7 +98,16 @@ impl Panel {
                 &radiopost_update::channel(),
             ),
             docs: radiopost_update::docs::beside_program(),
+            start_at_login: None,
         }
+    }
+
+    /// The same panel, with **Start with the computer** read and set through `hook` (the desktop
+    /// application's autostart).
+    #[must_use]
+    pub fn with_start_at_login(mut self, hook: StartAtLogin) -> Panel {
+        self.start_at_login = Some(hook);
+        self
     }
 
     /// The same panel, opening the manual and the licences from `dir`: the desktop application's
@@ -173,13 +190,26 @@ impl Panel {
             return;
         }
         let mut body = String::new();
-        let _ = request.as_reader().take(1 << 20).read_to_string(&mut body);
+        // a station's backup comes whole to /api/restore (design 10 §7)
+        let limit = if path == "/api/restore" {
+            1 << 30
+        } else {
+            1 << 20
+        };
+        let _ = request.as_reader().take(limit).read_to_string(&mut body);
         let body: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
+        let dir = self.runner.dir();
         // the station's own post office's users (design 10 §3)
         let answer = if path == "/api/users" || path.starts_with("/api/users/") {
-            crate::home::users(self.runner.dir(), &method.to_string(), path, &body)
+            crate::home::users(dir, &method.to_string(), path, &body)
         } else if method == Method::Post && path == "/api/station" {
-            crate::home::make_here(self.runner.dir(), &body)
+            crate::home::make_here(dir, &body)
+        } else if method == Method::Post && path == "/api/restore" {
+            crate::home::restore_here(dir, &body)
+        } else if path == "/api/backup" || path == "/api/backup/now" {
+            Self::backup_api(dir, &method, path, &body)
+        } else if path == "/api/start-at-login" {
+            self.start_at_login_api(&method, &body)
         } else {
             self.api(&method, path, query, &body)
         };
@@ -213,6 +243,40 @@ impl Panel {
         Response::from_string(text)
             .with_header(Header::from_bytes("Content-Type", *kind).expect("a header"))
             .with_header(Header::from_bytes("Cache-Control", "no-store").expect("a header"))
+    }
+
+    /// The Backups box (design 10 §7): `GET` its state, `POST` a folder and passphrase, and
+    /// `POST /api/backup/now`. Station mode only.
+    fn backup_api(dir: &Path, method: &Method, path: &str, body: &Value) -> Result<Value, String> {
+        if crate::home::running(dir).is_none() {
+            return Err("this gateway runs no post office of its own".into());
+        }
+        if *method == Method::Get {
+            return Ok(crate::backup::state(dir));
+        }
+        if path == "/api/backup/now" {
+            let now = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs());
+            return crate::backup::now(dir, now);
+        }
+        let passphrase = body["passphrase"].as_str();
+        crate::backup::set(dir, text(body, "folder"), passphrase)?;
+        Ok(crate::backup::state(dir))
+    }
+
+    /// **Start with the computer** (design 10 §7): `{available: false}` in the headless panel,
+    /// else whether the system's entry is set; `POST {on}` sets or removes it.
+    fn start_at_login_api(&self, method: &Method, body: &Value) -> Result<Value, String> {
+        let Some(hook) = &self.start_at_login else {
+            return Ok(json!({"available": false}));
+        };
+        let on = if *method == Method::Post {
+            hook(Some(body["on"].as_bool().ok_or("on: true or false")?))?
+        } else {
+            hook(None)?
+        };
+        Ok(json!({"available": true, "on": on}))
     }
 
     /// Settings change only while the gateway is stopped: it holds them while it answers.

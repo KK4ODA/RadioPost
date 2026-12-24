@@ -30,6 +30,7 @@
         <div class="row">
           <button class="primary" id="setup-go" title="A gateway that carries sessions to post offices on the Internet">Set up the gateway</button>
           <button id="station-go" title="A gateway with its own post office on this computer, for a station with no Internet: you make your users' codes and approve their applications here" hidden>Set up a station with no Internet</button>
+          <button id="restore-go" title="Put back a station from a backup file made by its Backups box, with its passphrase: the same post office, accounts and mail" hidden>Restore a station from a backup</button>
         </div>
       </div>
 
@@ -114,6 +115,15 @@
           <tbody id="code-rows"></tbody>
         </table></div>
         <p class="empty" id="codes-empty">None.</p>
+        <h2 title="A copy of the whole station, its post office included, sealed with your passphrase, written to a folder once a day: a USB stick or a second disk. The folder keeps the newest seven">Backups</h2>
+        <p id="backup-state"></p>
+        <form class="row" id="backup-form">
+          <input name="folder" required placeholder="D:\RadioPost backups" title="A folder on a USB stick or a second disk, as a whole path" autocomplete="off" spellcheck="false">
+          <input name="passphrase" type="password" placeholder="Passphrase" title="12 characters or more. Write it down and keep it with the stick: without it a backup cannot be read. Leave both empty to keep the one set" autocomplete="new-password">
+          <input name="again" type="password" placeholder="Passphrase again" title="The same passphrase again" autocomplete="new-password">
+          <button type="submit" title="Back up to this folder, once a day from now on">Save</button>
+          <button type="button" class="quiet" id="backup-now" title="Write a backup now">Back up now</button>
+        </form>
       </section>
 
       <section class="card" id="partners-view" hidden aria-label="Partners">
@@ -245,6 +255,9 @@
         <label class="check" title="Aether checks the band rules itself. A modem that does not needs its operator to (RP-4 §8)">
           <input type="checkbox" name="operator_checks_rules"> The modem does not check the band rules: I do
         </label>
+        <label class="check" id="station-login-row" hidden title="The system starts RadioPost Gateway when you sign in, and it answers calls, so the station comes back by itself after a power cut">
+          <input type="checkbox" name="start_at_login" checked> Start the station when this computer starts
+        </label>
         <div class="row"><button class="primary" type="submit" id="station-make">Make the station</button></div>
       </form>
       <div class="card" id="station-made" hidden>
@@ -260,6 +273,17 @@
         <p class="note">The code is shown only here, and works once. Copy it before you leave this page.</p>
         <div class="row"><button class="primary" type="button" id="station-done">Done</button></div>
       </div>
+      <form class="card" id="restore-form" hidden>
+        <h2>Restore a station from a backup</h2>
+        <p class="note">A backup file from the station's Backups box, and the passphrase it was made with. The station comes back as it was when the backup was made: the same post office, accounts and mail. Users enrolled before then reach it as before.</p>
+        <label title="The .rpbackup file, from the USB stick or the folder backups went to">Backup file
+          <input name="file" type="file" required accept=".rpbackup">
+        </label>
+        <label title="The passphrase the backup was sealed with">Passphrase
+          <input name="passphrase" type="password" required autocomplete="off">
+        </label>
+        <div class="row"><button class="primary" type="submit" id="restore-make">Restore</button></div>
+      </form>
     </section>
 
     <section id="setup" hidden>
@@ -289,6 +313,9 @@
         </label>
         <label class="check" title="Answer calls as soon as the app opens, as an unattended gateway should">
           <input type="checkbox" name="answer_at_start" checked> Answer calls when the app opens
+        </label>
+        <label class="check" id="login-row" hidden title="The system starts RadioPost Gateway when you sign in on this computer. Set at once: no need to save">
+          <input type="checkbox" id="start-at-login"> Start with the computer
         </label>
         <label class="check" title="Tell its post office whether it is on the air: listening, in a session, waiting for the modem or stopped; which of its channels it listens on; what keeps it from working fully; and the hour its last session ended. Its post office publishes this for anyone to read, and radiopost.org's gateway directory shows it. Nothing about who called or what was carried (RP-5 §5.9). Turned off, what it reported is withdrawn">
           <input type="checkbox" name="report_status" checked> Report its status to its post office, for anyone to see

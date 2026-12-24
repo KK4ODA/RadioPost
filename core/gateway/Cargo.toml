@@ -18,6 +18,8 @@ radiopost = { path = "../radiopost" }
 radiopost-api = { path = "../api" }
 radiopost-update = { path = "../update" }
 radiopost-postoffice = { path = "../postoffice" }
+# a station's backups (design 10 §7), in the post office's backup format
+zip = { version = "7", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 rpmi = { path = "../rpmi" }
 radiopost-aether = { path = "../../adapters/aether" }
 radiopost-builtin = { path = "../../adapters/builtin" }

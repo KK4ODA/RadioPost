@@ -34,6 +34,8 @@ directory, as the RadioPost Gateway app has it.
                      reached by users' computers at http://HOST:PORT/rp/v1, and a gateway
                      registered with it. It prints the code for your own account and the
                      post office key's fingerprint, which users check by voice or on paper
+  restore FILE       restore a station from its backup (design 10 §7) into this empty
+                     folder; the passphrase is read from standard input
   modem --add ADDR | --remove ADDR
                      answer on one more modem, or no longer on it (W26): one session at a
                      time, the other modems not answering while one carries a session
@@ -675,10 +677,32 @@ fn blocking(dir: &Path, a: &Args, command: &str) -> Result<(), String> {
     }
 }
 
+/// `restore FILE`: a station's backup put into this empty folder (design 10 §7), the passphrase
+/// from standard input, not the command line, which the shell keeps.
+fn restore(dir: &Path, a: &Args) -> Result<(), String> {
+    let file = a.one("restore").ok_or("restore FILE")?;
+    let data = std::fs::read(&file).map_err(|e| format!("{file}: {e}"))?;
+    let mut passphrase = String::new();
+    std::io::stdin()
+        .read_line(&mut passphrase)
+        .map_err(|e| format!("the passphrase from standard input: {e}"))?;
+    std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let written =
+        radiopost_gateway::backup::restore(dir, &data, passphrase.trim_end_matches(['\r', '\n']))?;
+    println!(
+        "restored {} files into {}; next: radiopost-gateway --dir {} serve",
+        written.len(),
+        dir.display(),
+        dir.display()
+    );
+    Ok(())
+}
+
 fn run(dir: &Path, a: &Args, command: &str) -> Result<(), String> {
     match command {
         "init" => init(dir, a),
         "station" => make_station(dir, a),
+        "restore" => restore(dir, a),
         "accounts" => {
             accounts(dir, a);
             Ok(())

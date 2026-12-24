@@ -17,6 +17,7 @@ pub use radiopost::logfile;
 /// ([`radiopost_aether::tokens`]): a program names the folder at its start, as it names its log.
 pub use radiopost_aether::tokens;
 
+pub mod backup;
 pub mod forward;
 pub mod home;
 pub mod keys;

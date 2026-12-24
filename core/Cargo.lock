@@ -1547,6 +1547,7 @@ dependencies = [
  "sha2 0.11.0",
  "tiny_http",
  "tungstenite",
+ "zip",
 ]
 
 [[package]]
