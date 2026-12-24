@@ -1531,6 +1531,12 @@ function soundsOfState(s, a) {
 
 async function refresh() {
   const s = await api("state");
+  // signed out at a shared computer, by Sign out elsewhere or ten minutes with nothing done
+  if (s.shared && !s.signed_in) {
+    location.reload();
+    return s;
+  }
+  showShared(s);
   showModem(s.modem);
   showUpdate(s.update, "RadioPost");
   showVersion(s.update, "RadioPost");
@@ -2068,7 +2074,8 @@ function showCallsigns(s) {
   const chosen = list.find((c) => c.chosen) || {id: 1};
   chosenCallsign = chosen.id;
   const pick = $("who-pick");
-  const several = list.length > 1;
+  // a shared computer works one account at a time: no menu (design 10 §13)
+  const several = list.length > 1 && !s.shared;
   pick.hidden = !several;
   $("who").hidden = several;
   const shown = JSON.stringify(list.map((c) => [c.id, callsignLabel(c)]));
@@ -2078,8 +2085,8 @@ function showCallsigns(s) {
   }
   if (document.activeElement !== pick) pick.value = String(chosen.id);
   pick.disabled = s.activity.state !== "idle";
-  $("callsign-add").hidden = !s.me;
-  $("callsign-remove").hidden = chosen.id === 1;
+  $("callsign-add").hidden = !s.me || Boolean(s.shared);
+  $("callsign-remove").hidden = chosen.id === 1 || (s.shared && !(s.signed_in && s.signed_in.user));
   $("callsign-tools").hidden = $("callsign-add").hidden && $("callsign-remove").hidden;
 }
 
@@ -8167,6 +8174,8 @@ async function start() {
     if (e.data && e.data.composed) written(true, e.data.edited).catch(() => {});
     if (e.data && e.data.said) toast(e.data.said, true);
   });
+  wireAccounts();
+  await signInFirst();
   try { notifySettings = await api("notify"); } catch { notifySettings = {}; }
   renderSounds();
   await loadAddresses();
@@ -8246,4 +8255,156 @@ function wireIssue() {
       toast(e.message, true);
     }
   });
+}
+
+// A shared computer (design 10 §13): RadioPost opens on Who is using RadioPost?, each account with
+// its own passcode; Setup's Share this computer turns it on and off, and Add a user here enrolls a
+// station user with the code made for them in RadioPost Gateway.
+let signinChosen = null;
+let sharedState = null;
+let awakeSent = 0;
+
+async function signInFirst() {
+  const s = await api("state");
+  if (!s.shared || s.signed_in) return;
+  showSignIn(s.accounts || []);
+  // a sign-in or a user added loads the page again, signed in
+  await new Promise(() => {});
+}
+
+function showSignIn(accounts) {
+  $("signin").hidden = false;
+  $("signin-form").hidden = true;
+  $("signin-list").hidden = false;
+  $("signin-list").replaceChildren(...accounts.map((a) => {
+    const name = a.name || a.operator || "New callsign, not yet enrolled";
+    const sub = a.operator ? (a.name ? `${a.operator}  ·  ${a.address}` : a.address) : "";
+    const b = el("button", {type: "button", role: "option"}, name);
+    if (sub) b.append(el("span", {class: "sub"}, sub));
+    b.addEventListener("click", () => {
+      signinChosen = a.id;
+      $("signin-who").textContent = name;
+      $("signin-list").hidden = true;
+      $("signin-form").hidden = false;
+      $("signin-form").reset();
+      $("signin-form").elements.passcode.focus();
+    });
+    return el("li", {}, b);
+  }));
+}
+
+function showShared(s) {
+  sharedState = s;
+  $("sign-out").hidden = !s.signed_in;
+  const user = Boolean(s.signed_in && s.signed_in.user);
+  $("share").hidden = user;
+  $("share-state").textContent = s.shared
+    ? "Shared: RadioPost opens on Who is using RadioPost?, and each account opens with its own passcode."
+    : "Not shared: whoever uses this computer can read every account on it.";
+  $("share-open").textContent = s.shared ? "Stop sharing…" : "Share this computer…";
+  $("adduser-here").hidden = !s.shared;
+}
+
+function openShare() {
+  const on = !sharedState.shared;
+  $("share-note").textContent = on
+    ? "A passcode for each account, six characters at least, typed twice. Nobody can recover a passcode."
+    : "Every account's passcode: each key is written back unsealed.";
+  $("share-go").textContent = on ? "Share this computer" : "Stop sharing";
+  $("share-codes").replaceChildren(...(lastCallsigns || []).flatMap((c) => {
+    const field = (name, words) => el("label", {title: `${callsignLabel(c)}: ${words}`},
+      `${callsignLabel(c)}${name.endsWith("again") ? ", again" : ""} `,
+      el("input", {type: "password", name, minlength: "6", required: "",
+                   autocomplete: on ? "new-password" : "current-password"}));
+    return on ? [field(`p${c.id}`, "its passcode"), field(`p${c.id}again`, "the same passcode again")]
+      : [field(`p${c.id}`, "its passcode")];
+  }));
+  $("share-fields").hidden = false;
+  $("share-tools").hidden = true;
+}
+
+function closeShare() {
+  $("share-fields").hidden = true;
+  $("share-tools").hidden = false;
+  $("share-codes").replaceChildren();
+}
+
+function wireAccounts() {
+  $("signin-back").addEventListener("click", () => {
+    $("signin-form").hidden = true;
+    $("signin-list").hidden = false;
+  });
+  $("signin-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const passcode = $("signin-form").elements.passcode.value;
+    try {
+      await api("sign-in", {id: signinChosen, passcode});
+      location.reload();
+    } catch (err) {
+      $("signin-form").elements.passcode.value = "";
+      toast(err.message, true);
+    }
+  });
+  const openAdd = () => {
+    $("signin").hidden = false;
+    $("adduser").hidden = false;
+    $("adduser").reset();
+    $("adduser").elements.name.focus();
+  };
+  $("adduser-open").addEventListener("click", openAdd);
+  $("adduser-here").addEventListener("click", openAdd);
+  $("adduser-cancel").addEventListener("click", () => {
+    $("adduser").hidden = true;
+    // signed in, the page is behind: the sign-in goes away again
+    if (sharedState && sharedState.signed_in) $("signin").hidden = true;
+  });
+  $("adduser").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const f = $("adduser").elements;
+    if (f.passcode.value !== f.again.value) {
+      toast("The two passcodes differ", true);
+      return;
+    }
+    try {
+      await api("add-user", {name: f.name.value, operator: f.operator.value,
+                             address: addressOf(f.address.value), code: f.code.value,
+                             passcode: f.passcode.value});
+      location.reload();
+    } catch (err) {
+      toast(err.message, true);
+    }
+  });
+  $("sign-out").addEventListener("click", async () => {
+    try { await api("sign-out", {}); } catch { /* signed out already */ }
+    location.reload();
+  });
+  $("share-open").addEventListener("click", openShare);
+  $("share-cancel").addEventListener("click", closeShare);
+  $("share").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const on = !sharedState.shared;
+    const passcodes = {};
+    for (const c of lastCallsigns || []) {
+      const field = $("share").elements[`p${c.id}`];
+      if (on && field.value !== $("share").elements[`p${c.id}again`].value) {
+        toast(`The two passcodes for ${callsignLabel(c)} differ`, true);
+        return;
+      }
+      passcodes[c.id] = field.value;
+    }
+    try {
+      await api("share", {on, passcodes});
+      location.reload();
+    } catch (err) {
+      toast(err.message, true);
+    }
+  });
+  // a person at the computer keeps the account signed in; ten minutes with nothing signs it out
+  const awake = () => {
+    if (!sharedState || !sharedState.shared || Date.now() - awakeSent < 60000) return;
+    awakeSent = Date.now();
+    api("awake", {}).catch(() => {});
+  };
+  document.addEventListener("click", awake, true);
+  document.addEventListener("keydown", awake, true);
 }
