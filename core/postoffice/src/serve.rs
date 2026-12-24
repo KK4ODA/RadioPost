@@ -1014,7 +1014,9 @@ fn header(name: &str, value: &str) -> Header {
 
 fn method_of(m: &Method) -> &'static str {
     match m {
-        Method::Get => "GET",
+        // HEAD is a GET whose body is not sent (tiny_http leaves it out): an uptime monitor asks
+        // the public documents with HEAD, and got 401 when HEAD fell to the signed-in rule
+        Method::Get | Method::Head => "GET",
         Method::Post => "POST",
         Method::Put => "PUT",
         Method::Delete => "DELETE",

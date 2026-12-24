@@ -217,6 +217,9 @@ fn a_device_enrolls_logs_in_and_the_documents_are_signed() {
         if path == "/info" {
             assert_eq!(doc["domains"], json!(["test.example"]));
         }
+        // a HEAD answers as the GET does, with no body (an uptime monitor's request)
+        let (status, empty) = http(&api, "HEAD", &format!("/rp/v1{path}"), None, None);
+        assert_eq!((status, empty.as_str()), (200, ""), "HEAD {path}");
         // RP-5 §4.6: public, with no token, and no gateway has reported yet
         if path == "/gateways/status" {
             assert_eq!(doc["status"], json!([]));
