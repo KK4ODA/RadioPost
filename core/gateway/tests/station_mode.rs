@@ -153,6 +153,11 @@ fn m1_m5_a_station_makes_a_post_office_and_a_gateway_that_log_in_to_each_other()
     let dir = scratch("station-m1");
     let (_server, at_user, at_gateway) = loopback();
     let gw = dir.join("gateway");
+    let mut bad = making(at_gateway, free_port());
+    bad.operator_address = "bad address@field.n0call.org".into();
+    let refused = home::make(&gw, &bad).expect_err("a malformed address is refused");
+    assert!(refused.contains("not an address"), "{refused}");
+    assert!(!gw.join("gateway.json").exists(), "nothing is made");
     let made = station_in(&gw, at_gateway);
     assert!(
         made.base_url.starts_with("http://radiopost-station:") && made.base_url.ends_with("/rp/v1"),
@@ -237,7 +242,32 @@ fn m1_m5_a_station_makes_a_post_office_and_a_gateway_that_log_in_to_each_other()
         .expect("listed");
     assert_eq!(me_listed["name"], "Station Operator");
     assert_eq!(me_listed["credentials"].as_array().map(Vec::len), Some(2));
+    revoke_the_operators_device(panel, &me_listed);
     runner.stop();
+}
+
+/// Revokes the operator's device as the Users list names it (in hex): the gateway's credential is
+/// left.
+fn revoke_the_operators_device(panel: SocketAddr, me_listed: &Value) {
+    let device = me_listed["credentials"]
+        .as_array()
+        .and_then(|c| c.iter().find(|c| c["gateway"] == false))
+        .map(|c| c["device"].clone())
+        .expect("the operator's device");
+    let (status, after) = panel_http(
+        panel,
+        "POST",
+        "/api/users/revoke",
+        &json!({"device": device}),
+    );
+    assert_eq!(status, 200, "{after}");
+    let left = after["accounts"]
+        .as_array()
+        .and_then(|a| a.iter().find(|x| x["address"] == "n0call@field.n0call.org"))
+        .and_then(|a| a["credentials"].as_array().cloned())
+        .expect("listed");
+    assert_eq!(left.len(), 1, "{left:?}");
+    assert_eq!(left[0]["gateway"], true);
 }
 
 /// M2: two users enrolled at the station's base URL send mail to each other through a gateway

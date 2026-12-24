@@ -149,3 +149,25 @@ details summary { cursor: pointer; margin-bottom: 8px; }
 fieldset.copies { border: 1px solid var(--line, #ccc); border-radius: 6px; padding: 8px 12px; margin: 8px 0; display: grid; gap: 6px; }
 fieldset.copies input[type=number] { width: 8em; }
 #held-view h2 + .note { margin-top: 0; }
+
+/* the station tutorial and the Users page (design 10 §5) */
+#station-setup { max-width: 720px; }
+.joined { display: flex; align-items: center; gap: 6px; margin-top: 3px; }
+.joined input { margin: 0; flex: 1; }
+#user-form .at { align-self: center; font-family: var(--mono); font-size: 13px; }
+.joined .at { color: var(--text); font-family: var(--mono); font-size: 13px; white-space: nowrap; }
+.user-card { border: 2px solid var(--text); border-radius: 8px; padding: 16px 18px; margin: 4px 0 16px;
+             max-width: 36rem; }
+.uc-station { font-weight: 700; margin: 0 0 10px; }
+.uc-code { font-size: 26px; letter-spacing: .06em; font-weight: 700; }
+.uc-blank { border-bottom: 1px solid var(--muted); min-height: 1.4em; }
+.uc-how { font-size: 13px; margin: 12px 0 8px; }
+#users-view h2 { margin-top: 14px; }
+#users-view h2:first-child { margin-top: 0; }
+@media print {
+  body { display: block; height: auto; overflow: visible; background: #fff; color: #000; }
+  body * { visibility: hidden; }
+  #user-card, #user-card * { visibility: visible; }
+  #user-card { position: absolute; left: 0; top: 0; color: #000; border-color: #000; }
+  #user-card .uc-actions { display: none; }
+}

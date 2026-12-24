@@ -184,6 +184,12 @@ pub fn make(dir: &Path, m: &Making) -> Result<Made, String> {
     if address.rsplit_once('@').map(|(_, d)| d) != Some(domain.as_str()) {
         return Err(format!("the operator's address must end in @{domain}"));
     }
+    if !radiopost_postoffice::operator::account_address(&address) {
+        return Err(format!(
+            "{address:?} is not an address the post office can make: letters, digits, . - and _ \
+             before the @"
+        ));
+    }
     let po_dir = dir.join(FOLDER);
     if po_dir.join("key.hex").exists() {
         return Err("this folder already holds a post office".into());
@@ -300,6 +306,31 @@ fn post_office_settings(
     }
 }
 
+/// What `/api/state` says of the station's post office (design 10 §5): its domain, base URL and
+/// key's fingerprint, or `null` when the gateway runs none.
+#[must_use]
+pub fn summary(dir: &Path) -> Json {
+    running(dir).map_or(Json::Null, |po| station_card(&po))
+}
+
+/// The tutorial's `POST /api/station` (design 10 §5): makes the station in `dir` and starts its
+/// post office, so that the Users page answers at once.
+///
+/// # Errors
+///
+/// The folder holds a gateway already, a value is missing or malformed, or the post office cannot
+/// start.
+pub fn make_here(dir: &Path, body: &Json) -> Result<Json, String> {
+    if Settings::load(dir).is_ok() {
+        return Err("this gateway is set up already: a station is made in an empty folder".into());
+    }
+    let making: Making =
+        serde_json::from_value(body.clone()).map_err(|e| format!("the station's details: {e}"))?;
+    let made = make(dir, &making)?;
+    start(dir)?;
+    serde_json::to_value(made).map_err(|e| e.to_string())
+}
+
 /// The Users tab's requests (design 10 §3): `GET /api/users`, and `POST /api/users/code`,
 /// `/api/users/decide` and `/api/users/revoke`, answered by the station's own post office through
 /// its operator's door in this process.
@@ -360,7 +391,16 @@ pub fn users(dir: &Path, method: &str, path: &str, body: &Json) -> Result<Json, 
             Ok(listed(&po))
         }
         ("POST", "/api/users/revoke") => {
-            admin("POST", "/revoke", json!({"device": text("device")}))?;
+            // the list names a device in hex, as the post office keeps it; its door takes
+            // base64url
+            let device = station::unhex(&text("device"))
+                .filter(|d| d.len() == 32)
+                .ok_or("a device key, in hex as the list gives it")?;
+            admin(
+                "POST",
+                "/revoke",
+                json!({"device": radiopost::base64url::encode(&device)}),
+            )?;
             Ok(listed(&po))
         }
         _ => Err(format!("no {method} {path}")),

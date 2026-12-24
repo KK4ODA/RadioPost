@@ -132,6 +132,7 @@ let formsFilled = false;
 function show(view) {
   $("station-view").hidden = view !== "station";
   $("setup").hidden = view !== "setup";
+  $("station-setup").hidden = view !== "station-setup";
 }
 
 // a newer release: said at the top, with the update or the download
@@ -204,6 +205,9 @@ function render(s) {
   if (!settings) missing = "This gateway needs a callsign and a modem before it can start.";
   else if (!s.credential) missing = "Register this gateway with a post office before you start it.";
   $("not-ready").hidden = !missing;
+  $("station-go").hidden = Boolean(settings);
+  $("users-card").hidden = !s.station;
+  if (!s.station) $("users-view").hidden = true;
   $("not-ready-text").textContent = missing;
 
   $("modem").textContent = settings
@@ -785,11 +789,126 @@ async function refreshLog() {
   if (atEnd) pre.scrollTop = pre.scrollHeight;
 }
 
+// The station's own post office's users (design 10 §5): asked every five seconds while the
+// gateway runs one, and at once after a change.
+let usersAsked = 0;
+let users = null;
+async function refreshUsers() {
+  usersAsked = Date.now();
+  try {
+    users = await api("users");
+  } catch {
+    return;
+  }
+  renderUsers(users);
+}
+
+const cell = (text, className) => {
+  const td = document.createElement("td");
+  td.textContent = text == null ? "" : text;
+  if (className) td.className = className;
+  return td;
+};
+const button = (text, title, onClick, className) => {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.textContent = text;
+  b.title = title;
+  if (className) b.className = className;
+  b.addEventListener("click", onClick);
+  return b;
+};
+
+function renderUsers(u) {
+  const people = u.accounts.length;
+  const waiting = u.applications.length;
+  $("users-count").textContent = `${people} account${people === 1 ? "" : "s"}; `
+    + (waiting ? `${waiting} application${waiting === 1 ? "" : "s"} waiting for you.`
+      : "no application waiting.");
+  $("users-count").className = waiting ? "bad" : "";
+  $("users-where").textContent = `The post office ${u.domain} answers at ${u.base_url}. `
+    + `Its key's fingerprint is ${u.fingerprint}.`;
+  $("at-domain").textContent = `@${u.domain}`;
+
+  $("application-rows").replaceChildren(...u.applications.map((a) => {
+    const tr = document.createElement("tr");
+    const how = a.by_radio ? `by radio, through ${a.by_radio}` : "on the network";
+    const actions = document.createElement("td");
+    actions.className = "nowrap";
+    const decide = (decision) => act("users/decide", {application: a.application, decision},
+      (list) => {
+        toast(decision === "approve"
+          ? `${a.address} is approved: the credential goes on their next call or check.`
+          : `${a.address}'s application is declined.`);
+        users = list;
+        renderUsers(list);
+      });
+    actions.append(
+      button("Approve", `Give ${a.address} an account for ${a.operator}`, () => decide("approve"), "primary"),
+      " ",
+      button("Decline", `Refuse ${a.address}'s application`, () => decide("decline"), "quiet"));
+    tr.append(cell(when(a.received)), cell(a.address, "mono"), cell(a.operator, "mono"),
+      cell(a.name), cell(how), actions);
+    return tr;
+  }));
+  $("application-rows").closest(".table-wrap").hidden = waiting === 0;
+  $("applications-empty").hidden = waiting > 0;
+
+  const rows = [];
+  for (const a of u.accounts) {
+    const creds = a.credentials.length ? a.credentials : [null];
+    creds.forEach((c, i) => {
+      const tr = document.createElement("tr");
+      tr.append(cell(i ? "" : a.address, "mono"), cell(i ? "" : a.name));
+      if (!c) {
+        tr.append(cell("no device enrolled", "warn"), cell(""), cell(""), cell(""));
+      } else {
+        const short = c.device.slice(0, 8);
+        const td = document.createElement("td");
+        if (!c.gateway) {
+          td.append(button("Revoke", `Revoke every credential of device ${short}…: it can no longer send or pick up mail here`,
+            () => {
+              if (!window.confirm(`Revoke device ${short}… of ${a.address}? It can no longer send or pick up mail here, until it enrolls again with a new code.`)) return;
+              act("users/revoke", {device: c.device}, (list) => {
+                toast(`Device ${short}… of ${a.address} is revoked.`);
+                users = list;
+                renderUsers(list);
+              });
+            }, "quiet danger"));
+        }
+        tr.append(cell(c.gateway ? `${c.operator} (the gateway)` : c.operator, "mono"),
+          cell(`${short}…`, "mono"), cell(day(c.expires)), td);
+      }
+      rows.push(tr);
+    });
+  }
+  $("account-rows").replaceChildren(...rows);
+
+  $("code-rows").replaceChildren(...u.codes.map((c) => {
+    const tr = document.createElement("tr");
+    tr.append(cell(c.address, "mono"), cell(c.operator, "mono"), cell(when(c.expires)));
+    return tr;
+  }));
+  $("code-rows").closest(".table-wrap").hidden = u.codes.length === 0;
+  $("codes-empty").hidden = u.codes.length > 0;
+}
+
+function showUserCard(made, name) {
+  $("uc-station").textContent = `${name ? `${name}: ` : ""}RadioPost at ${made.domain}`;
+  $("uc-address").textContent = made.address;
+  $("uc-operator").textContent = made.operator;
+  $("uc-code").textContent = made.code;
+  $("uc-base").textContent = made.base_url;
+  $("uc-fingerprint").textContent = made.fingerprint;
+  $("user-card").hidden = false;
+}
+
 let lastLogged = -1;
 async function tick() {
   try {
     const s = await api("state");
     render(s);
+    if (s.station && Date.now() - usersAsked > 5000) await refreshUsers();
     if (s.status.logged !== lastLogged) {
       lastLogged = s.status.logged;
       await refreshLog();
@@ -921,6 +1040,86 @@ $("held-open").addEventListener("click", () => {
   $("held-open").textContent = $("held-view").hidden ? "Show" : "Hide";
   refreshHeld();
 });
+$("users-open").addEventListener("click", () => {
+  $("users-view").hidden = !$("users-view").hidden;
+  $("users-open").textContent = $("users-view").hidden ? "Show" : "Hide";
+  if (!$("users-view").hidden) {
+    refreshUsers();
+    $("user-form").operator.focus();
+  }
+});
+$("user-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const f = e.currentTarget;
+  const name = f.name.value.trim();
+  const address = lowercase(`${f.local.value.trim()}@${users ? users.domain : ""}`);
+  act("users/code", {address, operator: f.operator.value.trim().toUpperCase(), name}, (made) => {
+    showUserCard(made, name);
+    f.reset();
+    refreshUsers();
+  });
+});
+$("uc-print").addEventListener("click", () => window.print());
+$("uc-close").addEventListener("click", () => { $("user-card").hidden = true; });
+
+// the tutorial (design 10 §5): the operator's callsign suggests the domain, the address and the
+// gateway's callsign until the operator types one of them
+const stationForm = $("station-form");
+const typedByHand = new Set();
+for (const name of ["domain", "local", "callsign"]) {
+  stationForm.elements[name].addEventListener("input", () => typedByHand.add(name));
+}
+function stationAt() {
+  $("station-at").textContent = `@${stationForm.elements.domain.value.trim().toLowerCase() || "…"}`;
+}
+stationForm.elements.domain.addEventListener("input", stationAt);
+stationForm.elements.operator.addEventListener("input", () => {
+  const call = stationForm.elements.operator.value.trim();
+  const f = stationForm.elements;
+  if (!typedByHand.has("domain")) f.domain.value = call ? `field.${call.toLowerCase()}.org` : "";
+  if (!typedByHand.has("local")) f.local.value = call.toLowerCase();
+  if (!typedByHand.has("callsign")) f.callsign.value = call ? `${call.toUpperCase()}-10` : "";
+  stationAt();
+});
+stationForm.addEventListener("submit", (e) => {
+  e.preventDefault();
+  const f = stationForm.elements;
+  const domain = f.domain.value.trim().toLowerCase();
+  const operator = f.operator.value.trim().toUpperCase();
+  const address = lowercase(`${f.local.value.trim()}@${domain}`);
+  $("station-make").disabled = true;
+  act("station", {
+    domain,
+    station_name: f.station_name.value.trim(),
+    operator,
+    operator_name: f.operator_name.value.trim(),
+    operator_address: address,
+    callsign: f.callsign.value.trim().toUpperCase(),
+    country: f.country.value.trim().toUpperCase() || "US",
+    grid: f.grid.value.trim(),
+    modem: f.modem.value.trim(),
+    operator_checks_rules: f.operator_checks_rules.checked,
+  }, (made) => {
+    $("sm-address").textContent = address;
+    $("sm-operator").textContent = operator;
+    $("sm-code").textContent = made.code;
+    $("sm-base").textContent = made.base_url;
+    $("sm-fingerprint").textContent = made.fingerprint;
+    stationForm.hidden = true;
+    $("station-made").hidden = false;
+    formsFilled = false;
+    tick();
+  }).finally(() => { $("station-make").disabled = false; });
+});
+$("station-go").addEventListener("click", () => {
+  stationForm.hidden = false;
+  $("station-made").hidden = true;
+  show("station-setup");
+  stationForm.elements.operator.focus();
+});
+$("station-back").addEventListener("click", () => show("station"));
+$("station-done").addEventListener("click", () => show("station"));
+
 $("setup-open").addEventListener("click", () => show("setup"));
 $("setup-go").addEventListener("click", () => show("setup"));
 $("back").addEventListener("click", () => show("station"));

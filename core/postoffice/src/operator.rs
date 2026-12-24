@@ -131,7 +131,8 @@ pub struct Issued {
 }
 
 /// RP-0 §6.2's local part for an account a post office makes, at a lowercase domain.
-fn account_address(a: &str) -> bool {
+#[must_use]
+pub fn account_address(a: &str) -> bool {
     let Some((local, domain)) = a.split_once('@') else {
         return false;
     };
