@@ -119,7 +119,7 @@ impl Http {
             base: base.trim_end_matches('/').to_owned(),
             account: Some(account),
             token,
-            agent: agent(),
+            agent: agent(base),
             limit: ANSWER_LIMIT,
         }
     }
@@ -139,7 +139,7 @@ impl Http {
             base: base.trim_end_matches('/').to_owned(),
             account: None,
             token: Arc::new(Mutex::new(None)),
-            agent: agent(),
+            agent: agent(base),
             limit: ANSWER_LIMIT,
         }
     }
@@ -282,12 +282,18 @@ impl Http {
     }
 }
 
-fn agent() -> ureq::Agent {
-    ureq::Agent::config_builder()
+/// The HTTP agent for the API at `base`. A station named `.local` is found by multicast DNS on
+/// this link, where no web proxy can reach it, so its requests go direct whatever the
+/// environment's `HTTPS_PROXY` says (design 10 §11).
+fn agent(base: &str) -> ureq::Agent {
+    let config = ureq::Agent::config_builder()
         .http_status_as_error(false)
-        .timeout_global(Some(Duration::from_secs(30)))
-        .build()
-        .into()
+        .timeout_global(Some(Duration::from_secs(30)));
+    if near::local_host(base).is_some() {
+        config.proxy(None).build().into()
+    } else {
+        config.build().into()
+    }
 }
 
 /// RP-5 §6.1: enrolls the device key `key` with a one-time code, and returns the credential.

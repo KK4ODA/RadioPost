@@ -11,7 +11,9 @@
 //! sends goes into the queue.
 //!
 //! Nothing on it is on the air, so the modem says it checks the band rules (RP-4 §8): there are
-//! none to check. It listens on loopback alone; other computers cannot reach it.
+//! none to check. It listens on loopback, and a station's gateway also on every interface at
+//! `rpmi::local_link::STATION_PORT` once its post office runs ([`widen`], design 10 §11), so the
+//! laptops on the station's network reach it too. Both ends are the app's station of the channel.
 //!
 //! It is started once a process ([`start`]): the answering loop starts again when Setup is saved,
 //! and the listening sockets stay with the process. Its `hello` names the gateway
@@ -41,6 +43,9 @@ struct Link {
 }
 
 static LINK: OnceLock<Result<Link, String>> = OnceLock::new();
+
+/// The app's end on every interface, once a station's post office has asked for it.
+static WIDE: OnceLock<Result<SocketAddr, String>> = OnceLock::new();
 
 /// Whether this program offers the local link: the gateway's own programs do ([`offer`]); a
 /// program that runs several gateways, such as a test, does not, since a computer has one.
@@ -124,4 +129,26 @@ pub fn start(callsign: &str) -> Result<(String, String), String> {
         }
         Err(e) => Err(e.clone()),
     }
+}
+
+/// Opens the app's end of the local link on every interface as well, at
+/// `rpmi::local_link::STATION_PORT`, for the laptops on a station's network (design 10 §11):
+/// once a process, by a program that offers the link ([`offer`]). The address it listens at, or
+/// why there is none.
+///
+/// # Errors
+///
+/// Not offered, turned off by either port's variable, or a port is taken.
+pub fn widen() -> Result<SocketAddr, String> {
+    if !offered() {
+        return Err("not offered by this program".into());
+    }
+    WIDE.get_or_init(|| {
+        let link = LINK.get_or_init(open).as_ref().map_err(Clone::clone)?;
+        let port = rpmi::local_link::station_port().ok_or("turned off")?;
+        link.server
+            .listen(APP, ("0.0.0.0", port))
+            .map_err(|e| format!("port {port} cannot be taken ({e})"))
+    })
+    .clone()
 }

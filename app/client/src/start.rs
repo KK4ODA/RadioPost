@@ -334,9 +334,58 @@ pub fn keys_by_id(keys: &[[u8; 32]]) -> HashMap<String, [u8; 32]> {
 #[must_use]
 pub fn local_gateway() -> Option<(String, String)> {
     let port = rpmi::local_link::port()?;
-    let at = format!("127.0.0.1:{port}");
-    let addr: std::net::SocketAddr = at.parse().ok()?;
-    // a port nobody holds refuses at once; a stranger holding it must not hold the panel
+    gateway_at(std::net::SocketAddr::from(([127, 0, 0, 1], port)))
+}
+
+/// The gateway of the station whose post office is at `base`, found on the local link it opens
+/// to its network (design 10 §11): its callsign and the address to call it at, or `None`. Asked
+/// only when [`station_host`] says the base URL is a station's on this network.
+#[must_use]
+pub fn station_gateway(base: &str) -> Option<(String, String)> {
+    let port = rpmi::local_link::station_port()?;
+    let local = radiopost_api::near::local_host(base).is_some();
+    let ip = station_host(base, |host| {
+        if local {
+            radiopost_api::near::address_of(host)
+        } else {
+            std::net::ToSocketAddrs::to_socket_addrs(&(host, port))
+                .ok()?
+                .find_map(|a| match a.ip() {
+                    std::net::IpAddr::V4(v4) => Some(v4),
+                    std::net::IpAddr::V6(_) => None,
+                })
+        }
+    })?;
+    gateway_at(std::net::SocketAddr::from((ip, port)))
+}
+
+/// The address of the station whose post office is at `base`, when it is one on this network:
+/// a plain `http://` URL whose host is a `.local` name (multicast DNS answers only on this link,
+/// whatever address it gives) or resolves to a private, link-local or loopback address, `resolve`
+/// giving the address. A post office on the Internet is never asked (design 10 §11, N5).
+pub fn station_host(
+    base: &str,
+    resolve: impl FnOnce(&str) -> Option<std::net::Ipv4Addr>,
+) -> Option<std::net::Ipv4Addr> {
+    let rest = base.strip_prefix("http://")?;
+    let authority = rest.split('/').next().unwrap_or_default();
+    let host = authority.rsplit_once(':').map_or(authority, |(h, _)| h);
+    if host.is_empty() || host.starts_with('[') {
+        return None;
+    }
+    if radiopost_api::near::local_host(base).is_some() {
+        return resolve(host);
+    }
+    let ip = match host.parse::<std::net::Ipv4Addr>() {
+        Ok(ip) => ip,
+        Err(_) => resolve(host)?,
+    };
+    (ip.is_private() || ip.is_link_local() || ip.is_loopback()).then_some(ip)
+}
+
+/// What answers a `hello` at `addr`, when it is a gateway's local link: its callsign and the
+/// address. A port nobody holds refuses at once; a stranger holding it must not hold the panel.
+fn gateway_at(addr: std::net::SocketAddr) -> Option<(String, String)> {
     std::net::TcpStream::connect_timeout(&addr, Duration::from_millis(300)).ok()?;
     let mut conn = rpmi::tcp::Connection::open(addr).ok()?;
     conn.set_timeout(Some(Duration::from_secs(2))).ok()?;
@@ -350,12 +399,30 @@ pub fn local_gateway() -> Option<(String, String)> {
     };
     conn.close();
     let callsign = rpmi::local_link::gateway_of(&said)?.to_ascii_uppercase();
-    Some((callsign, at))
+    Some((callsign, addr.to_string()))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// N5 (design 10 §12): only a station on this network is asked for its local link.
+    #[test]
+    fn only_a_station_on_this_network_is_asked_for_its_link() {
+        let lan = |_: &str| Some(std::net::Ipv4Addr::new(192, 168, 4, 1));
+        let public = |_: &str| Some(std::net::Ipv4Addr::new(2, 25, 117, 37));
+        assert!(station_host("http://radiopost-station.local:8770/rp/v1", lan).is_some());
+        // multicast DNS answers only on this link, so a .local name is this network's
+        assert!(station_host("http://radiopost-station.local:8770/rp/v1", public).is_some());
+        assert!(station_host("http://radiopost-station:8770/rp/v1", lan).is_some());
+        assert!(station_host("http://10.1.2.3:8770/rp/v1", |_| None).is_some());
+        assert!(station_host("http://169.254.7.7/rp/v1", |_| None).is_some());
+        assert!(station_host("http://127.0.0.1:8770/rp/v1", |_| None).is_some());
+        assert_eq!(station_host("https://po.radiopost.org/rp/v1", lan), None);
+        assert_eq!(station_host("http://po.example.org/rp/v1", public), None);
+        assert_eq!(station_host("http://2.25.117.37:8770/rp/v1", lan), None);
+        assert_eq!(station_host("http://unknown.local/rp/v1", |_| None), None);
+    }
 
     fn ready() -> Value {
         json!({

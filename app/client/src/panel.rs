@@ -1419,6 +1419,9 @@ impl Panel {
                     &text("domain"),
                     &text("fingerprint"),
                 )?;
+                // the station taken may answer its local link on this network: look now, not
+                // at the next round of asking
+                self.ask_modem_now();
                 Ok(json!({"said": said}))
             }
             (Method::Post, "/api/accept-key") => {
@@ -1816,6 +1819,7 @@ impl Panel {
                     &text("operator"),
                     &text("code"),
                 )?;
+                self.ask_modem_now();
                 Ok(json!({"said": said}))
             }
             "/api/post-office" => {
@@ -1824,6 +1828,7 @@ impl Panel {
                 let url = text("url");
                 store.post_office = (!url.is_empty()).then(|| url.trim_end_matches('/').to_owned());
                 store.save()?;
+                self.ask_modem_now();
                 self.state()
             }
             "/api/renew" => Ok(json!({"said": self.renew(&self.home())??})),
@@ -3156,6 +3161,20 @@ impl Panel {
     /// [`MODEM_ASK_AGAIN`] ago. Only between sessions: a `hello` to an adapter that serves one
     /// program would be turned away while a call or listening holds it, and would take a moment
     /// from that program otherwise, so the name learned before stands meanwhile.
+    /// Asks the modem told, and looks for a gateway's local link, at once: after the post office
+    /// changes, the station whose post office it is may answer on this network (design 10 §11).
+    fn ask_modem_now(&self) {
+        let told = self
+            .modem_named
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .adapter
+            .clone();
+        if !told.is_empty() {
+            self.learn_modem(&told, true);
+        }
+    }
+
     fn learn_modem(&self, adapter: &str, now: bool) {
         if lock(&self.activity).state != "idle" {
             return;
@@ -3219,7 +3238,14 @@ impl Panel {
                            "name": r["name"], "callsign": r["callsign"]})
                 })
                 .collect();
-            let local_gateway = crate::start::local_gateway();
+            // the gateway on this computer, else the station's whose post office this is, on
+            // its network (design 10 §11)
+            let local_gateway = crate::start::local_gateway().or_else(|| {
+                Store::open(&home)
+                    .ok()
+                    .and_then(|store| store.post_office.clone())
+                    .and_then(|base| crate::start::station_gateway(&base))
+            });
             let mut m = named.lock().unwrap_or_else(PoisonError::into_inner);
             if m.adapter == adapter {
                 m.asking = false;
@@ -3287,7 +3313,8 @@ impl Panel {
                "kind": m.said.as_deref().and_then(session::modem_kind),
                "radios": m.radios,
                "local_gateway": m.local_gateway.as_ref().map(|(callsign, adapter)|
-                   json!({"callsign": callsign, "adapter": adapter}))})
+                   json!({"callsign": callsign, "adapter": adapter,
+                          "here": adapter.starts_with("127.")}))})
     }
 
     /// The local link's address when `callsign` is the RadioPost Gateway on this computer.
@@ -3476,9 +3503,12 @@ impl Panel {
         let mut opts = self.station_options(adapter);
         at.clone_into(&mut opts.adapter);
         opts.fetch = fetch;
-        self.note(&format!(
-            "calling {remote} over the local link, with no radio"
-        ));
+        let how = if at.starts_with("127.") {
+            "the local link"
+        } else {
+            "the station's network"
+        };
+        self.note(&format!("calling {remote} over {how}, with no radio"));
         Ok(self.carry(remote, Kind::Gateway, opts))
     }
 

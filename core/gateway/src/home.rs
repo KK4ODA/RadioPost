@@ -107,6 +107,7 @@ pub fn start(dir: &Path) -> Result<Option<Arc<Running>>, String> {
     all.insert(key_of(dir), (po.clone(), at));
     drop(all);
     announce(dir, &po, &base);
+    open_to_network();
     backups_hourly(dir);
     Ok(Some(po))
 }
@@ -141,6 +142,25 @@ fn announce(dir: &Path, po: &Running, base: &str) {
         }
         Err(e) => radiopost::logfile::line(&format!("station: not announced on the network: {e}")),
     }
+}
+
+/// The local link on the station's Wi-Fi (design 10 §11): the laptops on its network reach the
+/// gateway with no radio. Said once in the log; a link that cannot open stops nothing.
+fn open_to_network() {
+    static SAID: std::sync::Once = std::sync::Once::new();
+    if !crate::local_link::offered() {
+        return;
+    }
+    let result = crate::local_link::widen();
+    SAID.call_once(|| {
+        radiopost::logfile::line(&match result {
+            Ok(at) => format!(
+                "station: the local link answers on the network at port {}",
+                at.port()
+            ),
+            Err(e) => format!("station: the local link is not on the network: {e}"),
+        });
+    });
 }
 
 /// Stops announcing the station in `dir` on the local network, with a goodbye (design 10 §9).
