@@ -6,7 +6,7 @@ only.**
 | | |
 |---|---|
 | **Status** | Draft |
-| **Version** | 0.2.0 |
+| **Version** | 0.3.0 |
 | **Updated** | 2026-12-24 |
 | **Describes** | RadioPost 0.1.0-beta.79 |
 | **Licence** | CC BY 4.0 |
@@ -90,8 +90,11 @@ domain you own: no one else's post office will then ever use it.
 join. Each computer needs it once. Users can also bring their computers to the station.
 
 **A correct clock.** Credentials have a start and an end, so every computer's clock must be right
-to within a few minutes. With no Internet to set the time, a GPS receiver on the station's computer
-keeps it right. Set each user's clock before they enroll.
+to within a few minutes. With no Internet to set the time, install
+[Aether Time](https://github.com/KK4ODA/Aether-Time) on the station's computer and on each user's:
+it was written to keep a radio station's clock right without the Internet. Set each user's clock
+before they enroll. (How Aether Time sets the clock, and which systems it runs on, is not in this
+guide yet.)
 
 ## 3. The post office's address
 
@@ -386,7 +389,7 @@ at the station. The gateway renews its own credential from the post office by it
 
 **Keep the clocks right.** A credential's dates are checked against each computer's clock. A
 station whose clock is off by days may find its credential refused, or a renewal not offered when
-it should be.
+it should be. Aether Time (section 2) keeps them right.
 
 **Back it up.** The post office writes a backup each day to `/var/lib/radiopost/backups/`
 (`RadioPost-PO\data\backups\` on Windows). Copy that folder and `key.hex` beside it to a USB
@@ -450,5 +453,6 @@ later was answered. On the air a call's tries are seconds apart, so it should no
 
 | Version | Date | Changes |
 |---|---|---|
+| 0.3.0 | 2026-12-24 | Aether Time recommended for the clocks in sections 2 and 9. |
 | 0.2.0 | 2026-12-24 | The Windows steps written out (folder, hosts file, firewall and private network, `curl.exe`, a scheduled task that runs on battery and past three days, sleep, codes, backups), all marked not run. |
 | 0.1.0 | 2026-12-24 | First draft: a post office and a gateway on one computer with no Internet, its address by a name in the hosts files, the steps run on Linux with a simulated channel, and what was not tried. |
