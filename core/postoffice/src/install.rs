@@ -203,7 +203,8 @@ pub fn certs_script(host: &str) -> String {
 pub fn unit(o: &Options) -> String {
     format!(
         "[Unit]\nDescription=RadioPost post office\nAfter=network-online.target stalwart.service\n\n\
-         [Service]\nExecStart={} --dir {} serve\nUser=radiopost\nRestart=on-failure\n\n\
+         [Service]\nExecStart={} --dir {} serve\nUser=radiopost\nRestart=on-failure\n\
+         RestartPreventExitStatus=3\n\n\
          [Install]\nWantedBy=multi-user.target\n",
         o.exe.display(),
         o.dir.display()

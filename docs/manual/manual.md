@@ -5,8 +5,8 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.119.0 |
-| **Updated** | 2026-12-23 |
+| **Version** | 1.120.0 |
+| **Updated** | 2026-12-24 |
 | **Describes** | RadioPost 0.1.0-beta.79 |
 | **Licence** | CC BY 4.0 |
 
@@ -3733,7 +3733,9 @@ this computer holds. **Fetch now** looks at once. The last ten are kept.
 > key somewhere else, such as a USB stick in a drawer, or turn this on on a second computer too.
 
 The table under it lists every computer the backups go to. **Forget** one that was lost or given
-away: the post office stops sealing backups to it.
+away: the post office stops sealing backups to it. A standby server is listed there too, as **standby** and its
+name ([the server guide, chapter 17](../user/post-office.md#17-a-standby-post-office)): Health fails
+when it has not asked for a copy in 26 hours, and **Forget** takes it away.
 
 **By hand, with a passphrase.** Type a passphrase of 12 characters or more, twice, and click
 **Download a backup**. The backup, with the newest mailboxes, is sealed with the passphrase and
@@ -4314,3 +4316,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.117.0 | 2026-12-21 | [Section 38](#38-reporting-a-problem): **Report a problem…** and **Suggest a feature…** in Setup (*Problems and ideas*) and in the Android app's *App* settings open RadioPost's GitHub forms filled in with what the window shows, the log lines optional (new Figure 65). |
 | 1.118.0 | 2026-12-21 | [Section 19](#19-running-the-gateway): a caller that typed text to the gateway (a chat program, or another mail system's) is shown as *Refused: it sent text, not RadioPost*, not *too-large*. |
 | 1.119.0 | 2026-12-23 | Section 5: the welcome email after an approval says that no code is needed and nothing is typed, that RadioPost takes the account by itself on the computer that applied, and that its password is for a mail program only. A new user had looked for a code to type. |
+| 1.120.0 | 2026-12-24 | Section 33, *Backups*: a standby server shows in the list of computers the backups go to, Health fails when it has not asked for a copy in 26 hours, and **Forget** takes it away (the server guide's chapter 17). |

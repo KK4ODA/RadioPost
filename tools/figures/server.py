@@ -521,7 +521,89 @@ def fig_backup_mx() -> None:
     f.save(OUT / "backup-mx.svg")
 
 
-FIGURES = [fig_overview, fig_roadmap, fig_mail, fig_dns, fig_backups, fig_backup_mx]
+# ------------------------------------------------------------------------------------------------
+# A standby post office
+# ------------------------------------------------------------------------------------------------
+
+
+def fig_standby() -> None:
+    f = Plate(1000, 390, "A standby post office")
+    red = ROLES["warn"][1]
+    f.box(
+        24,
+        40,
+        270,
+        112,
+        "po",
+        tag="One provider",
+        title="po.radiopost.org",
+        rows=["the post office and its", "mail server, running"],
+        icon="server",
+    )
+    f.box(
+        706,
+        40,
+        270,
+        124,
+        "neutral",
+        tag="Another provider",
+        title="The standby",
+        rows=[
+            "its copy put in place,",
+            "the post office and the",
+            "mail server stopped",
+        ],
+        icon="server",
+    )
+    f.link(
+        [(702, 96), (298, 96)],
+        "internet",
+        label=["Each hour: anything new?", "A copy, sealed to its key"],
+        at=0.5,
+        dy=-26,
+        size=12,
+    )
+    f.box(
+        24,
+        230,
+        270,
+        112,
+        "po",
+        tag="If it is lost",
+        title="Stays stopped",
+        rows=["while DNS names", "the standby"],
+        icon="key",
+    )
+    f.box(
+        706,
+        230,
+        270,
+        112,
+        "po",
+        tag="take-over, then DNS",
+        title="The post office",
+        rows=["same name, key and", "accounts"],
+        icon="envelope",
+    )
+    f.link([(159, 156), (159, 226)], "fail")
+    f.cross(159, 191, red)
+    f.link([(841, 168), (841, 226)], "local")
+    f.lines(
+        330,
+        262,
+        [
+            "Users and gateways keep their",
+            "credentials: nothing to enroll again.",
+            "Lost: up to an hour of the post",
+            "office's files, a day of mailboxes.",
+        ],
+        size=12.5,
+        color=MUTED,
+    )
+    f.save(OUT / "standby.svg")
+
+
+FIGURES = [fig_overview, fig_roadmap, fig_mail, fig_dns, fig_backups, fig_backup_mx, fig_standby]
 
 
 def main() -> None:

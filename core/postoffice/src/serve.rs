@@ -489,6 +489,21 @@ impl Running {
         if path == crate::backup_mx::SNAPSHOT_PATH {
             return self.door_snapshot(method, token);
         }
+        if path == crate::standby::BACKUP_PATH {
+            if method != "POST" {
+                return (405, "application/problem+json", problem_text(405));
+            }
+            let (status, answer) = crate::standby::answer(
+                self.files().dir(),
+                token,
+                body.as_ref().unwrap_or(&Json::Null),
+                at,
+            );
+            if status != 200 {
+                return (status, "application/problem+json", problem_text(status));
+            }
+            return (200, "application/json", answer.to_string());
+        }
         if path.starts_with("/office/")
             && let Some(answer) = self.desk(method, path, token, body.as_ref())
         {
@@ -738,6 +753,7 @@ impl Running {
             }
             (_, "/routes") => admin_routes(&mut office, method, &body),
             (_, "/backup-mx") => admin_backup_mx(&mut office, method, &body),
+            (_, "/standby") => admin_standby(self.files().dir(), &mut office, method, &body),
             ("POST", "/name") => {
                 let address = radiopost::address::lowercase(&text("address"));
                 office.state.names.insert(address.clone(), text("name"));
@@ -897,6 +913,53 @@ fn admin_backup_mx(office: &mut PostOffice, method: &str, body: &Json) -> Result
         .map(|b| json!({"name": b.name, "added": b.added}))
         .collect();
     Ok(json!({"backup_mx": list, "token": token}))
+}
+
+/// The standby post offices (the resilience plan's Phase 1), for `radiopost-po standby`: `add`
+/// one by name with its `public` key and `addresses` (its token, shown once), `remove` one, or
+/// list them.
+fn admin_standby(
+    dir: &std::path::Path,
+    office: &mut PostOffice,
+    method: &str,
+    body: &Json,
+) -> Result<Json, String> {
+    let mut token = None;
+    if method == "POST" {
+        if let Some(name) = body["add"].as_str() {
+            let addresses: Vec<String> = body["addresses"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Json::as_str)
+                .map(str::to_owned)
+                .collect();
+            let random = office.fresh("standby token", 32);
+            let public = body["public"].as_str().unwrap_or_default();
+            token = Some(crate::standby::add(
+                dir,
+                name,
+                public,
+                &addresses,
+                &random,
+                office.now(),
+            )?);
+        } else if let Some(name) = body["remove"].as_str()
+            && !crate::standby::remove(dir, name)?
+        {
+            return Err(format!("no standby called {name}"));
+        }
+    }
+    let at = office.now();
+    let list: Vec<Json> = crate::standby::list(dir)
+        .iter()
+        .map(|k| {
+            json!({"name": k["standby"], "addresses": k["addresses"], "key": k["id"],
+                   "asked_at": k["asked_at"], "copied_at": k["copied_at"],
+                   "health": crate::standby::health_text(k, at).1})
+        })
+        .collect();
+    Ok(json!({"standby": list, "token": token}))
 }
 
 /// The operator's port's view of applications (RP-5 §7.3), for `radiopost-po applications`,

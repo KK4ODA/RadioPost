@@ -253,7 +253,7 @@ pub fn restore(zip: &[u8], dir: &Path, over: bool) -> Result<Vec<String>, String
 
 /// Owned as `dir` is: a restore run as root leaves the files the post office's own, so that its
 /// service reads them.
-fn owned_like(path: &Path, dir: &Path) {
+pub(crate) fn owned_like(path: &Path, dir: &Path) {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt as _;
@@ -547,6 +547,90 @@ pub fn restore_mail(zip: &[u8], server: &MailServer, now: u64) -> Result<Option<
     result.map(Some)
 }
 
+/// Puts back the mailboxes from a backup of them kept as a file (`backups/mail/`, or a standby's
+/// copy, [`crate::standby`]): as [`restore_mail`] does with the one inside a backup.
+///
+/// # Errors
+///
+/// As [`restore_mail`].
+pub fn restore_mail_file(tarball: &Path, server: &MailServer, now: u64) -> Result<String, String> {
+    let name = tarball
+        .file_name()
+        .and_then(|n| n.to_str())
+        .filter(|n| n.ends_with(".tar.gz"))
+        .ok_or_else(|| format!("{}: not a backup of the mailboxes", tarball.display()))?
+        .to_owned();
+    unpack(tarball, &name, server, now)
+}
+
+/// The backup of the mailboxes inside a backup: its name and bytes, if it carries one.
+///
+/// # Errors
+///
+/// Not a backup.
+pub fn mail_in(zip: &[u8]) -> Result<Option<(String, Vec<u8>)>, String> {
+    let mut archive =
+        zip::ZipArchive::new(Cursor::new(zip)).map_err(|e| format!("not a backup: {e}"))?;
+    let mut found = None;
+    for i in 0..archive.len() {
+        let mut f = archive.by_index(i).map_err(|e| e.to_string())?;
+        let Some(name) = f
+            .name()
+            .strip_prefix(&format!("{MAIL}/"))
+            .map(str::to_owned)
+        else {
+            continue;
+        };
+        if name.is_empty() || name.contains(['/', '\\']) || !name.ends_with(".tar.gz") {
+            continue;
+        }
+        let mut data = Vec::new();
+        f.read_to_end(&mut data).map_err(|e| e.to_string())?;
+        found = Some((name, data));
+    }
+    Ok(found)
+}
+
+/// SHA-256 of what a backup holds of the post office itself (its files and the attachments held,
+/// by name and content), hex: equal while nothing in it changed, so a standby is not sent the
+/// same copy again.
+#[must_use]
+pub fn contents_digest(dir: &Path) -> String {
+    let mut ctx = ring::digest::Context::new(&ring::digest::SHA256);
+    let mut take = |name: &str, path: &Path| {
+        if let Ok(data) = std::fs::read(path) {
+            ctx.update(name.as_bytes());
+            ctx.update(&[0]);
+            ctx.update(&(data.len() as u64).to_be_bytes());
+            ctx.update(&data);
+        }
+    };
+    for name in FILES {
+        take(name, &dir.join(name));
+    }
+    for d in DIRS {
+        let mut names: Vec<PathBuf> = std::fs::read_dir(dir.join(d))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.is_file())
+            .collect();
+        names.sort();
+        for path in names {
+            let file = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            take(&format!("{d}/{file}"), &path);
+        }
+    }
+    radiopost::cbor::hex(ctx.finish().as_ref())
+}
+
+/// The directories a backup holds whole, under `dir`: emptied before a standby puts a newer copy
+/// in, so that what the main post office let go of goes here too.
+pub(crate) fn held_dirs(dir: &Path) -> Vec<PathBuf> {
+    DIRS.iter().map(|d| dir.join(d)).collect()
+}
+
 fn unpack(tarball: &Path, name: &str, server: &MailServer, now: u64) -> Result<String, String> {
     let listed = Command::new("tar")
         .arg("-tzf")
@@ -723,6 +807,27 @@ pub fn seal_for(dir: &Path, id: &str) -> Result<(Vec<u8>, Option<String>), Strin
     let mail = mail_list(dir).into_iter().next().map(|(name, _, _)| name);
     let sealed = radiopost_api::sealing::seal(&archive(dir, true)?, &public)?;
     Ok((sealed, mail))
+}
+
+/// Sets `fields` on the registered computer `id` (a standby's name, its token's hash, when it
+/// last asked). Whether it was registered.
+///
+/// # Errors
+///
+/// The list could not be written.
+pub(crate) fn set_key_fields(dir: &Path, id: &str, fields: &Json) -> Result<bool, String> {
+    let mut list = keys(dir);
+    let mut found = false;
+    for k in list.iter_mut().filter(|k| k["id"] == id) {
+        found = true;
+        for (name, value) in fields.as_object().into_iter().flatten() {
+            k[name.as_str()] = value.clone();
+        }
+    }
+    if found {
+        save_keys(dir, &list)?;
+    }
+    Ok(found)
 }
 
 /// Writes down that the computer `id` fetched a backup of `bytes` at `at`.
