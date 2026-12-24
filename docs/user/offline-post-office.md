@@ -450,6 +450,7 @@ channel (`rpmi-loopback`) between the gateway and one user.
 | Aether, a radio, the air | Not run |
 | Windows: every step of section 4's *On Windows*, the codes on Windows, the client and the gateway enrolled and registered there | Not run. Checked against the code only: the commands and their options are the ones the Linux run used, and nothing in the post office is Linux-only but setting file permissions. Wine 9.0 would not start in the test container, so the Windows program was not run under it either. |
 | macOS | Not run |
+| Aether Time setting the clocks and serving them on the local network | Not run with this station. Section 2 follows Aether Time's README. |
 | The operator's desk over the local network | Not run |
 
 One thing was seen that the guide does not cover: on the simulated channel, a call that came less
