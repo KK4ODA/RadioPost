@@ -1407,6 +1407,20 @@ impl Panel {
                 self.identity(path, body)
             }
             (Method::Post, "/api/call") => self.call(body),
+            (Method::Post, "/api/apply-by-radio") => self.apply_by_radio(body),
+            (Method::Post, "/api/accept-key") => {
+                self.busy()?;
+                let mut store = Store::open(&self.home())?;
+                let typed = body["fingerprint"].as_str().map(str::trim);
+                let unchecked = body["unchecked"].as_bool().unwrap_or(false);
+                let typed = match (typed, unchecked) {
+                    (_, true) => None,
+                    (Some(t), false) if !t.is_empty() => Some(t),
+                    _ => return Err("type the fingerprint the station's card gives".into()),
+                };
+                let said = crate::by_radio::accept(&mut store, typed)?;
+                Ok(json!({"said": said}))
+            }
             (Method::Post, "/api/listen") => {
                 self.listen(&text("adapter"), dial_of(&body["dial_hz"])?)
             }
@@ -1611,6 +1625,71 @@ impl Panel {
             fetch,
             (dial, call_s, bandwidth),
         )
+    }
+
+    /// Getting started's **By radio, through a station** (RP-3 §5.11): an application sent to
+    /// the gateway named, or with `ask` an application kept asked after, in a call of its own on a
+    /// thread of its own. What came of it is in the state's `application`; a credential waits there
+    /// in `offered` until the user compares the fingerprint (`/api/accept-key`).
+    fn apply_by_radio(&self, body: &Value) -> Result<Value, Error> {
+        let text = |name: &str| body[name].as_str().unwrap_or("").trim().to_owned();
+        let ask = body["ask"].as_bool().unwrap_or(false);
+        let gateway = if ask {
+            let store = Store::open(&self.home())?;
+            store
+                .application
+                .as_ref()
+                .and_then(|a| a["by_radio"].as_str())
+                .ok_or("no application by radio is kept")?
+                .to_owned()
+        } else {
+            text("gateway").to_ascii_uppercase()
+        };
+        if gateway.is_empty() {
+            return Err("the station's callsign, from its card".into());
+        }
+        let opt = |name: &str| Some(text(name)).filter(|t| !t.is_empty());
+        let app = crate::by_radio::Application {
+            address: text("address"),
+            operator: text("operator"),
+            name: opt("name"),
+            code: opt("code"),
+        };
+        if !ask && (app.address.is_empty() || app.operator.is_empty()) {
+            return Err("the address and the callsign".into());
+        }
+        let dial = dial_of(&body["dial_hz"])?;
+        self.take_station("calling", Some(gateway.clone()))?;
+        let mut opts = self.station_options(&text("adapter"));
+        opts.dial_hz = dial;
+        let home = self.home();
+        let activity = Arc::clone(&self.activity);
+        thread::spawn(move || {
+            let mut say = |line: &str| lock(&activity).log.push(line.to_owned());
+            let result = Store::open(&home).and_then(|mut store| {
+                if ask {
+                    crate::by_radio::ask_after(&mut store, &opts, &mut say)
+                } else {
+                    crate::by_radio::apply(&mut store, &gateway, &app, &opts, &mut say)
+                }
+            });
+            let mut a = lock(&activity);
+            match result {
+                Ok(said) => {
+                    radiopost::logfile::line(&said);
+                    a.log.push(said);
+                    a.failed = None;
+                }
+                Err(e) => {
+                    let line = format!("ended: {e}");
+                    radiopost::logfile::line(&line);
+                    a.log.push(line);
+                    a.failed = Some(e);
+                }
+            }
+            a.state = "idle";
+        });
+        Ok(json!({}))
     }
 
     /// Setup's device key (made once), a credential imported by hand, and a post office trusted:
@@ -2312,6 +2391,7 @@ impl Panel {
         let a = lock(&self.activity);
         Ok(json!({
             "me": me, "device": device, "trusted": trusted, "post_office": store.post_office,
+            "unchecked": store.unchecked_trust(),
             "modem": modem,
             "application": store.application,
             "callsigns": callsigns::list(&self.base).iter().map(callsigns::Entry::json)

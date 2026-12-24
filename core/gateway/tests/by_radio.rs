@@ -231,3 +231,103 @@ fn an_application_without_a_code_waits_and_a_key_accepted_unchecked_is_said() {
     monitor.stop();
     gateway.join().expect("the loop").expect("stopped");
 }
+
+/// One HTTP exchange with a panel on loopback, as its page makes one: the status and the JSON.
+fn panel_http(
+    at: std::net::SocketAddr,
+    method: &str,
+    path: &str,
+    body: &serde_json::Value,
+) -> (u16, serde_json::Value) {
+    use std::io::{Read as _, Write as _};
+    let mut s = std::net::TcpStream::connect(at).expect("the panel");
+    let body = if method == "POST" {
+        body.to_string()
+    } else {
+        String::new()
+    };
+    write!(
+        s,
+        "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nX-RadioPost: 1\r\n\
+         Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        at.port(),
+        body.len()
+    )
+    .expect("sent");
+    let mut text = String::new();
+    s.read_to_string(&mut text).expect("an answer");
+    let status = text[9..12].parse().expect("a status");
+    let json = text
+        .split_once("\r\n\r\n")
+        .and_then(|(_, b)| serde_json::from_str(b).ok())
+        .unwrap_or_default();
+    (status, json)
+}
+
+/// The panel's state once the station is idle again.
+fn idle_state(panel: std::net::SocketAddr) -> serde_json::Value {
+    let until = std::time::Instant::now() + Duration::from_secs(30);
+    loop {
+        let (_, state) = panel_http(panel, "GET", "/api/state", &json!(null));
+        if state["activity"]["state"] == "idle" {
+            return state;
+        }
+        assert!(std::time::Instant::now() < until, "never idle: {state}");
+        thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// Getting started's **By radio, through a station**, through the panel: the call goes, the
+/// fingerprint waits in the state, and the credential is kept only once it is typed right.
+#[test]
+fn the_panel_applies_by_radio_and_keeps_the_credential_once_the_fingerprint_matches() {
+    use radiopost_client::panel::Panel;
+
+    let dir = scratch("by-radio-panel");
+    let (running, base, po_key) = post_office(&dir.join("po"));
+    let (_server, at_user, at_gateway) = loopback();
+    let (monitor, gateway) = answering_gateway(&dir, &running, &base, &po_key, at_gateway);
+    let code = code_for(&running, "ruth@test.example", "WD5EMA");
+    let home = dir.join("wd5ema");
+    let panel = Panel::new(&home, None)
+        .start("127.0.0.1:0")
+        .expect("a port");
+    let (status, said) = panel_http(
+        panel,
+        "POST",
+        "/api/apply-by-radio",
+        &json!({"gateway": "kk4oda-1", "address": "ruth@test.example", "operator": "WD5EMA",
+                "code": code, "adapter": at_user.to_string()}),
+    );
+    assert_eq!(status, 200, "{said}");
+    let state = idle_state(panel);
+    assert_eq!(
+        state["activity"]["failed"],
+        serde_json::Value::Null,
+        "{state}"
+    );
+    let offered = &state["application"]["offered"];
+    let fingerprint = radiopost::crypto::fingerprint(&po_key.verifying_key().to_bytes());
+    assert_eq!(offered["fingerprint"], fingerprint.as_str(), "{state}");
+    assert_eq!(state["me"], serde_json::Value::Null, "nothing kept yet");
+
+    let (status, said) = panel_http(
+        panel,
+        "POST",
+        "/api/accept-key",
+        &json!({"fingerprint": ""}),
+    );
+    assert_eq!(status, 400, "{said}");
+    let (status, said) = panel_http(
+        panel,
+        "POST",
+        "/api/accept-key",
+        &json!({"fingerprint": fingerprint}),
+    );
+    assert_eq!(status, 200, "{said}");
+    let (_, state) = panel_http(panel, "GET", "/api/state", &json!(null));
+    assert_eq!(state["me"]["address"], "ruth@test.example", "{state}");
+    assert_eq!(state["unchecked"], json!([]), "{state}");
+    monitor.stop();
+    gateway.join().expect("the loop").expect("stopped");
+}

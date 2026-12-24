@@ -644,6 +644,27 @@ impl Store {
         self.add_trust_how(domain, key, Some(how))
     }
 
+    /// The post offices one of whose keys was accepted unchecked (`how` `unchecked`): Setup says
+    /// so, until the key is compared (RP-1 §7.6).
+    #[must_use]
+    pub fn unchecked_trust(&self) -> Vec<String> {
+        let v: Value = fs::read_to_string(self.home.join("trust.json"))
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or_else(|| json!({}));
+        v.as_object()
+            .map(|m| {
+                m.iter()
+                    .filter(|(_, keys)| {
+                        keys.as_array()
+                            .is_some_and(|a| a.iter().any(|k| k["how"] == "unchecked"))
+                    })
+                    .map(|(d, _)| d.clone())
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
     fn add_trust_how(
         &self,
         domain: &str,

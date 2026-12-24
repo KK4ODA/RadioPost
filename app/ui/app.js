@@ -1590,7 +1590,10 @@ async function refresh() {
   $("cred-state").textContent = s.me
     ? `${s.me.address} (${s.me.operator}), valid until ${new Date(s.me.expires * 1000).toLocaleDateString()}`
     : "No credential yet.";
-  $("trusted").textContent = s.trusted.length ? s.trusted.join(", ") : "None yet.";
+  $("trusted").textContent = s.trusted.length
+    ? s.trusted.map((d) => (s.unchecked || []).includes(d)
+      ? `${d} (key accepted without comparing its fingerprint)` : d).join(", ")
+    : "None yet.";
   if (s.log !== logNext) await readLog();
   soundsOfState(s, a);
   if (a.state === "idle" && ["calling", "session"].includes(lastState)) loadCalled();
@@ -5263,7 +5266,12 @@ function showApplication(app) {
     forgotten: `The post office no longer knows the application for ${who}.`,
   }[app.status] || `Applied for ${who}.`;
   $("applied-what").textContent = what;
-  $("applied-note").textContent = {
+  const byRadio = Boolean(app.by_radio);
+  $("applied-note").textContent = byRadio && app.offered
+    ? "Approved. Compare the post office key's fingerprint with the station's card in Getting started before the credential is kept."
+    : byRadio && app.status === "pending"
+    ? `Waiting for the operators of ${app.by_radio}'s post office. Call ${app.by_radio} again later with Check now: it asks by radio.`
+    : {
     pending: "Waiting for the post office's operators. This client asks every minute while it is open, and takes the credential once they approve.",
     declined: app.text ? `They said: ${app.text}` : "They gave no reason.",
     postcard: "It goes to the address on your licence. When it comes, choose “I have a code” and enroll with it.",
@@ -5291,13 +5299,23 @@ function showApplication(app) {
     toast(what);
   }
   application.status = app.status;
-  if (app.status === "pending" && Date.now() - application.checked > 60000) {
+  if (!byRadio && app.status === "pending" && Date.now() - application.checked > 60000) {
     application.checked = Date.now();
     checkApplication(false);
   }
 }
 
 async function checkApplication(loud = true) {
+  if (started.state && started.state.application && started.state.application.by_radio) {
+    // asked after by radio, in a call of its own: what came of it is in the state
+    try {
+      await api("apply-by-radio", {ask: true, adapter: adapter()});
+      toast(`Calling ${started.state.application.by_radio} to ask after the application…`);
+    } catch (e) {
+      toast(e.message, true);
+    }
+    return;
+  }
   try {
     const r = await api("application", {});
     if (loud || r.status === "approved") toast(r.said);
@@ -5374,8 +5392,15 @@ function renderStart(s) {
   } else {
     stateLine("sa-state", "");
   }
-  $("sa-form").hidden = Boolean(me && !expired) || Boolean(pending);
+  const offered = app && app.offered;
+  $("sa-form").hidden = Boolean(me && !expired) || Boolean(pending) || Boolean(offered);
   $("sa-wait").hidden = !pending;
+  $("sa-key").hidden = !offered;
+  if (offered) {
+    stateLine("sa-state", `Approved by radio through ${app.by_radio}: ${app.address} (${app.operator}).`, "warn");
+    $("sa-key-what").textContent = `Before this computer keeps the credential, compare ${offered.domain}'s key with the station's card, or ask its operator to read it out. A key that does not match is not your post office's.`;
+    $("sa-key-fp").textContent = offered.fingerprint;
+  }
   showStartJoin();
 }
 
@@ -5384,13 +5409,16 @@ function showStartJoin() {
   for (const l of document.querySelectorAll("#sa-form .sa-apply")) l.hidden = by !== "apply";
   for (const l of document.querySelectorAll("#sa-form .sa-code")) l.hidden = by !== "code";
   for (const l of document.querySelectorAll("#sa-form .sa-grant")) l.hidden = by !== "grant";
+  for (const l of document.querySelectorAll("#sa-form .sa-radio")) l.hidden = by !== "radio";
   for (const l of document.querySelectorAll("#sa-form .sa-address, #sa-form .sa-office")) {
     l.hidden = by === "grant";
   }
-  $("sa-go").textContent = by === "apply" ? "Apply" : "Enroll";
+  $("sa-go").textContent = by === "apply" ? "Apply" : by === "radio" ? "Call and apply" : "Enroll";
   $("sa-go").title = by === "apply"
     ? "Make this computer's key and send the application, signed with it. Over the Internet"
-    : "Make this computer's key, enroll it, and keep the credential. Over the Internet";
+    : by === "radio"
+      ? "Make this computer's key, call the station and send the application, signed with it. By radio"
+      : "Make this computer's key, enroll it, and keep the credential. Over the Internet";
   showOffice();
 }
 
@@ -5399,6 +5427,14 @@ function showStartJoin() {
 function showOffice() {
   const o = started.office;
   const by = startBy();
+  if (by === "radio") {
+    const domain = $("sa-domain").value.trim().replace(/^@/, "").toLowerCase();
+    $("sa-at").textContent = `@${domain}`;
+    $("sa-go").disabled = false;
+    $("sa-office").className = "note sa-office";
+    $("sa-office").textContent = `The station passes your application to ${domain || "its post office"}. With the station's code, your credential comes back in the same call; without one, its operator decides and you call again later.`;
+    return;
+  }
   if (!o) return;
   if (o.error) {
     $("sa-office").textContent = o.error;
@@ -5433,12 +5469,43 @@ async function checkOffice(force = false) {
   showOffice();
 }
 
+// RP-1 §7.6: the credential that came by radio is kept, and its post office's key trusted, only
+// once the fingerprint typed from the station's card matches; or unchecked, which Setup says
+async function acceptKey(unchecked) {
+  try {
+    const r = await api("accept-key", unchecked
+      ? {unchecked: true}
+      : {fingerprint: $("sa-key-typed").value});
+    $("sa-key-typed").value = "";
+    toast(r.said, unchecked);
+    renderStart(await refresh());
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+
 async function startJoin(event) {
   event.preventDefault();
   const by = startBy();
   const o = started.office;
   const name = $("sa-name").value.trim();
-  const address = addressOf(name.includes("@") || !o || o.error ? name : `${name}@${o.domains[0]}`);
+  const domain = $("sa-domain").value.trim().replace(/^@/, "").toLowerCase();
+  const address = by === "radio"
+    ? addressOf(name.includes("@") ? name : `${name}@${domain}`)
+    : addressOf(name.includes("@") || !o || o.error ? name : `${name}@${o.domains[0]}`);
+  if (by === "radio") {
+    try {
+      await api("apply-by-radio", {
+        gateway: $("sa-station").value, address, operator: $("sa-call").value,
+        code: $("sa-radio-code").value, name: $("sa-radio-name").value,
+        adapter: adapter(), dial_hz: hzOf($("sa-station-dial").value),
+      });
+      toast(`Calling ${$("sa-station").value.trim().toUpperCase()} to apply…`);
+    } catch (e) {
+      toast(e.message, true);
+    }
+    return;
+  }
   try {
     const r = by === "grant"
       ? await api("enroll", {grant: $("sa-grant").value.trim()})
@@ -5552,6 +5619,8 @@ function wireStart() {
   }
   $("sa-domain").addEventListener("change", () => checkOffice().catch(() => {}));
   $("sa-form").addEventListener("submit", startJoin);
+  $("sa-key").addEventListener("submit", (e) => { e.preventDefault(); acceptKey(false); });
+  $("sa-key-unchecked").addEventListener("click", () => acceptKey(true));
   $("sa-check").addEventListener("click", () => checkApplication(true).then(() => refresh()).then(renderStart).catch(() => {}));
   for (const r of document.querySelectorAll("input[name=sm-air]")) {
     r.addEventListener("change", () => checkModem().catch(() => {}));
