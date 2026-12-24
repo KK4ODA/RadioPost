@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | **Status** | Stable |
-| **Version** | 1.8.0 |
-| **Updated** | 2026-12-14 |
+| **Version** | 1.9.0 |
+| **Updated** | 2026-12-24 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 
@@ -325,6 +325,8 @@ As in §2. Numbers are never reused.
 | `RadioPost-api-gateway-v1` | A gateway's registration | RP-5 §6.4 |
 | `RadioPost-api-apply-v1` | An application for an account, from a new device | RP-5 §6.7 |
 | `RadioPost-device-grant-v1` | A device grant: an enrolled device's leave for a new device of its account to enroll | RP-5 §6.10 |
+| `RadioPost-apply-radio-v1` | An application for an account sent by radio, from a new device | RP-3 §5.11 |
+| `RadioPost-apply-code-v1` | Not signed: a code's tag, a MAC keyed with an enrollment code | RP-5 §6.11 |
 | `RadioPost-placement-v1` | A post office's placement of mail for a cut-off gateway, as COSE external data | RP-7 §4.2 |
 | `RadioPost-circle-v1` | Not signed: the salt of a circle's key, made from its keyword | RP-8 §2 |
 | `RadioPost-circle-id-v1` | A circle's ID, a tag under its key | RP-8 §2 |
@@ -461,3 +463,4 @@ after the program was written is not an error.
 | 1.6.1 | 2026-11-30 | §9.5: type 2 is the `heard` to a report for one station too (RP-8 0.5.0 §5). PATCH, announced (§8.4): no number added, nothing for an implementation of RP-0 to do. |
 | 1.7.0 | 2026-12-05 | §9.4: the modem name `data2g`, Data2G 1.0 and later (RP-4 1.10.0 §9.7), so that a gateway can list a channel it answers on with Data2G. MINOR, announced (§8.4): a program that does not know the name ignores the channel, as before. |
 | 1.8.0 | 2026-12-14 | §9.2: the context `RadioPost-device-grant-v1`, for RP-5 1.11.0's device grants. MINOR, announced (§8.4): a program that makes or takes no grants has nothing to do. |
+| 1.9.0 | 2026-12-24 | §9.2: the contexts `RadioPost-apply-radio-v1` and `RadioPost-apply-code-v1`, for enrolling by radio (RP-3 1.2.0 §5.11, RP-5 1.12.0 §6.11). MINOR, announced (§8.4): a program that takes no applications by radio has nothing to do. |

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Accepted (the author, 2026-12-24); being built |
-| **Version** | 0.2.0 |
+| **Version** | 0.3.0 |
 | **Updated** | 2026-12-24 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
@@ -71,15 +71,16 @@ application, or asks after one sent earlier.
 | 3 | `as` | text | yes | The caller's callsign as on the air. |
 | 4 | `address` | text | for a new one | The account asked for, as RP-5 §6.7's `address`. |
 | 5 | `operator` | text | for a new one | The applicant's base callsign, as RP-5 §6.7's `operator`. |
-| 6 | `name` | text | for a new one | As RP-5 §6.7's `name`. |
-| 7 | `device` | bstr .size 32 | yes | The device's public key. |
-| 8 | `signature` | bstr .size 64 | yes | The device key's signature (below). |
+| 6 | `name` | text | for a new one without a tag | As RP-5 §6.7's `name`. |
+| 7 | `device` | bstr .size 32 | for a new one | The device's public key. |
+| 8 | `signature` | bstr .size 64 | for a new one | The device key's signature (below). |
 | 9 | `tag` | bstr .size 16 | no | Proof of an enrollment code (§4.2). |
 | 10 | `application` | bstr .size 16 | to ask after one | An application's ID, as the gateway gave it. |
 
 **The signature**, with context `RadioPost-apply-radio-v1`, is over the UTF-8 bytes of
-`address`, a line feed, `operator`, a line feed and `gateway` for a new application; and over
-`application` followed by the UTF-8 bytes of `gateway` when asking after one. It proves the caller
+`address`, a line feed, `operator`, a line feed and `gateway`. Asking after an application needs
+only its ID, as over the Internet: the ID is heard on the air, and a credential heard is no use
+without the device's private key. It proves the caller
 holds the key, and ties the application to the gateway that relays it (an online application
 signs the post office's base URL instead, which an applicant off the Internet does not know).
 
@@ -109,8 +110,9 @@ the caller with their codes (`already-have`, `signature-invalid`, `refused-by-po
 
 ### 3.3 Sizes *(informative)*
 
-To be measured from the test vectors when they are written. Estimated from the members: `APPLY`
-about 200 bytes, `APPLIED` with a credential and one key about 230. On Aether's slowest rungs (36
+Measured from `vectors/applications-radio.json`, with framing: `APPLY` 168 bytes (175 with a
+code's tag and no name, 45 asking after one), `APPLIED` 106 pending and 267 approved with the
+credential and one key. On Aether's slowest rungs (36
 bit/s) each way takes under a minute; on a fair 500 Hz path (100 to 400 bit/s) under 20 seconds.
 
 ## 4. RP-5 1.12.0: the gateway relays it
@@ -188,3 +190,4 @@ Not claimed by these: anything on the air. The first on-air enrollment is the au
 |---|---|---|
 | 0.1.0 | 2026-12-24 | First draft, for the author's approval. |
 | 0.2.0 | 2026-12-24 | Approved as drafted; §7, the pass criteria, set before building. |
+| 0.3.0 | 2026-12-24 | Written into RP-0 1.9.0, RP-1 1.4.0 §7.6, RP-3 1.2.0 §5.11–§5.12 and RP-5 1.12.0 §6.11, with `vectors/applications-radio.json` (V1 met: verdicts written out, `--check` passes, two planted faults stop `make.py`). Asking after an application needs only its ID; sizes measured; a radio application carries no contact, and `name` only without a tag. |

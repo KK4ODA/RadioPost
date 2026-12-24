@@ -16,6 +16,7 @@ import argparse
 import base64
 import email.utils
 import hashlib
+import hmac
 import json
 import sys
 import time
@@ -7178,6 +7179,391 @@ def office_story() -> list[dict[str, Any]]:
     return ex.log
 
 
+# -- applications-radio.json: enrolling by radio ---------------------------------------------------
+
+RADIO_GATEWAY = "KK4ODA-1"  # the gateway the applicants call, registered at radiopost.org
+APPLIED_STATUS = {"pending": 0, "approved": 1, "declined": 2, "postcard": 3}  # RP-3 §5.12
+
+
+def fingerprint_by_hand(public: bytes) -> str:
+    """RP-1 §7.6 worked out again here, so the reference's `fingerprint` is checked."""
+    digits = hashlib.sha256(public).hexdigest()[:16]
+    return f"{digits[0:4]} {digits[4:8]} {digits[8:12]} {digits[12:16]}"
+
+
+def tag_by_hand(code: str, device: bytes, address: str, operator: str) -> bytes:
+    """RP-5 §6.11 worked out again here: HMAC-SHA256 of RP-0 §5's MAC input, keyed with the code."""
+    data = b"RadioPost-apply-code-v1\x00" + device + address.encode() + b"\n" + operator.encode()
+    return hmac.new(code.encode(), data, hashlib.sha256).digest()[:16]
+
+
+def radio_apply(
+    who: str,
+    gateway: str = RADIO_GATEWAY,
+    code: str | None = None,
+    signer: str | None = None,
+    named: bool = True,
+    **change: str,
+) -> tuple[dict[int, Any], dict[str, Any]]:
+    """RP-3 §5.11's APPLY for `who`, and RP-5 §6.11's body the gateway makes of it.
+
+    `code` adds its tag; `signer` signs with another device's key in place of `who`'s;
+    `change` alters the fields after signing.
+    """
+    device, address, operator, name, _contact = APPLICANTS[who]
+    key = signer or device
+    signed = rp.apply_signed(gateway, address, operator)
+    signature = rp.sign(rp.CTX_APPLY_RADIO, signed, SECRET[key])
+    pdu: dict[int, Any] = {
+        0: rp.PDU_TYPES["APPLY"],
+        1: [1, 1],
+        2: RADIO_GATEWAY,
+        3: operator,
+        4: address,
+        5: operator,
+        7: PUBLIC[key],
+        8: signature,
+    }
+    if named:
+        pdu[6] = name
+    if code is not None:
+        pdu[9] = rp.code_tag(code, PUBLIC[key], address, operator)
+    body: dict[str, Any] = {"as": operator, "address": address, "operator": operator}
+    if named:
+        body["name"] = name
+    body |= {"device": jws.b64u(PUBLIC[key]), "signature": jws.b64u(signature)}
+    if code is not None:
+        body["tag"] = jws.b64u(pdu[9])
+    body |= change
+    return pdu, body
+
+
+def ask_after(aid: str) -> dict[int, Any]:
+    """RP-3 §5.11: APPLY asking after an application, by its ID alone."""
+    raw = jws.unb64u(aid.removeprefix("ap_"))
+    assert raw is not None and len(raw) == 16
+    return {0: rp.PDU_TYPES["APPLY"], 1: [1, 1], 2: RADIO_GATEWAY, 3: "N7CALL", 10: raw}
+
+
+def applied(answer: dict[str, Any], at: int) -> dict[int, Any]:
+    """RP-3 §5.12: what the gateway says on the air of the post office's answer."""
+    raw = jws.unb64u(answer["application"].removeprefix("ap_"))
+    assert raw is not None
+    pdu: dict[int, Any] = {
+        0: rp.PDU_TYPES["APPLIED"],
+        1: APPLIED_STATUS[answer["status"]],
+        2: raw,
+        6: [PUBLIC["po:radiopost.org"]],
+        7: PO_RADIOPOST,
+        8: at,
+    }
+    if "expires" in answer:
+        pdu[3] = answer["expires"]
+    if "credential" in answer:
+        cred = jws.unb64u(answer["credential"])
+        assert cred is not None
+        pdu[4] = cred
+    if "text" in answer:
+        pdu[5] = answer["text"]
+    return pdu
+
+
+def radio_story() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Ruth applies by radio and is approved; Lena enrolls by radio with a code."""
+    office = office_post_office()
+    ex = Exchanges(office)
+    pdus: list[dict[str, Any]] = []
+    at = T_OFFICE
+    gw = ex.login(at, RADIO_GATEWAY, "gateway-kk4oda-1")
+    ex.note(
+        "Ruth, N7CALL, has no Internet. She calls KK4ODA-1 and sends APPLY; the gateway passes it "
+        "on with its token."
+    )
+    apply_ruth, body = radio_apply("ruth")
+    pdus.append(pdu_entry("APPLY, a new application", apply_ruth))
+    pending = ex.call(at + 30, RADIO_GATEWAY, "POST", "/radio-applications", body, gw)
+    rid = pending["application"]
+    pdus.append(pdu_entry("APPLIED, pending", applied(pending, at + 31)))
+    ex.note("Facundo, the operator, sees it marked as heard by radio, and approves.")
+    op = ex.login(at + 3600, "Facundo's laptop", "facundo")
+    ex.call(at + 3601, "Facundo's laptop", "GET", "/office/applications", None, op)
+    ex.call(
+        at + 3602,
+        "Facundo's laptop",
+        "POST",
+        f"/office/applications/{rid}",
+        {"decision": "approve"},
+        op,
+    )
+    ex.note("Ruth calls again and asks after it by its ID; the gateway asks the post office.")
+    pdus.append(pdu_entry("APPLY, asking after an application", ask_after(rid)))
+    approved = ex.call(at + 7200, RADIO_GATEWAY, "GET", f"/applications/{rid}")
+    pdus.append(pdu_entry("APPLIED, approved", applied(approved, at + 7201)))
+    cred = jws.unb64u(approved["credential"])
+    assert cred is not None
+    ex.note("Her credential logs in (here over the Internet, to show it is a credential).")
+    ex.login_with(at + 7300, "Ruth's laptop", cred, "device:ruth")
+    ex.note("Facundo makes a code for Lena, N6CALL, and reads it to her on the voice net.")
+    op = ex.login(at + 7990, "Facundo's laptop", "facundo")
+    made = ex.call(
+        at + 8000,
+        "Facundo's laptop",
+        "POST",
+        "/office/codes",
+        {"address": "lena@radiopost.org", "operator": "N6CALL"},
+        op,
+    )
+    ex.note("Lena's client proves the code with a tag and is enrolled in one call.")
+    apply_lena, body = radio_apply("lena", code=made["code"], named=False)
+    pdus.append(pdu_entry("APPLY, with a code's tag", apply_lena))
+    gw = ex.login(at + 8990, RADIO_GATEWAY, "gateway-kk4oda-1")
+    lena = ex.call(at + 9000, RADIO_GATEWAY, "POST", "/radio-applications", body, gw)
+    pdus.append(pdu_entry("APPLIED, approved at once", applied(lena, at + 9001)))
+    ex.call(at + 9100, "Facundo's laptop", "GET", "/office/status", None, op)
+    return ex.log, pdus
+
+
+def radio_cases() -> list[dict[str, Any]]:
+    """Each refusal of RP-5 §6.11, on a post office of its own."""
+    cases: list[dict[str, Any]] = []
+    at = T_OFFICE
+
+    def case(
+        what: str, steps: Callable[[Exchanges, str], None], office: po.PostOffice | None = None
+    ) -> None:
+        ex = Exchanges(office or office_post_office())
+        gw = ex.login(at, RADIO_GATEWAY, "gateway-kk4oda-1")
+        steps(ex, gw)
+        cases.append({"what": what, "exchanges": ex.log})
+
+    def send(body: dict[str, Any], after: int = 60):
+        return lambda ex, gw: ex.call(
+            at + after, RADIO_GATEWAY, "POST", "/radio-applications", body, gw
+        )
+
+    def code_for(ex: Exchanges, who: str, after: int = 10) -> str:
+        _device, address, operator, *_ = APPLICANTS[who]
+        op = ex.login(at + after, "Facundo's laptop", "facundo")
+        made = ex.call(
+            at + after + 1,
+            "Facundo's laptop",
+            "POST",
+            "/office/codes",
+            {"address": address, "operator": operator},
+            op,
+        )
+        return made["code"]
+
+    closed = office_post_office()
+    closed.applications_open = False
+    case("applications closed, no tag", send(radio_apply("ruth")[1]), closed)
+
+    def closed_tagged(ex: Exchanges, gw: str) -> None:
+        code = code_for(ex, "lena")
+        send(radio_apply("lena", code=code, named=False)[1])(ex, gw)
+
+    closed = office_post_office()
+    closed.applications_open = False
+    case("applications closed, a code's tag", closed_tagged, closed)
+    case("no name and no tag", send(radio_apply("ruth", named=False)[1]))
+    case(
+        "a contact address, which is not sent by radio",
+        send(radio_apply("ruth", contact="r@example.com")[1]),
+    )
+    case("signed for another gateway", send(radio_apply("ruth", gateway="N1CALL-10")[1]))
+    case(
+        "signed for the post office's base URL, as online",
+        send({k: v for k, v in application("ruth").items() if k != "contact"} | {"as": "N7CALL"}),
+    )
+
+    def by_client(ex: Exchanges, gw: str) -> None:
+        tok = ex.login(at + 30, "Facundo's laptop", "facundo")
+        ex.call(
+            at + 60, "Facundo's laptop", "POST", "/radio-applications", radio_apply("ruth")[1], tok
+        )
+
+    case("a client's token, not a gateway's", by_client)
+
+    def replayed(ex: Exchanges, gw: str) -> None:
+        code = code_for(ex, "lena")
+        _pdu, body = radio_apply("lena", code=code, named=False)
+        send(body)(ex, gw)
+        stolen = radio_apply("lena", signer="device:jose", named=False)[1] | {"tag": body["tag"]}
+        send(stolen, 120)(ex, gw)
+
+    case("a tag heard on the air, sent again with another device key", replayed)
+
+    def spent(ex: Exchanges, gw: str) -> None:
+        code = code_for(ex, "lena")
+        good = radio_apply("lena", code=code, named=False)[1]
+        bad = good | {"signature": radio_apply("ruth")[1]["signature"]}
+        send(bad)(ex, gw)
+        send(good, 120)(ex, gw)
+
+    case("a code spent by a tagged application refused for its signature", spent)
+
+    def expired(ex: Exchanges, gw: str) -> None:
+        code = code_for(ex, "lena")
+        tok = ex.login(at + 8 * DAY, RADIO_GATEWAY, "gateway-kk4oda-1")
+        ex.call(
+            at + 8 * DAY + 1,
+            RADIO_GATEWAY,
+            "POST",
+            "/radio-applications",
+            radio_apply("lena", code=code, named=False)[1],
+            tok,
+        )
+
+    case("a tag of a code expired", expired)
+
+    def wrong_account(ex: Exchanges, gw: str) -> None:
+        code = code_for(ex, "lena")
+        send(radio_apply("lena", code=code, named=False, address="lena2@radiopost.org")[1])(ex, gw)
+
+    case("a code's tag for another address", wrong_account)
+    case("an operator's callsign, no tag", send(radio_apply("ruth", operator="KK4ODA")[1]))
+    return cases
+
+
+def make_applications_radio() -> dict[str, Any]:
+    story, pdus = radio_story()
+    cases = radio_cases()
+    out = header(
+        "Enrolling by radio: key fingerprints, a code's tag, APPLY, APPLIED and the relay",
+        {"RP-1": "§7.6", "RP-3": "§5.11, §5.12", "RP-5": "§6.7, §6.11", "RP-0": "§5"},
+    )
+    fps = []
+    for label in ["po:radiopost.org", "po:hampost.org"]:
+        public = PUBLIC[label]
+        fp = rp.fingerprint(public)
+        assert fp == fingerprint_by_hand(public), label
+        assert fp.replace(" ", "").startswith(rp.kid(public).hex())  # RP-1 §7.6: the ID first
+        fps.append(
+            {
+                "key": label,
+                "public_hex": public.hex(),
+                "kid_hex": rp.kid(public).hex(),
+                "fingerprint": fp,
+            }
+        )
+    out["fingerprints"] = fps
+    tags = []
+    for code, who in [("7Q4F-AZ9K", "lena"), ("7Q4F-AZ9L", "lena"), ("7Q4F-AZ9K", "ruth")]:
+        device, address, operator, *_ = APPLICANTS[who]
+        tag = rp.code_tag(code, PUBLIC[device], address, operator)
+        assert tag == tag_by_hand(code, PUBLIC[device], address, operator)
+        tags.append(
+            {
+                "code": code,
+                "device": device,
+                "device_hex": PUBLIC[device].hex(),
+                "address": address,
+                "operator": operator,
+                "tag_hex": tag.hex(),
+            }
+        )
+    assert len({t["tag_hex"] for t in tags}) == 3  # one character, or another key: another tag
+    out["tags"] = tags
+    out["pdus"] = pdus
+    sizes = {p["name"]: len(p["frame_hex"]) // 2 for p in pdus}
+    out["sizes"] = sizes
+    out["rule"] = (
+        "As in api-office.json: each exchange is a request to the post office at its clock and its "
+        "answer, compared as JSON values. KK4ODA-1 is the gateway on the air; its requests are "
+        "what it makes of each APPLY, and `pdus` what was said on the air, as RP-0 §4 encodes it."
+    )
+    out["story"] = story
+    out["cases"] = cases
+    story_answers = [answer_of(e) for e in story if "request" in e]
+    assert story_answers == [  # RP-5 §3, §6.7, §6.11, §7, read from the specifications
+        "200",
+        "200",  # the gateway logs in
+        "202",  # Ruth's application, pending
+        "200",
+        "200",  # Facundo logs in
+        "200",  # the applications, Ruth's marked by radio
+        "200",  # approved
+        "200",  # asked after: approved, with the credential
+        "200",
+        "200",  # Ruth's credential logs in
+        "200",
+        "200",  # Facundo logs in again
+        "200",  # a code for Lena
+        "200",
+        "200",  # the gateway logs in again
+        "202",  # Lena, approved at once
+        "200",  # status
+    ], story_answers
+    listed = next(e for e in story if e.get("request", {}).get("path") == "/office/applications")[
+        "response"
+    ]["body"]["applications"]
+    assert [(a["by_radio"], a["as"], "contact" in a) for a in listed] == [
+        ("KK4ODA-1", "N7CALL", False)
+    ]
+    lena = [e for e in story if e.get("request", {}).get("path") == "/radio-applications"][-1]
+    assert (
+        lena["response"]["body"]["status"] == "approved"
+        and "credential" in lena["response"]["body"]
+    )
+    status = story[-1]["response"]["body"]
+    assert status["codes"] == 0 and status["applications"] == 0, status  # the code is spent
+    confirm(
+        cases,
+        {
+            "applications closed, no tag": ["200", "200", "403 refused-by-policy"],
+            "applications closed, a code's tag": ["200", "200", "200", "200", "200", "202"],
+            "no name and no tag": ["200", "200", "400 malformed"],
+            "a contact address, which is not sent by radio": ["200", "200", "400 malformed"],
+            "signed for another gateway": ["200", "200", "422 signature-invalid"],
+            "signed for the post office's base URL, as online": [
+                "200",
+                "200",
+                "422 signature-invalid",
+            ],
+            "a client's token, not a gateway's": ["200", "200", "200", "200", "403 not-authorized"],
+            "a tag heard on the air, sent again with another device key": [
+                "200",
+                "200",
+                "200",
+                "200",
+                "200",
+                "202",
+                "403 not-authorized",
+            ],
+            "a code spent by a tagged application refused for its signature": [
+                "200",
+                "200",
+                "200",
+                "200",
+                "200",
+                "422 signature-invalid",
+                "403 not-authorized",
+            ],
+            "a tag of a code expired": [
+                "200",
+                "200",
+                "200",
+                "200",
+                "200",
+                "200",
+                "200",
+                "403 not-authorized",
+            ],
+            "a code's tag for another address": [
+                "200",
+                "200",
+                "200",
+                "200",
+                "200",
+                "403 not-authorized",
+            ],
+            "an operator's callsign, no tag": ["200", "200", "403 refused-by-policy"],
+        },
+        lambda c: [answer_of(e) for e in c["exchanges"] if "request" in e],
+    )
+    return out
+
+
 # -- api-office.json: device grants and automatic approval ----------------------------------------
 
 
@@ -11600,6 +11986,7 @@ FILES = {
     "api-exchanges.json": make_api_exchanges,
     "api-account.json": make_api_account,
     "api-office.json": make_api_office,
+    "applications-radio.json": make_applications_radio,
     "forwarding.json": make_forwarding,
     "local-delivery.json": make_local_delivery,
     "queued.json": make_queued,

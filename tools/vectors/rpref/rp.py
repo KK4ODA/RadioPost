@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import hmac
 import re
 import unicodedata
 import zlib
@@ -26,6 +27,8 @@ CTX_GATEWAY = "RadioPost-api-gateway-v1"
 CTX_APPLY = "RadioPost-api-apply-v1"  # RP-5 §6.7
 CTX_PLACEMENT = "RadioPost-placement-v1"  # RP-7 §4.2
 CTX_GRANT = "RadioPost-device-grant-v1"  # RP-5 §6.10
+CTX_APPLY_RADIO = "RadioPost-apply-radio-v1"  # RP-3 §5.11
+CTX_APPLY_CODE = "RadioPost-apply-code-v1"  # RP-5 §6.11: a code's tag, a MAC
 
 # RP-1 §4.1: credential flags.
 FLAGS = {"send": 1, "receive": 2, "role": 4, "gateway": 8}
@@ -59,6 +62,9 @@ PDU_TYPES = {
     "ERROR": 8,
     "CREDENTIAL": 9,
     "NOTICE": 10,
+    "PROOF": 11,  # RP-7 §3
+    "APPLY": 12,
+    "APPLIED": 13,
 }
 
 # RP-0 §9.3: error codes, shared by RP-3 and RP-5.
@@ -101,6 +107,28 @@ FUTURE_ISSUE_S = 600  # RP-1 §5, step 4
 def kid(public: bytes) -> bytes:
     """RP-0 §5: a key's ID is the first 4 bytes of SHA-256 of the public key."""
     return hashlib.sha256(public).digest()[:4]
+
+
+def fingerprint(public: bytes) -> str:
+    """RP-1 §7.6: the first 8 bytes of SHA-256 of a key, in four groups of four hex digits.
+
+    Its first two groups are the key's ID, so the ID a user reads elsewhere is its start.
+    """
+    h = hashlib.sha256(public).digest()[:8].hex()
+    return " ".join(h[i : i + 4] for i in range(0, 16, 4))
+
+
+def code_tag(code: str, device: bytes, address: str, operator: str) -> bytes:
+    """RP-5 §6.11: proof of an enrollment code without sending it, the first 16 bytes of
+    HMAC-SHA256 keyed with the code over the context, the device key and the account."""
+    data = device + f"{address}\n{operator}".encode()
+    message = CTX_APPLY_CODE.encode("ascii") + b"\x00" + data
+    return hmac.new(code.encode("utf-8"), message, hashlib.sha256).digest()[:16]
+
+
+def apply_signed(gateway: str, address: str, operator: str) -> bytes:
+    """RP-3 §5.11: what a new application's signature covers."""
+    return f"{address}\n{operator}\n{gateway}".encode()
 
 
 def signed_input(context: str, data: bytes) -> bytes:
@@ -532,7 +560,7 @@ def unframe(data: bytes, max_pdu: int = 0xFFFF) -> dict[int, Any]:
         pdu = cbor.decode(data[2:])
     except cbor.NotCanonical as err:
         raise ValueError("malformed") from err
-    if not isinstance(pdu, dict) or pdu.get(0) not in {*PDU_TYPES.values(), 11}:
+    if not isinstance(pdu, dict) or pdu.get(0) not in PDU_TYPES.values():
         raise ValueError("malformed")
     return pdu
 

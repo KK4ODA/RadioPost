@@ -9,6 +9,7 @@ requires, as plainly as possible, and nothing about storage, mail or real time.
 from __future__ import annotations
 
 import hashlib
+import hmac
 import re
 import urllib.parse
 from collections.abc import Callable
@@ -633,7 +634,7 @@ class PostOffice:
                 return problem("not-authorized")
             return self._office(method, parts[1:], body or {}, (user[3], user[4]))
         is_gateway = bool(user[9] & rp.FLAGS["gateway"])
-        gateway_routes = {"sessions", "reports", "copies", "status"}
+        gateway_routes = {"sessions", "reports", "copies", "status", "radio-applications"}
         anyone = {"/credentials"}  # gateways renew their credentials too (§6.2)
         if route not in anyone and (parts[0] in gateway_routes) != is_gateway:
             return problem("not-authorized")
@@ -643,6 +644,8 @@ class PostOffice:
             return self.in_session(user, method, parts[1], parts[2:], body or {})
         if (method, route) == ("POST", "/reports"):
             return self.reports(user, body or {})
+        if (method, route) == ("POST", "/radio-applications"):
+            return self._radio_apply(user[4], body or {})
         if (method, route) == ("GET", "/copies"):
             return self.poll(user, query)
         if (method, route) == ("POST", "/copies/ack"):
@@ -1713,6 +1716,103 @@ class PostOffice:
             "status": "pending",
             "expires": self.now + APPLICATION_S,
         }
+
+    def _radio_apply(self, gateway: str, body: dict[str, Any]) -> Response:
+        """RP-5 §6.11: an application heard by radio and passed on by the gateway `gateway`.
+
+        Checked as §6.7, but signed over the gateway's callsign, with no contact, and with a tag
+        that proves a code approved at once. A code is spent when its tag is seen, before any
+        other check: the tag was heard on the air, and could be searched for the code offline.
+        """
+        address, operator, name, call = (
+            body.get("address"),
+            body.get("operator"),
+            body.get("name"),
+            body.get("as"),
+        )
+
+        def raw(key: str, size: int) -> bytes | None:
+            given = body.get(key)
+            data = jws.unb64u(given) if isinstance(given, str) else None
+            return data if data is not None and len(data) == size else None
+
+        device, signature = raw("device", 32), raw("signature", 64)
+        tag = raw("tag", 16)
+        if not (
+            isinstance(address, str)
+            and ACCOUNT.fullmatch(address)
+            and isinstance(operator, str)
+            and BASE_CALL.fullmatch(operator)
+            and isinstance(call, str)
+            and CALLSIGN.fullmatch(call)
+            and (
+                (name is None and "tag" in body)
+                or (isinstance(name, str) and 1 <= len(name) <= 64 and name.strip())
+            )
+            and "contact" not in body
+            and device is not None
+            and signature is not None
+            and ("tag" not in body or tag is not None)
+        ):
+            return problem("malformed")
+        code = None
+        if tag is not None:
+            code = next(
+                (
+                    c
+                    for c, held in self.codes.items()
+                    if held.get("expires", self.now + 1) > self.now
+                    and (held["address"], held["operator"]) == (address, operator)
+                    and hmac.compare_digest(rp.code_tag(c, device, address, operator), tag)
+                ),
+                None,
+            )
+            if code is None:
+                return problem("not-authorized")
+            held = self.codes.pop(code)  # spent at its first tag, whatever happens next
+        signed = rp.apply_signed(gateway, address, operator)
+        if code is None:
+            if not self.applications_open or address.rpartition("@")[2] not in self.domains:
+                return problem("refused-by-policy")
+            if operator in self.operators:
+                return operates(operator)
+            pending = any(
+                a["address"] == address and a["status"] == "pending" and self._alive(a)
+                for a in self.applications.values()
+            )
+            if address in self.accounts or address in self.lists or pending:
+                return problem("already-have")
+        if not rp.verify(rp.CTX_APPLY_RADIO, signed, signature, device):
+            return problem("signature-invalid")
+        aid = "ap_" + jws.b64u(self.fresh("application", 16))
+        app: dict[str, Any] = {
+            "application": aid,
+            "status": "pending",
+            "address": address,
+            "operator": operator,
+            "device": jws.b64u(device),
+            "received": self.now,
+            "by_radio": gateway,
+            "as": call,
+        }
+        if name is not None:
+            app["name"] = name
+        self.applications[aid] = app
+        if code is not None:  # as an enrollment with the code would (RP-5 §6.1)
+            credential = self.issue(address, operator, device, held["flags"])
+            app.update(
+                status="approved",
+                decided=self.now,
+                flags=held["flags"],
+                credential=jws.b64u(credential),
+            )
+            if name is not None:
+                self.names[address] = name
+            return 202, self._application(aid)[1]
+        if self.approval == "automatic":
+            self._decide(aid, {"decision": "approve"})
+            return 202, self._application(aid)[1]
+        return 202, {"application": aid, "status": "pending", "expires": self.now + APPLICATION_S}
 
     def _application(self, aid: str) -> Response:
         """RP-5 §6.7: what the applicant may see of it."""

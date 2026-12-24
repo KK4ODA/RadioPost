@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | **Status** | Stable |
-| **Version** | 1.1.0 |
-| **Updated** | 2026-11-19 |
+| **Version** | 1.2.0 |
+| **Updated** | 2026-12-24 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | **Depends on** | RP-0, RP-1, RP-2; carried by RP-4 |
@@ -88,8 +88,10 @@ for that turn at once, and the modem sends it in one go.
 | 9 | `CREDENTIAL` | Both | §5.8 |
 | 10 | `NOTICE` | Called | §5.10 |
 | 11 | `PROOF` | Caller, when forwarding | RP-7 §3.2 |
+| 12 | `APPLY` | Caller with no credential, as its first PDU | §5.11 |
+| 13 | `APPLIED` | Called | §5.12 |
 
-Types 12–63 are reserved for this specification; 64 and up for experiments (RP-0 §4.1).
+Types 14–63 are reserved for this specification; 64 and up for experiments (RP-0 §4.1).
 
 ---
 
@@ -281,6 +283,74 @@ After a fatal `ERROR` the caller hangs up (§8).
 |---|---|---|---|
 | 1 | `text` | text | A message from the gateway to the operator, shown as is ("Internet down here since 14:10; your mail waits in my queue"). |
 
+### 5.11 APPLY
+
+A caller with no credential sends `APPLY` in place of `HELLO`, as its first PDU, to apply for an
+account through the gateway it calls (RP-5 §6.11), or to ask after an application it sent earlier.
+It is for a station that cannot reach its post office over the Internet.
+
+| Key | Name | Type | Req. | Meaning |
+|---|---|---|---|---|
+| 1 | `versions` | [uint, uint] | yes | As in `HELLO`. |
+| 2 | `gateway` | text | yes | The callsign of the station called. |
+| 3 | `as` | text | yes | The caller's callsign as on the air. |
+| 4 | `address` | text | to apply | The account asked for, as RP-5 §6.7's `address`. |
+| 5 | `operator` | text | to apply | The applicant's base callsign, as RP-5 §6.7's `operator`. |
+| 6 | `name` | text | to apply without a tag | As RP-5 §6.7's `name`. |
+| 7 | `device` | bstr .size 32 | to apply | The new device's public key. |
+| 8 | `signature` | bstr .size 64 | to apply | The device key's signature, below. |
+| 9 | `tag` | bstr .size 16 | no | Proof of an enrollment code, which is never sent (RP-5 §6.11). |
+| 10 | `application` | bstr .size 16 | to ask after one | An application's ID: the 16 bytes of RP-5 §6.7's `ap_` ID. |
+
+An `APPLY` carries either key 10 alone, with keys 1 to 3, or keys 4, 5, 7 and 8 and not 10. The
+station called answers any other `APPLY` with `ERROR` `malformed`.
+
+**The signature**, with context `RadioPost-apply-radio-v1`, is over the UTF-8 bytes of `address`,
+a line feed (`0x0A`), `operator`, a line feed, then `gateway`. It proves the caller holds the key
+the credential will be issued for, and ties the application to the gateway that passes it on: an
+application over the Internet signs the post office's base URL instead (RP-5 §6.7), which an
+applicant off the Internet does not know.
+
+**Asking after an application** needs only its ID. The ID is heard on the air in `APPLIED`, so
+anyone can ask after it, as anyone holding it can over the Internet (RP-5 §6.7); a credential they
+hear is of no use to them without the device's private key.
+
+**What the gateway does.** It passes an application to the post office of `address`'s domain with
+`POST /radio-applications` (RP-5 §6.11), and asks after one with `GET /applications/{id}`, then
+answers with `APPLIED`. It answers `ERROR` instead:
+
+* `refused-by-policy` for a post office it does not pass applications to;
+* `post-office-unreachable` when it cannot reach the post office now;
+* `busy` for a fifth new application within an hour from one base callsign;
+* the post office's own code and text when the post office refuses (RP-5 §6.11).
+
+A gateway MAY pass on only applications for its own post office. A caller that sends `APPLY` to a
+station that does not know the type gets `ERROR` `malformed` (§4), and says so to its user in plain
+words: the gateway does not take applications.
+
+### 5.12 APPLIED
+
+| Key | Name | Type | Req. | Meaning |
+|---|---|---|---|---|
+| 1 | `status` | uint | yes | 0 `pending`, 1 `approved`, 2 `declined`, 3 `postcard`, as RP-5 §6.7. |
+| 2 | `application` | bstr .size 16 | yes | The application's ID. |
+| 3 | `expires` | uint | when pending | When the post office forgets the application. |
+| 4 | `credential` | bstr | when approved | The applicant's credential (RP-1 §4). |
+| 5 | `text` | text | no | For the applicant: why it was declined. |
+| 6 | `keys` | array of bstr .size 32 | yes | The post office's current public keys, as the gateway holds them (RP-1 §7.3). |
+| 7 | `api` | text | no | The post office's base URL, for when the client reaches the Internet. |
+| 8 | `time` | uint | yes | The gateway's clock. |
+
+After `APPLIED` or `ERROR` the caller hangs up (§8): an applicant's session carries nothing more.
+
+The client keeps the application's ID and asks after it in a later call while it is pending. With
+a credential it checks the credential against `keys` (RP-1 §5), shows the user the fingerprint of
+the key that signed it (RP-1 §7.6), and keeps the credential and the key only once the user says
+the fingerprint matches. It then calls with `HELLO`, as any enrolled client does.
+
+Test vectors: `vectors/applications-radio.json` holds each kind of `APPLY` and `APPLIED`, and the
+post office's answers they come from.
+
 ---
 
 ## 6. Order and numbering
@@ -417,8 +487,13 @@ Test vectors: `vectors/session-03.json` is a station-to-station session byte for
 | `MSG` carrying 960 bytes of a message | 991 to 995 bytes |
 | `RECEIPT` for two messages | 33 bytes |
 | `DONE` | 5 bytes |
+| `APPLY`, a new application | 168 bytes |
+| `APPLY`, with a code's tag and no name | 175 bytes |
+| `APPLY`, asking after an application | 45 bytes |
+| `APPLIED`, pending | 106 bytes |
+| `APPLIED`, approved, with the credential and one key | 267 bytes |
 
-All with framing, from `vectors/pdus.json` and the session vectors. At 36 bit/s, Aether's
+All with framing, from `vectors/pdus.json`, `vectors/applications-radio.json` and the session vectors. At 36 bit/s, Aether's
 slowest rung, 200 bytes take 45 seconds; at 2 kbit/s, under a second.
 
 ---
@@ -478,3 +553,4 @@ has one example of each PDU, and frames that must be refused.
 | 0.11.0 | 2026-11-10 | §5.6: a gateway passes `files` to the post office and says in a `NOTICE` how that went; what comes is RP-6 §2.5. |
 | 1.0.0 | 2026-11-15 | Stable (D41). §8: a link carries one session (gap G9). |
 | 1.1.0 | 2026-11-19 | From RadioPostKit, a second implementation (GitHub issue 6; D43). §5.1: what a station called answers an unsigned or stale `HELLO` with, and that the caller's proof is then the challenge-form statement (RP-1 1.1.0 §6.4). §5.2: a subject is cut between Unicode scalar values, not grapheme clusters. §5.7: the station called answers with what it owes, and nothing when it owes nothing. §7: a `partials` offset at or past the air form's end is taken as 0 (the Rust engines had sent no piece and taken the message as sent). §8: what the 300 seconds count, without `quality` too, and that the station called does not hang up. §10: addresses compared as RP-0 1.2.0 §6.2 says (the Rust engines had compared them byte for byte). Test vectors (`pdus.json`'s waiting subjects; `session-03`'s station by `direct.json`). MINOR, announced (RP-0 §8.4): a station called that keeps sending nothing for such an offset leaves the caller to ask again. Implementations should compare addresses so and count the silence so. |
+| 1.2.0 | 2026-12-24 | Enrolling by radio (design `09-enrolling-by-radio.md`): `APPLY` (12), sent in place of `HELLO` by a caller with no credential, applies for an account through the gateway or asks after an application, and `APPLIED` (13) answers it with the post office's word and keys; the caller hangs up after it (§4, §5.11, §5.12, §11). Test vectors: `applications-radio.json`. MINOR, announced (RP-0 §8.4): a station that does not know the types answers `ERROR` `malformed` as before, and the protocol version stays 1. |
