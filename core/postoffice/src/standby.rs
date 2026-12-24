@@ -517,6 +517,9 @@ pub fn fetch_once(dir: &Path, settings: &Settings, at: u64) -> Result<String, St
 }
 
 fn ask(primary: &str, token: &str, body: &Json) -> Result<Json, String> {
+    if let Some(why) = named_here(primary) {
+        return Err(why);
+    }
     let url = format!("{}{BACKUP_PATH}", primary.trim_end_matches('/'));
     let mut answer = ureq::post(&url)
         .header("Authorization", &format!("Bearer {token}"))
@@ -565,16 +568,46 @@ pub fn run(dir: &Path, now: impl Fn() -> u64) -> Result<(), String> {
 
 /// Whether the main post office answers its `info` document at `primary` (a `200` within 15
 /// seconds).
-#[must_use]
-pub fn main_answers(primary: &str) -> bool {
+///
+/// # Errors
+///
+/// This server resolves the main post office's name to itself ([`named_here`]): asking would
+/// find no one, and take that for the main post office being down.
+pub fn main_answers(primary: &str) -> Result<bool, String> {
+    if let Some(why) = named_here(primary) {
+        return Err(why);
+    }
     let url = format!("{}/info", primary.trim_end_matches('/'));
-    ureq::get(&url)
+    Ok(ureq::get(&url)
         .config()
         .timeout_global(Some(Duration::from_secs(15)))
         .http_status_as_error(false)
         .build()
         .call()
-        .is_ok_and(|a| a.status().as_u16() == 200)
+        .is_ok_and(|a| a.status().as_u16() == 200))
+}
+
+/// Why `url`'s host cannot be asked from here, when this server resolves it to itself (a
+/// loopback address). A standby whose `/etc/hosts` names it as the post office, as the main
+/// server's rightly does, would ask itself for copies and find "the main post office" down.
+#[must_use]
+pub fn named_here(url: &str) -> Option<String> {
+    use std::net::ToSocketAddrs;
+    let rest = url.split_once("://").map_or(url, |(_, r)| r);
+    let authority = rest.split('/').next().unwrap_or(rest);
+    let host = match authority.strip_prefix('[') {
+        Some(v6) => v6.split(']').next().unwrap_or(v6),
+        None => authority.split(':').next().unwrap_or(authority),
+    };
+    let addresses: Vec<std::net::IpAddr> = (host, 443)
+        .to_socket_addrs()
+        .map(|a| a.map(|s| s.ip()).collect())
+        .unwrap_or_default();
+    let ip = addresses.iter().find(|ip| ip.is_loopback())?;
+    Some(format!(
+        "{host} resolves to this server ({ip}): the standby must ask DNS for the main post \
+         office, so its /etc/hosts must not name {host} (on Debian, the 127.0.1.1 line)"
+    ))
 }
 
 /// Takes over: refused while `answers` says the main post office answers; then the mailboxes put
@@ -583,11 +616,12 @@ pub fn main_answers(primary: &str) -> bool {
 ///
 /// # Errors
 ///
-/// No standby here, taken over already, the main post office answers, no copy held, or a step
+/// No standby here, taken over already, the main post office answers or cannot be asked
+/// (`answers`' error), no copy held, or a step
 /// failed (the steps before it stay done).
 pub fn take_over(
     dir: &Path,
-    answers: impl Fn(&str) -> bool,
+    answers: impl Fn(&str) -> Result<bool, String>,
     mail: Option<&backups::MailServer>,
     start: &[Vec<String>],
     at: u64,
@@ -599,7 +633,7 @@ pub fn take_over(
             hours(at.saturating_sub(t))
         ));
     }
-    if answers(&settings.primary) {
+    if answers(&settings.primary)? {
         return Err(format!(
             "the main post office answers at {}: stop it first (at its provider, if you cannot \
              reach it), and take over once it is down",
@@ -809,7 +843,7 @@ mod tests {
         assert!(refuses_to_serve(&main).is_none());
 
         // no copy yet
-        let none = take_over(&spare, |_| false, None, &[], 1500).expect_err("no copy");
+        let none = take_over(&spare, |_| Ok(false), None, &[], 1500).expect_err("no copy");
         assert!(none.contains("no copy"), "{none}");
 
         let (_, first) = answer(&main, Some(&token), &request(&spare), 2000);
@@ -820,7 +854,7 @@ mod tests {
             &spare,
             |at| {
                 asked.borrow_mut().push(at.to_owned());
-                true
+                Ok(true)
             },
             None,
             &[],
@@ -829,17 +863,26 @@ mod tests {
         .expect_err("the main one answers");
         assert!(refused.contains("answers"), "{refused}");
         assert_eq!(asked.borrow().as_slice(), ["https://po.example.org"]);
+        let unasked = take_over(
+            &spare,
+            |_| Err("resolves to this server".into()),
+            None,
+            &[],
+            3500,
+        )
+        .expect_err("cannot be asked");
+        assert!(unasked.contains("this server"), "{unasked}");
         assert!(refuses_to_serve(&spare).is_some());
 
-        let done =
-            take_over(&spare, |_| false, None, &[vec!["true".into()]], 4000).expect("taken over");
+        let done = take_over(&spare, |_| Ok(false), None, &[vec!["true".into()]], 4000)
+            .expect("taken over");
         assert_eq!(done.last().map(String::as_str), Some("true"));
         assert_eq!(taken_over(&spare), Some(4000));
         assert!(refuses_to_serve(&spare).is_none());
         // and takes no more copies
         let (_, later) = answer(&main, Some(&token), &request(&spare), 5000);
         assert!(apply(&spare, &later, 5000).is_err());
-        assert!(take_over(&spare, |_| false, None, &[], 6000).is_err());
+        assert!(take_over(&spare, |_| Ok(false), None, &[], 6000).is_err());
     }
 
     #[test]
@@ -926,5 +969,15 @@ mod tests {
         assert_eq!(l[0]["addresses"], json!(["192.0.2.8"]));
         assert!(remove(&main, "po2").expect("removed"));
         assert_eq!(list(&main), Vec::<Json>::new());
+    }
+
+    #[test]
+    fn a_name_this_server_gives_itself_is_not_asked() {
+        let why = named_here("http://localhost:8770/rp/v1").expect("loopback");
+        assert!(why.contains("/etc/hosts"), "{why}");
+        assert!(named_here("http://127.0.0.1/rp/v1").is_some());
+        assert!(named_here("http://[::1]:8770/rp/v1").is_some());
+        assert!(named_here("https://192.0.2.7/rp/v1").is_none());
+        assert!(main_answers("http://localhost:9/rp/v1").is_err());
     }
 }

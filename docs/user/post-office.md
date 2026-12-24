@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.15.0 |
+| **Version** | 1.15.1 |
 | **Updated** | 2026-12-24 |
 | **Describes** | RadioPost 0.1.0-beta.80 |
 | **Licence** | CC BY 4.0 |
@@ -1024,7 +1024,12 @@ the same Debian release as the main one.
 
 1. **Set up the standby's server** by hand, as the main one (chapter 19):
    - the server, the firewall and SSH (section 19.1), with its hostname `po.radiopost.org`: it
-     becomes the post office, and `po2.radiopost.org` is only the name you reach it by;
+     becomes the post office, and `po2.radiopost.org` is only the name you reach it by. Its
+     `/etc/hosts` is the one difference: give its `127.0.1.1` line the name `po2`, not
+     `po.radiopost.org`, with `sed -i 's/^127\.0\.1\.1.*/127.0.1.1\tpo2/' /etc/hosts`. A
+     standby that names itself there asks itself for copies and finds nothing; `getent hosts
+     po.radiopost.org` must give the main server's address. The standby refuses to ask, and to
+     take over, while it does;
    - its A record `po2.radiopost.org`, and its reverse DNS already set to `po.radiopost.org`, so
      its mail is trusted the day it takes over;
    - Caddy with the main one's Caddyfile (section 19.2), then `systemctl disable --now caddy`: it
@@ -1514,3 +1519,4 @@ drawn by `tools/figures/server.py`; its screenshots of the desk are the user's m
 | 1.13.0 | 2026-12-23 | Chapter 9: what the welcome email after an approval says (no code, nothing typed, the password for a mail program only), and a code for a user whose computer lost the application. |
 | 1.14.0 | 2026-12-24 | Chapter 3: *No Internet at all*, pointing to the new guide for a post office on the station's computer with no Internet ([the off-grid station](offline-post-office.md)). |
 | 1.15.0 | 2026-12-24 | Chapter 17, *A standby post office*: a second server that takes a sealed copy of the post office every hour, restores it with nothing running, takes over with `take-over` (refused while the main one answers), and a main post office that stays stopped when DNS names its standby; its setting up, the take-over and a drill twice a year. Section 19.4's unit gains `RestartPreventExitStatus=3`. Chapters 17 to 23 are now 18 to 24. |
+| 1.15.1 | 2026-12-24 | Section 17.1: the standby's `/etc/hosts` names it `po2`, not the post office, which made it ask itself for copies; `standby` and `take-over` refuse while the post office's name resolves to the server itself. |
