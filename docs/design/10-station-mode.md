@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Accepted (the author, 2026-12-24); being built |
-| **Version** | 0.6.0 |
+| **Version** | 0.6.1 |
 | **Updated** | 2026-12-24 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
@@ -259,8 +259,9 @@ the channel, so a laptop and the station's own app see the same gateway. The por
 programs read it, so it needs no announcement.
 
 **How the client finds it.** The client knows its post office's base URL. When that URL is plain
-`http://` and its host is a `.local` name (resolved by the client itself, §9) or resolves to a
-private, link-local or loopback address, the client asks port 8623 there for its `hello`, as it
+`http://` and its host is a `.local` name (resolved by the client itself, §9, and of this link
+whatever address it gives, since multicast DNS answers only there) or resolves to a private,
+link-local or loopback address, the client asks port 8623 there for its `hello`, as it
 asks `127.0.0.1:8622`; a `hello` that names a gateway (`rpmi::local_link::gateway_of`) makes a
 gateway call to that callsign go there, with no dial, no scan and no bandwidth. The station's own
 computer finds 8622 first. A client whose post office is on the Internet (`https://`, or a public
@@ -279,6 +280,17 @@ is on the air, and nothing is encrypted: the Wi-Fi's own password is what keeps 
 station's post office (8770) already asks the same. The guide says to allow it on Private, never
 on Public.
 
+**As built.** The link's `hello` names the gateway's callsign once the gateway's answering loop
+has opened its radio modem, as on the station's own computer; a station whose radio modem does
+not answer answers the link with no callsign, and no client takes it for a gateway. Building it
+found a fault of §9's reading of a `.local` name: the station announces loopback beside its
+network address, and the client took the lowest address, `127.0.0.1`, so a laptop that took a
+station near it was sent to itself. The client now takes an address other than loopback when the
+answer has one (`radiopost_api::near`). With that address, a laptop whose environment names a web
+proxy (`HTTPS_PROXY`) sent the station's post office through it, where a `.local` name means
+nothing: found by the test machine's own proxy. Requests to a `.local` post office now go direct
+whatever the environment says.
+
 ## 12. Pass criteria for the local link on the Wi-Fi
 
 Fixed before the build. N1 to N5 are tests (`core/gateway/tests/station_link.rs`, the client's
@@ -291,7 +303,7 @@ machine other than loopback where it has one; Windows and macOS are not run.
 | N2 | A client enrolled at the station, with no radio modem that answers, finds the gateway from its post office's base URL and carries mail both ways by a gateway call over 8623. |
 | N3 | A call over 8623 with a credential the station's post office did not issue moves no mail (the session is refused as on the air). |
 | N4 | A second host on 8623 that claims the gateway's callsign and listens does not receive a laptop's call; the gateway does. |
-| N5 | The client asks 8623 only for a plain `http://` base URL whose host is `.local` or private, link-local or loopback: never for `https://`, never for a public address (a unit test of the rule). |
+| N5 | The client asks 8623 only for a plain `http://` base URL whose host is a `.local` name, or a name or address that is private, link-local or loopback: never for `https://`, never for a public name or address (a unit test of the rule). |
 | W13 | In the client's panel, with the post office at a station whose gateway answers, picking the station's gateway says it is reached over the station's network with no radio, and **Call** delivers a queued message. |
 
 ## Change log
@@ -305,3 +317,4 @@ machine other than loopback where it has one; Windows and macOS are not run.
 | 0.5.0 | 2026-12-24 | A station near me: the `.local` name, multicast DNS and the service the client lists (§9); criteria L1 to L6 and W12 (§10), fixed before the build. |
 | 0.5.1 | 2026-12-24 | §9, §10 as built: the announcement includes loopback, so a client on the station's own computer finds it, and the tests run there. |
 | 0.6.0 | 2026-12-24 | The local link on the station's Wi-Fi: port 8623 on every interface while the station runs, found from the post office's base URL (§11); criteria N1 to N5 and W13 (§12), fixed before the build. |
+| 0.6.1 | 2026-12-24 | §11, §12 as built: a `.local` name is this network's whatever address it gives (N5 amended in the build: the test machine's address is TEST-NET, not private); a `.local` name resolves off loopback where it can, and its post office is asked with no web proxy; the link names its callsign once the radio modem is open. N1 to N5 and W13 pass and fail on planted faults. |

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-// Checks RadioPost Gateway's station window (docs/design/10-station-mode.md §6, §8 and §10, W1 to W12) in
+// Checks RadioPost Gateway's station window (docs/design/10-station-mode.md §6, §8, §10 and §12, W1 to W13) in
 // headless Chromium against a real `radiopost-gateway panel` on an empty folder, with the real
 // `radiopost` client enrolling and applying at the station's post office. Nothing reaches the
 // Internet: the station's name is 127.0.0.1, so no hosts line is needed.
@@ -39,9 +39,10 @@ const freePort = () => new Promise((done) => {
 
 const scratch = mkdtempSync(join(tmpdir(), "station-check-"));
 const children = [];
-function panel(dir, port) {
+function panel(dir, port, env = {}) {
   const child = spawn(gatewayBin, ["--dir", dir, "panel", "--port", String(port), "--ui", ui],
-    {stdio: ["ignore", "pipe", "pipe"], env: {...process.env, RADIOPOST_HOME: join(scratch, "nohome")}});
+    {stdio: ["ignore", "pipe", "pipe"],
+     env: {...process.env, RADIOPOST_HOME: join(scratch, "nohome"), ...env}});
   children.push(child);
   return new Promise((done, fail) => {
     child.stdout.on("data", (d) => { if (String(d).includes("the panel is at")) done(child); });
@@ -276,6 +277,76 @@ try {
   check("W12", refusedFp && madeNear.status() === 200 && listedNear.includes("near.n0call.org at w12-station.local")
     && enrolledNear.me && enrolledNear.me.address === "ruth@near.n0call.org",
     `a wrong fingerprint refused: ${refusedFp}; station made: ${madeNear.status()}; listed: ${JSON.stringify(listedNear)}; enrolled as ${enrolledNear.me && enrolledNear.me.address}`);
+
+  // W13: the local link on the station's Wi-Fi (design 10 §11); ports of its own, since every
+  // station above holds the default ones
+  const linkEnv = {RADIOPOST_LOCAL_LINK_PORT: String(await freePort()),
+    RADIOPOST_STATION_LINK_PORT: String(await freePort())};
+  const airPort = await freePort();
+  const air = spawn(join(bin, "rpmi-loopback"), ["--station", `N0CALL-13@127.0.0.1:${airPort}`,
+    "--station", `N0CALL@127.0.0.1:${await freePort()}`], {stdio: "ignore"});
+  children.push(air);
+  await new Promise((done) => setTimeout(done, 500));
+  const wifiDir = join(scratch, "wifi");
+  const wifiPort = await freePort();
+  await panel(wifiDir, wifiPort, linkEnv);
+  const wpost = (path, data) => page.request.post(`http://127.0.0.1:${wifiPort}${path}`,
+    {headers: {"X-RadioPost": "1", "Content-Type": "application/json"}, data});
+  const madeWifi = await wpost("/api/station", {domain: "wifi.n0call.org", station_name: "w13-station.local",
+    operator: "N0CALL", operator_address: "n0call@wifi.n0call.org", operator_name: "Station Operator",
+    callsign: "N0CALL-13", modem: `127.0.0.1:${airPort}`, operator_checks_rules: true,
+    api_port: await freePort()});
+  await wpost("/api/start", {});
+  const wifiUsers = await (await page.request.get(`http://127.0.0.1:${wifiPort}/api/users`)).json();
+  const wifiCard = await (await wpost("/api/users/code",
+    {address: "lena@wifi.n0call.org", operator: "WD5EMA"})).json();
+  const anaPort = await freePort();
+  const anaChild = spawn(clientBin, ["--home", join(scratch, "lena-wifi"), "panel", "--port", String(anaPort),
+    "--ui", join(root, "app/ui")], {stdio: ["ignore", "pipe", "pipe"],
+     // a laptop: no gateway on its own computer, so the loopback end is off for it
+     env: {...process.env, ...linkEnv, RADIOPOST_LOCAL_LINK_PORT: "0"}});
+  children.push(anaChild);
+  await new Promise((done, fail) => {
+    anaChild.stdout.on("data", (d) => { if (String(d).includes("the panel is at")) done(); });
+    setTimeout(() => fail(new Error("the client's panel did not start")), 15000);
+  });
+  const apage = await browser.newPage();
+  await apage.goto(`http://127.0.0.1:${anaPort}/`);
+  await apage.waitForSelector("#start:not([hidden])");
+  await apage.check('input[name=sa-join][value=near]');
+  await apage.click("#sa-near-find");
+  await apage.waitForSelector("#sa-near-list label", {timeout: 15000});
+  await apage.locator("#sa-near-list label", {hasText: "w13-station.local"}).locator("input").check();
+  await apage.fill("#sa-name", "lena");
+  await apage.fill("#sa-call", "WD5EMA");
+  await apage.fill("#sa-code", wifiCard.code || "");
+  await apage.fill("#sa-near-fp", wifiUsers.fingerprint || "");
+  await apage.click("#sa-go");
+  await apage.waitForTimeout(3000);
+  // the page asks the modem's name, and so for the station's gateway, when it opens; the
+  // question whether to listen is answered first
+  await apage.request.post(`http://127.0.0.1:${anaPort}/api/asked`, {headers: {"X-RadioPost": "1"}});
+  await apage.goto(`http://127.0.0.1:${anaPort}/`);
+  await apage.fill("#callsign", "N0CALL-13");
+  let saidWifi = "";
+  for (let i = 0; i < 40 && !saidWifi.includes("Wi-Fi"); i++) {
+    await apage.waitForTimeout(500);
+    saidWifi = await apage.locator("#radio-at").innerText().catch(() => "");
+  }
+  const anaApi = (path, data) => apage.request.post(`http://127.0.0.1:${anaPort}${path}`,
+    {headers: {"X-RadioPost": "1", "Content-Type": "application/json"}, data});
+  const composed = await anaApi("/api/compose", {to: "n0call@wifi.n0call.org",
+    subject: "Water at the school", body: "The school has drinking water until 6 pm.\n"});
+  await apage.click("#call");
+  let anaState = {};
+  for (let i = 0; i < 60; i++) {
+    await apage.waitForTimeout(500);
+    anaState = await (await apage.request.get(`http://127.0.0.1:${anaPort}/api/state`)).json();
+    if (anaState.counts && anaState.counts.outbox === 0 && anaState.counts.sent > 0) break;
+  }
+  check("W13", madeWifi.status() === 200 && composed.status() === 200 && saidWifi.includes("Wi-Fi")
+    && anaState.counts && anaState.counts.outbox === 0 && anaState.counts.sent > 0,
+    `station made: ${madeWifi.status()}; said: ${JSON.stringify(saidWifi)}; composed: ${composed.status()}; counts: ${JSON.stringify(anaState.counts)}`);
 
   // W8: a gateway without a post office of its own
   const plain = join(scratch, "plain");

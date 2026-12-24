@@ -1370,8 +1370,11 @@ function showTuning() {
   if (callsLocal()) {
     $("tuning").hidden = false;
     at.className = "radio-at ok";
-    at.textContent = `${localGateway.callsign} runs on this computer: Call reaches it over the`
-      + " local link, with no radio.";
+    at.textContent = localGateway.here === false
+      ? `${localGateway.callsign} is the station on this network: Call reaches it over the`
+        + " station's Wi-Fi, with no radio."
+      : `${localGateway.callsign} runs on this computer: Call reaches it over the`
+        + " local link, with no radio.";
     $("tone").hidden = true;
     return;
   }

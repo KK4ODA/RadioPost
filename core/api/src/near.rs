@@ -154,8 +154,8 @@ pub fn stations(within: Duration) -> Result<Vec<Station>, String> {
             fingerprint: s.get_property_val_str("fp").unwrap_or_default().to_owned(),
             addresses: addresses.clone(),
         };
-        if let Some(a) = addresses.first() {
-            keep(&name, *a);
+        if let Some(a) = best_address(addresses.iter().copied()) {
+            keep(&name, a);
         }
         found.retain(|f| !(f.name == station.name && f.port == station.port));
         found.push(station);
@@ -203,13 +203,10 @@ pub fn address_of(name: &str) -> Option<Ipv4Addr> {
     while let Some(left) = until.checked_duration_since(Instant::now()) {
         match events.recv_timeout(left) {
             Ok(HostnameResolutionEvent::AddressesFound(_, addresses)) => {
-                answer = addresses
-                    .iter()
-                    .filter_map(|a| match a.to_ip_addr() {
-                        std::net::IpAddr::V4(v4) => Some(v4),
-                        std::net::IpAddr::V6(_) => None,
-                    })
-                    .min();
+                answer = best_address(addresses.iter().filter_map(|a| match a.to_ip_addr() {
+                    std::net::IpAddr::V4(v4) => Some(v4),
+                    std::net::IpAddr::V6(_) => None,
+                }));
                 if answer.is_some() {
                     break;
                 }
@@ -223,6 +220,15 @@ pub fn address_of(name: &str) -> Option<Ipv4Addr> {
         keep(&name, a);
     }
     answer
+}
+
+/// The address to reach a station at, of those its multicast DNS answer gives: one other than
+/// loopback, since a station announces loopback too (§9 of design 10) and a laptop's own
+/// `127.0.0.1` is not the station; loopback only when it is all there is.
+fn best_address(addresses: impl Iterator<Item = Ipv4Addr>) -> Option<Ipv4Addr> {
+    let (looped, other): (Vec<Ipv4Addr>, Vec<Ipv4Addr>) =
+        addresses.partition(Ipv4Addr::is_loopback);
+    other.into_iter().min().or_else(|| looped.into_iter().min())
 }
 
 /// `base` with its `.local` host replaced by the address multicast DNS gives for it, or `base`
@@ -245,6 +251,15 @@ pub fn resolved(base: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_station_is_reached_off_loopback_when_it_can_be() {
+        let lo = Ipv4Addr::LOCALHOST;
+        let lan = Ipv4Addr::new(192, 168, 4, 1);
+        assert_eq!(best_address([lo, lan].into_iter()), Some(lan));
+        assert_eq!(best_address([lo].into_iter()), Some(lo));
+        assert_eq!(best_address(std::iter::empty()), None);
+    }
 
     #[test]
     fn a_local_host_is_read_from_a_base_url() {

@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.124.0 |
+| **Version** | 1.125.0 |
 | **Updated** | 2026-12-24 |
 | **Describes** | RadioPost 0.1.0-beta.82 |
 | **Licence** | CC BY 4.0 |
@@ -672,6 +672,10 @@ RadioPost reads the station's post office key and keeps nothing unless its finge
 you typed. Spaces and case do not matter. Any computer on a network can claim to be a station, so
 the card decides, not the list: if RadioPost says *… has no key with the fingerprint …*, check the
 card, and if it is right, do not use that station and tell its operator.
+
+Once enrolled, choose **Gateway** and type the station's gateway callsign (on the card, or ask its
+operator): while your computer is on the station's Wi-Fi, **Call** reaches it with no radio
+([section 21](#a-station-with-no-internet)).
 
 RadioPost finds the station by its own means, so this works on a computer that does not know
 names ending in `.local` (some Linux and some managed Windows computers). A station whose name
@@ -3413,6 +3417,19 @@ this computer's address on the station's network: the off-grid guide
 (`docs/user/offline-post-office.md`) gives the steps on Windows, macOS and Linux. Two stations on
 one network need different names.
 
+**Mail with no radio, over the station's Wi-Fi.** The gateway's local link also listens on port
+8623 of every network this computer is on, while the station runs. A user's laptop on the
+station's network, enrolled at its post office, calls the station's gateway there with no radio:
+in the RadioPost app the user picks **Gateway** and types the gateway's callsign, and the line
+under the call box says *N0CALL-10 is the station on this network: Call reaches it over the
+station's Wi-Fi, with no radio*. **Call** then carries an ordinary session, as on the air: the
+gateway checks the user's credential, hands over their mail and takes what they send. One laptop
+at a time; a second is told the station is busy. The gateway's log says *the local link answers on
+the network at port 8623* when it opens. On Windows, when asked whether RadioPost Gateway may use
+networks, allow **Private** networks only, as for the post office. Anyone on the Wi-Fi can reach
+the link, as anyone in range can call by radio, but mail moves only with a credential this post
+office issued: the Wi-Fi's password is what keeps strangers off it.
+
 **The Users box** appears among the gateway's boxes once the station is made, with how many accounts,
 codes and applications there are. **Show** opens it:
 
@@ -4477,3 +4494,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.122.0 | 2026-12-24 | Section 21, *A station with no Internet*: RadioPost Gateway runs the station's own post office (**Set up a station with no Internet**, *The station is made*, the **Users** box with codes and their printed card, applications, accounts and revocation). Figure 48 retaken. |
 | 1.123.0 | 2026-12-24 | Section 21: the **Backups** box of the station's Users page, **Restore a station from a backup**, and **Start the station when this computer starts**. Section 18 and section 19, *Left on its own*: Setup's **Start with the computer**. Figure 48 retaken. |
 | 1.124.0 | 2026-12-24 | Section 5.7: **A station near me** in Getting started. Section 21: a station is named `radiopost-station.local` unless the operator types another, and announces itself on its networks. Figure 4 retaken. |
+| 1.125.0 | 2026-12-24 | Section 21: a station's gateway answers its local link on the station's Wi-Fi (port 8623), and a laptop there calls it with no radio. Section 5.7 points to it. |

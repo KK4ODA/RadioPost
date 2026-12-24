@@ -20,6 +20,24 @@ pub fn port() -> Option<u16> {
     }
 }
 
+/// The port where a station's gateway also answers on every interface, for the RadioPost app on
+/// the laptops of the station's network (design 10 §11): beside the loopback end, since a
+/// listening socket on `0.0.0.0` cannot share [`PORT`] with one on `127.0.0.1`.
+pub const STATION_PORT: u16 = 8623;
+
+/// The environment variable that moves [`STATION_PORT`], `0` for none. Both programs read it.
+pub const STATION_PORT_VARIABLE: &str = "RADIOPOST_STATION_LINK_PORT";
+
+/// The station's port in use: [`STATION_PORT`] unless [`STATION_PORT_VARIABLE`] says another,
+/// `None` when it says `0`.
+#[must_use]
+pub fn station_port() -> Option<u16> {
+    match std::env::var(STATION_PORT_VARIABLE) {
+        Ok(p) => p.trim().parse().ok().filter(|p| *p != 0),
+        Err(_) => Some(STATION_PORT),
+    }
+}
+
 /// What its `hello` says before the gateway's callsign (RP-4 §3 `modem`).
 pub const HELLO: &str = "RadioPost Gateway local link";
 
