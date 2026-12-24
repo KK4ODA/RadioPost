@@ -525,7 +525,7 @@ pub fn described(body: &radiopost::credential::Body) -> String {
 }
 
 /// A document from a post office's API, as text.
-fn fetch(api: &str, path: &str) -> Result<String, Error> {
+pub(crate) fn fetch(api: &str, path: &str) -> Result<String, Error> {
     let http = Http::anonymous(api);
     match http.send_text("GET", path, None, None) {
         Ok((200, text)) => Ok(text.trim().to_owned()),

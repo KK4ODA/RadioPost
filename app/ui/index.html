@@ -867,7 +867,16 @@
               <label class="check" title="The post office's operator gave you a one-time code"><input type="radio" name="sa-join" value="code"> I have a code</label>
               <label class="check" title="Another of your devices is enrolled already: in its Setup, press Add a device, copy the grant and paste it here"><input type="radio" name="sa-join" value="grant"> On another of my devices</label>
               <label class="check" title="No Internet here: apply through a RadioPost station you can call, as its card says. Set up your modem in step 2 first"><input type="radio" name="sa-join" value="radio"> By radio, through a station</label>
+              <label class="check" title="No Internet here: a RadioPost station on this Wi-Fi or network, with its card and a code from its operator"><input type="radio" name="sa-join" value="near"> A station near me</label>
             </div>
+            <div class="sa-near" hidden>
+              <div class="row">
+                <button type="button" id="sa-near-find" title="Listen for RadioPost stations on this computer's network for a few seconds">Look for stations</button>
+                <span class="note" id="sa-near-said" role="status"></span>
+              </div>
+              <div class="join" id="sa-near-list" role="radiogroup" aria-label="Stations heard on this network"></div>
+            </div>
+            <label class="sa-near" title="The fingerprint printed on the station's card: sixteen letters and digits. Nothing is kept unless it matches the station's key" hidden>Fingerprint on the card <input id="sa-near-fp" class="mono" placeholder="sixteen characters, as on the card" spellcheck="false" autocomplete="off"></label>
             <label class="sa-radio" title="The station's callsign, from its card: a RadioPost Gateway that takes applications by radio" hidden>Station <input id="sa-station" placeholder="N0CALL-10" spellcheck="false" autocomplete="off"></label>
             <label class="sa-radio" title="The station's channel, from its card, in MHz. Left empty, the radio stays where it is" hidden>Channel, MHz <input id="sa-station-dial" placeholder="7.1015" inputmode="decimal" spellcheck="false" autocomplete="off"></label>
             <label class="sa-office" title="The domain of the post office that keeps your mail: your club's, or the project's, radiopost.org">Post office
@@ -880,7 +889,7 @@
             <label class="sa-address" title="Your callsign as licensed, with no SSID (no -1)">Callsign <input id="sa-call" placeholder="KK4ODA" spellcheck="false" autocomplete="off"></label>
             <label class="sa-apply" title="Your name exactly as it is printed on your licence: the operators check it">Name on your licence <input id="sa-licence-name" autocomplete="name"></label>
             <label class="sa-apply" title="An ordinary email address where the post office can write to you about the application">Your email now <input id="sa-contact" type="email" spellcheck="false" autocomplete="email"></label>
-            <label class="sa-code" title="The one-time code the operator gave you" hidden>Code <input id="sa-code" placeholder="7Q4F-AZ9K" spellcheck="false" autocomplete="off"></label>
+            <label class="sa-code sa-near" title="The one-time code the operator gave you" hidden>Code <input id="sa-code" placeholder="7Q4F-AZ9K" spellcheck="false" autocomplete="off"></label>
             <label class="sa-radio" title="The code the station's operator gave you, if any. It is proven on the air, never sent. Without one, the operator decides on your application" hidden>Code, if you have one <input id="sa-radio-code" placeholder="7Q4F-AZ9K" spellcheck="false" autocomplete="off"></label>
             <label class="sa-radio" title="Your name exactly as it is printed on your licence. Needed without a code: the operator checks it" hidden>Name on your licence <input id="sa-radio-name" autocomplete="name"></label>
             <label class="sa-grant" title="The grant your other device made: its whole text" hidden>Grant <textarea id="sa-grant" rows="3" class="mono" spellcheck="false" autocomplete="off"></textarea></label>

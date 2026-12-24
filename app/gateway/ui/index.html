@@ -235,8 +235,8 @@
         <label title="A name shaped like a domain. Users' addresses end in it. With no Internet any such name works, but one under a domain you own avoids a clash later">Post office's name
           <input name="domain" required placeholder="field.n0call.org" spellcheck="false" autocomplete="off">
         </label>
-        <label title="The name users' computers reach this computer by on the station's network. Each user's computer needs it in its hosts file, with this computer's address">This computer's name
-          <input name="station_name" required value="radiopost-station" spellcheck="false" autocomplete="off">
+        <label title="The name users' computers reach this computer by on the station's network. A name ending in .local is announced on the network, and users find the station under A station near me. Another name needs a line in each user's hosts file. Users' credentials name it: it cannot change once they have enrolled">This computer's name
+          <input name="station_name" required value="radiopost-station.local" spellcheck="false" autocomplete="off">
         </label>
         <h2>3. The station</h2>
         <label title="The callsign users call: yours with an SSID">Gateway's callsign

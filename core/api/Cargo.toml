@@ -19,6 +19,8 @@ ureq = "3"
 x25519-dalek = { version = "3", features = ["static_secrets"] }
 ring = "0.17"
 getrandom = "0.3"
+# a station near me (design 10 §9): its post office announced and found by multicast DNS
+mdns-sd = "0.23"
 
 [lints]
 workspace = true

@@ -105,9 +105,66 @@ pub fn start(dir: &Path) -> Result<Option<Arc<Running>>, String> {
     let base = po.office().config.base_url.clone();
     radiopost_api::reach(&base, &format!("http://127.0.0.1:{}{API_PATH}", at.port()));
     all.insert(key_of(dir), (po.clone(), at));
+    drop(all);
+    announce(dir, &po, &base);
     backups_hourly(dir);
     Ok(Some(po))
 }
+
+type Announced = Mutex<HashMap<PathBuf, radiopost_api::near::Announcement>>;
+
+fn announced() -> &'static Announced {
+    static ANNOUNCED: OnceLock<Announced> = OnceLock::new();
+    ANNOUNCED.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// A station near me (design 10 §9): a station whose name is a `.local` one answers for it by
+/// multicast DNS and announces its post office, with its domain and key's fingerprint, for as
+/// long as the program runs. One that cannot is said in the log and stops nothing: its users
+/// reach it by its name in their hosts files.
+fn announce(dir: &Path, po: &Running, base: &str) {
+    if radiopost_api::near::local_host(base).is_none() {
+        return;
+    }
+    let office = po.office();
+    let fingerprint = radiopost::crypto::fingerprint(&office.config.key.verifying_key().to_bytes());
+    let domain = office.config.domains.first().cloned().unwrap_or_default();
+    match radiopost_api::near::Announcement::start(base, &domain, &fingerprint) {
+        Ok(a) => {
+            radiopost::logfile::line(&format!(
+                "station: announced on the local network as {base}"
+            ));
+            announced()
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert(key_of(dir), a);
+        }
+        Err(e) => radiopost::logfile::line(&format!("station: not announced on the network: {e}")),
+    }
+}
+
+/// Stops announcing the station in `dir` on the local network, with a goodbye (design 10 §9).
+pub fn withdraw(dir: &Path) {
+    let a = announced()
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .remove(&key_of(dir));
+    if let Some(a) = a {
+        a.withdraw();
+    }
+}
+
+/// Whether the station in `dir` is announced on the local network.
+#[must_use]
+pub fn is_announced(dir: &Path) -> bool {
+    announced()
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .contains_key(&key_of(dir))
+}
+
+/// The name a station's users reach it by unless its operator types another (design 10 §9).
+pub const STATION_NAME: &str = "radiopost-station.local";
 
 /// The station's backups to a folder (design 10 §7): checked an hour after the post office starts
 /// and every hour after, on a thread of its own for as long as the program runs. A failure is kept
@@ -150,7 +207,8 @@ pub fn restore_here(dir: &Path, body: &Json) -> Result<Json, String> {
 pub struct Making {
     /// The post office's domain: users' addresses end in it (`field.n0call.org`).
     pub domain: String,
-    /// The name users' computers reach the station by (`radiopost-station`).
+    /// The name users' computers reach the station by; empty means [`STATION_NAME`].
+    #[serde(default)]
     pub station_name: String,
     /// The operator's callsign.
     pub operator: String,
@@ -201,7 +259,10 @@ pub struct Made {
 /// A value is missing or malformed, or `dir` already holds a gateway or a post office.
 pub fn make(dir: &Path, m: &Making) -> Result<Made, String> {
     let domain = m.domain.trim().to_lowercase();
-    let name = m.station_name.trim().to_lowercase();
+    let name = match m.station_name.trim().to_lowercase() {
+        n if n.is_empty() => STATION_NAME.to_owned(),
+        n => n.trim_end_matches('.').to_owned(),
+    };
     let operator = m.operator.trim().to_uppercase();
     let callsign = m.callsign.trim().to_uppercase();
     let address = radiopost::address::lowercase(m.operator_address.trim());
@@ -210,9 +271,9 @@ pub fn make(dir: &Path, m: &Making) -> Result<Made, String> {
             "{domain:?} is not a name shaped like a domain (field.n0call.org)"
         ));
     }
-    if name.is_empty() || name.contains(['/', ':', ' ', '@']) {
+    if name.contains(['/', ':', ' ', '@']) || name.starts_with('.') {
         return Err(format!(
-            "{name:?} is not a computer's name (radiopost-station)"
+            "{name:?} is not a computer's name ({STATION_NAME})"
         ));
     }
     if operator.is_empty() || callsign.is_empty() {

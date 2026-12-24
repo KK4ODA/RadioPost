@@ -5407,11 +5407,12 @@ function renderStart(s) {
 function showStartJoin() {
   const by = startBy();
   for (const l of document.querySelectorAll("#sa-form .sa-apply")) l.hidden = by !== "apply";
-  for (const l of document.querySelectorAll("#sa-form .sa-code")) l.hidden = by !== "code";
+  for (const l of document.querySelectorAll("#sa-form .sa-near")) l.hidden = by !== "near";
+  for (const l of document.querySelectorAll("#sa-form .sa-code")) l.hidden = by !== "code" && by !== "near";
   for (const l of document.querySelectorAll("#sa-form .sa-grant")) l.hidden = by !== "grant";
   for (const l of document.querySelectorAll("#sa-form .sa-radio")) l.hidden = by !== "radio";
   for (const l of document.querySelectorAll("#sa-form .sa-address, #sa-form .sa-office")) {
-    l.hidden = by === "grant";
+    l.hidden = by === "grant" || (by === "near" && l.classList.contains("sa-office"));
   }
   $("sa-go").textContent = by === "apply" ? "Apply" : by === "radio" ? "Call and apply" : "Enroll";
   $("sa-go").title = by === "apply"
@@ -5427,6 +5428,12 @@ function showStartJoin() {
 function showOffice() {
   const o = started.office;
   const by = startBy();
+  if (by === "near") {
+    const picked = nearPicked();
+    $("sa-at").textContent = `@${picked ? picked.domain : "…"}`;
+    $("sa-go").disabled = !picked;
+    return;
+  }
   if (by === "radio") {
     const domain = $("sa-domain").value.trim().replace(/^@/, "").toLowerCase();
     $("sa-at").textContent = `@${domain}`;
@@ -5469,6 +5476,42 @@ async function checkOffice(force = false) {
   showOffice();
 }
 
+// design 10 §9: the stations announcing their post offices on this computer's network
+async function findNear() {
+  $("sa-near-said").textContent = "Listening…";
+  $("sa-near-find").disabled = true;
+  try {
+    const r = await api("near", {});
+    started.near = r.stations || [];
+    const list = $("sa-near-list");
+    list.replaceChildren(...started.near.map((s, i) => {
+      const label = document.createElement("label");
+      label.className = "check";
+      label.title = `${s.base_url}. It says its key is ${s.fingerprint}: only the card decides`;
+      const input = document.createElement("input");
+      input.type = "radio";
+      input.name = "sa-near-pick";
+      input.value = String(i);
+      input.checked = started.near.length === 1;
+      input.addEventListener("change", showOffice);
+      label.append(input, ` ${s.domain} at ${s.name}`);
+      return label;
+    }));
+    $("sa-near-said").textContent = started.near.length
+      ? `${started.near.length === 1 ? "One station" : `${started.near.length} stations`} heard.`
+      : "No station heard. Is this computer on the station's Wi-Fi?";
+  } catch (e) {
+    $("sa-near-said").textContent = e.message;
+  }
+  $("sa-near-find").disabled = false;
+  showOffice();
+}
+
+function nearPicked() {
+  const on = document.querySelector('input[name="sa-near-pick"]:checked');
+  return on && started.near ? started.near[Number(on.value)] : null;
+}
+
 // RP-1 §7.6: the credential that came by radio is kept, and its post office's key trusted, only
 // once the fingerprint typed from the station's card matches; or unchecked, which Setup says
 async function acceptKey(unchecked) {
@@ -5493,6 +5536,22 @@ async function startJoin(event) {
   const address = by === "radio"
     ? addressOf(name.includes("@") ? name : `${name}@${domain}`)
     : addressOf(name.includes("@") || !o || o.error ? name : `${name}@${o.domains[0]}`);
+  if (by === "near") {
+    const picked = nearPicked();
+    try {
+      await api("near/take", {base_url: picked.base_url, domain: picked.domain,
+                              fingerprint: $("sa-near-fp").value});
+      const r = await api("enroll", {address: addressOf(name.includes("@") ? name : `${name}@${picked.domain}`),
+                                     operator: $("sa-call").value, code: $("sa-code").value,
+                                     url: picked.base_url});
+      $("sa-near-fp").value = "";
+      toast(r.said);
+      renderStart(await refresh());
+    } catch (e) {
+      toast(e.message, true);
+    }
+    return;
+  }
   if (by === "radio") {
     try {
       await api("apply-by-radio", {
@@ -5619,6 +5678,7 @@ function wireStart() {
   }
   $("sa-domain").addEventListener("change", () => checkOffice().catch(() => {}));
   $("sa-form").addEventListener("submit", startJoin);
+  $("sa-near-find").addEventListener("click", findNear);
   $("sa-key").addEventListener("submit", (e) => { e.preventDefault(); acceptKey(false); });
   $("sa-key-unchecked").addEventListener("click", () => acceptKey(true));
   $("sa-check").addEventListener("click", () => checkApplication(true).then(() => refresh()).then(renderStart).catch(() => {}));

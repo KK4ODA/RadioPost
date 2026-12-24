@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.123.0 |
+| **Version** | 1.124.0 |
 | **Updated** | 2026-12-24 |
 | **Describes** | RadioPost 0.1.0-beta.81 |
 | **Licence** | CC BY 4.0 |
@@ -433,7 +433,8 @@ programs.
 You need an account at a post office before you can send mail. There are three ways to get one,
 and all of them end with a credential on this computer. Two go over the Internet, as Figure 3
 shows. The third goes by radio, through a station that answers calls
-([5.6](#56-by-radio-through-a-station)).
+([5.6](#56-by-radio-through-a-station)). A station with no Internet can also be reached on its own
+Wi-Fi ([5.7](#57-a-station-near-me)).
 
 ![Two lanes: with a code from the operator, or with an application, both ending with a credential](fig/joining.svg)
 
@@ -448,8 +449,9 @@ the **Getting started** button at the top of **Setup** brings it back.
 
 1. **Your RadioPost address.** Choose **I need an address** (apply, [5.2](#52-by-applying)),
    **I have a code** ([5.1](#51-with-a-code-from-the-operator)), **On another of my devices**
-   ([5.5](#55-adding-another-of-your-devices)) or **By radio, through a station**
-   ([5.6](#56-by-radio-through-a-station)). **Post office** starts as `radiopost.org`. As soon
+   ([5.5](#55-adding-another-of-your-devices)), **By radio, through a station**
+   ([5.6](#56-by-radio-through-a-station)) or **A station near me**
+   ([5.7](#57-a-station-near-me)). **Post office** starts as `radiopost.org`. As soon
    as you leave the box, RadioPost reads the post office's signed information and says whether it
    takes applications. Type only the part before the `@`: RadioPost adds the post office's domain.
    While an application waits, the step says so, and you can go on with the others.
@@ -651,6 +653,30 @@ its fingerprint)*.
 The same can be done from the command line: `radiopost apply-by-radio N0CALL-10 --address
 ana@field.n0call.org --operator N0CALL --code CODE`, then `radiopost accept-key "3F2A 9C41 07BE
 D5E8"`. `radiopost apply-by-radio --ask` asks after an application with no code.
+
+### 5.7 A station near me
+
+A station with no Internet often has its own Wi-Fi, or sits on a club's network. When your computer
+is on that network, RadioPost finds the station by itself: no address to type. You need the
+station's card, with its post office key's **fingerprint**, and a code from its operator.
+
+1. Join the station's Wi-Fi (the card may name it).
+2. Open **Getting started**. In step 1 choose **A station near me**, then click **Look for
+   stations**. After a few seconds RadioPost lists each station it heard by its post office and
+   name, such as *field.n0call.org at radiopost-station.local*. Pick yours.
+3. Fill in **Fingerprint on the card**, **Address** (the part before the `@`), **Callsign** and
+   **Code**.
+4. Click **Enroll**.
+
+RadioPost reads the station's post office key and keeps nothing unless its fingerprint is the one
+you typed. Spaces and case do not matter. Any computer on a network can claim to be a station, so
+the card decides, not the list: if RadioPost says *… has no key with the fingerprint …*, check the
+card, and if it is right, do not use that station and tell its operator.
+
+RadioPost finds the station by its own means, so this works on a computer that does not know
+names ending in `.local` (some Linux and some managed Windows computers). A station whose name
+does not end in `.local` is not listed: enroll with **I have a code** and the address its operator
+gives you.
 
 ## 6. The RadioPost window
 
@@ -3363,7 +3389,8 @@ Set it up on a gateway that is not set up yet:
    - **2. Your post office**: **Post office's name**, shaped like a domain, such as
      `field.n0call.org`. Users' addresses end in it. With no Internet any such name works; one
      under a domain you own avoids a clash later. **This computer's name** is the name users'
-     computers reach this one by, `radiopost-station` unless you change it.
+     computers reach this one by, `radiopost-station.local` unless you change it. Users'
+     credentials name it, so it cannot change once they have enrolled.
    - **3. The station**: **Gateway's callsign** (yours with an SSID, such as `N0CALL-10`),
      **Country** and **Grid**.
    - **4. The radio**: **Modem**, Aether's address as for any gateway. Tick **The modem does not
@@ -3378,10 +3405,13 @@ Set it up on a gateway that is not set up yet:
    the app's box of that name. Check that the app shows the same **Fingerprint**. Then click
    **Done**.
 
-The post office listens on port 8770 of this computer, on every network it is on. A user's computer
-reaches it by **This computer's name**, so that name goes in its hosts file with this computer's
-address on the station's network. The off-grid guide (`docs/user/offline-post-office.md`) gives the
-steps on Windows, macOS and Linux.
+The post office listens on port 8770 of this computer, on every network it is on. With a name
+ending in `.local`, the station announces itself on those networks, and a user's computer there
+finds it under **A station near me** ([section 5.7](#57-a-station-near-me)), with nothing to set
+up. With another name, a user's computer reaches it only once that name is in its hosts file with
+this computer's address on the station's network: the off-grid guide
+(`docs/user/offline-post-office.md`) gives the steps on Windows, macOS and Linux. Two stations on
+one network need different names.
 
 **The Users box** appears among the gateway's boxes once the station is made, with how many accounts,
 codes and applications there are. **Show** opens it:
@@ -4446,3 +4476,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.121.0 | 2026-12-24 | Section 5.6: an account by radio, through a station: **By radio, through a station** in Getting started, the fingerprint to compare, **Accept without comparing**, and what RadioPost says when it fails. Setup marks a post office whose key was accepted unchecked. |
 | 1.122.0 | 2026-12-24 | Section 21, *A station with no Internet*: RadioPost Gateway runs the station's own post office (**Set up a station with no Internet**, *The station is made*, the **Users** box with codes and their printed card, applications, accounts and revocation). Figure 48 retaken. |
 | 1.123.0 | 2026-12-24 | Section 21: the **Backups** box of the station's Users page, **Restore a station from a backup**, and **Start the station when this computer starts**. Section 18 and section 19, *Left on its own*: Setup's **Start with the computer**. Figure 48 retaken. |
+| 1.124.0 | 2026-12-24 | Section 5.7: **A station near me** in Getting started. Section 21: a station is named `radiopost-station.local` unless the operator types another, and announces itself on its networks. Figure 4 retaken. |

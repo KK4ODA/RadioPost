@@ -3,6 +3,7 @@
 //! renewing the token when it runs out, requests and their problem codes (§1), enrollment (§6.1),
 //! and a domain's post office found in DNS (RP-1 §7.1) by DNS over HTTPS.
 
+pub mod near;
 pub mod sealing;
 
 use std::collections::HashMap;
@@ -75,7 +76,8 @@ pub fn reach(base: &str, at: &str) {
     );
 }
 
-/// Where requests to `base` go: `base` itself unless [`reach`] said otherwise.
+/// Where requests to `base` go: `base` itself unless [`reach`] said otherwise, with a `.local`
+/// host resolved by multicast DNS ([`near::resolved`]).
 #[must_use]
 pub fn reached_at(base: &str) -> String {
     REACH
@@ -83,7 +85,7 @@ pub fn reached_at(base: &str) -> String {
         .unwrap_or_else(PoisonError::into_inner)
         .as_ref()
         .and_then(|m| m.get(base.trim_end_matches('/')).cloned())
-        .unwrap_or_else(|| base.to_owned())
+        .unwrap_or_else(|| near::resolved(base))
 }
 
 /// A credential and the device key it is for, to log in with.

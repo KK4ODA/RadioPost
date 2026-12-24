@@ -1408,6 +1408,19 @@ impl Panel {
             }
             (Method::Post, "/api/call") => self.call(body),
             (Method::Post, "/api/apply-by-radio") => self.apply_by_radio(body),
+            (Method::Post, "/api/near") => crate::near::find(),
+            (Method::Post, "/api/near/take") => {
+                self.busy()?;
+                let mut store = Store::open(&self.home())?;
+                let text = |name: &str| body[name].as_str().unwrap_or("").trim().to_owned();
+                let said = crate::near::take(
+                    &mut store,
+                    &text("base_url"),
+                    &text("domain"),
+                    &text("fingerprint"),
+                )?;
+                Ok(json!({"said": said}))
+            }
             (Method::Post, "/api/accept-key") => {
                 self.busy()?;
                 let mut store = Store::open(&self.home())?;

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Accepted (the author, 2026-12-24); being built |
-| **Version** | 0.5.0 |
+| **Version** | 0.5.1 |
 | **Updated** | 2026-12-24 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
@@ -201,7 +201,8 @@ with: every credential signs the base URL (RP-5 §1), so a station renamed after
 would refuse them. Such a station is reached through hosts files as before.
 
 **What the station sends.** While the post office runs, the gateway answers queries for its name
-with the addresses of every interface that is up, loopback left out, and announces one service,
+with the addresses of every interface that is up, loopback included (a client on the station's
+own computer finds it too), and announces one service,
 `_radiopost._tcp.local`, on `api_port`, whose TXT record holds `domain` (the post office's),
 `path` (`/rp/v1`) and `fp` (the post office key's fingerprint, RP-1 §7.6). A gateway that is not a
 station sends nothing. The crate is `mdns-sd` (MIT OR Apache-2.0, pure Rust, no system service).
@@ -227,9 +228,8 @@ specifications to what has been tried. This is the author's choice to confirm.
 ## 10. Pass criteria for the `.local` name
 
 Fixed before the build. L1 to L6 are tests (`core/gateway/tests/station_mdns.rs`, the client's
-own); W12 is a step of `tools/station_check.mjs`. Multicast needs an interface that carries it, so
-the tests run where the container gives one (a `dummy` or `veth` pair in a network namespace when
-loopback does not); Windows and macOS are not run.
+own); W12 is a step of `tools/station_check.mjs`. The tests run on loopback, which carries
+multicast here; Windows and macOS are not run.
 
 | | Criterion |
 |---|---|
@@ -250,3 +250,4 @@ loopback does not); Windows and macOS are not run.
 | 0.3.0 | 2026-12-24 | The window: the tutorial, the Users page and the card (§5); criteria W1 to W8 (§6), fixed before the build. |
 | 0.4.0 | 2026-12-24 | Starting with the computer, backups to a folder and restore (§7); criteria B1 to B6, W9 to W11 and S1 (§8), fixed before the build. |
 | 0.5.0 | 2026-12-24 | A station near me: the `.local` name, multicast DNS and the service the client lists (§9); criteria L1 to L6 and W12 (§10), fixed before the build. |
+| 0.5.1 | 2026-12-24 | §9, §10 as built: the announcement includes loopback, so a client on the station's own computer finds it, and the tests run there. |
