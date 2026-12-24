@@ -4,7 +4,7 @@ resolver = "3"
 members = ["radiopost", "api", "rpmi", "issuer", "tester", "postoffice", "gateway", "update", "winlink", "testservice", "../adapters/aether", "../adapters/tcp", "../adapters/mercury", "../adapters/vara", "../adapters/packet", "../adapters/ardop", "../adapters/builtin", "../app/client", "flash"]
 
 [workspace.package]
-version = "0.1.0-beta.79"
+version = "0.1.0-beta.80"
 edition = "2024"
 rust-version = "1.85"
 license = "MIT OR Apache-2.0"
