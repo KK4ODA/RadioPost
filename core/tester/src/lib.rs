@@ -9,6 +9,7 @@
 //! P-01 to P-10 ([`postoffice`]); and the modem adapter's A-01 to A-04 ([`adapter`]).
 
 pub mod adapter;
+pub mod applications;
 pub mod client;
 pub mod forwarding;
 pub mod gateway;
@@ -204,6 +205,12 @@ pub const GATEWAY_TESTS: &[GatewayTest] = &[
         id: "G-09",
         checks: "Post offices found in the DNS it is given, and a blocked one unknown (RP-1 §7.1, §7.3)",
         run: |r, t, _| r.g09(t),
+        slow: false,
+    },
+    GatewayTest {
+        id: "G-11",
+        checks: "Applications by radio: a code's tag approved at once and asked after, a spent code, a malformed APPLY, a signature for another gateway, and the fifth application within an hour (RP-3 §5.11, §5.12)",
+        run: |r, t, _| r.g11(t),
         slow: false,
     },
     GatewayTest {
