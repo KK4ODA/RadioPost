@@ -110,6 +110,22 @@ pub trait Upstream {
     ) -> Result<Vec<Result<(), ErrorCode>>, ErrorCode> {
         Err(ErrorCode::RefusedByPolicy)
     }
+
+    /// `POST /radio-applications` with this body: the post office's answer (RP-5 §6.11).
+    ///
+    /// # Errors
+    /// The post office's refusal, with its text.
+    fn radio_apply(&mut self, _body: &Json) -> Result<Json, Refusal> {
+        Err(ErrorCode::RefusedByPolicy.into())
+    }
+
+    /// `GET /applications/{id}`: the post office's answer (RP-5 §6.7).
+    ///
+    /// # Errors
+    /// The post office's refusal, with its text.
+    fn application(&mut self, _id: &str) -> Result<Json, Refusal> {
+        Err(ErrorCode::RefusedByPolicy.into())
+    }
 }
 
 /// The post office of a domain, or why there is none to reach.
@@ -121,6 +137,40 @@ pub type Partners = Box<dyn FnMut(&str) -> Result<Box<dyn Upstream + Send>, Erro
 
 /// Whether third-party mail may be listed for a station with this callsign (RP-6 §5.1).
 pub type ThirdParty = Box<dyn Fn(&str) -> bool + Send>;
+
+/// A post office's refusal: its code and, when it gave one, its text for the user (RP-5 §2).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Refusal {
+    /// The code.
+    pub code: ErrorCode,
+    /// The post office's text.
+    pub text: Option<String>,
+}
+
+impl From<ErrorCode> for Refusal {
+    fn from(code: ErrorCode) -> Self {
+        Refusal { code, text: None }
+    }
+}
+
+/// How many new applications one base callsign may send through a gateway in an hour
+/// (RP-3 §5.11): the next is answered `busy`.
+pub const APPLICATIONS_AN_HOUR: usize = 4;
+
+/// What a gateway that takes applications by radio brings (RP-3 §5.11): the one post office it
+/// passes them to, which it also asks after them.
+#[derive(Clone, Debug, Default)]
+pub struct Applications {
+    /// The post office's domain: an application for an account elsewhere is refused.
+    pub domain: String,
+    /// The post office's current public keys, as the gateway holds them (`APPLIED` key 6).
+    pub keys: Vec<[u8; 32]>,
+    /// Its base URL, for the client once it reaches the Internet (`APPLIED` key 7).
+    pub api: Option<String>,
+    /// New applications passed on in the last hour: each base callsign and when. The program
+    /// keeps them between sessions from [`Note::Applied`].
+    pub recent: Vec<(String, u64)>,
+}
 
 /// What a gateway brings to a session.
 pub struct GatewayConfig {
@@ -300,6 +350,16 @@ pub enum Note {
     },
     /// The session at the post office failed: the caller was told so.
     PostOffice(ErrorCode),
+    /// An application by radio was passed on (RP-3 §5.11): to count against
+    /// [`APPLICATIONS_AN_HOUR`] in later sessions.
+    Applied {
+        /// The applicant's base callsign.
+        operator: String,
+        /// When.
+        at: u64,
+        /// The application's ID, as the post office gave it.
+        application: String,
+    },
     /// A forwarding session's `PROOF` was refused (RP-7 §3.3): its record, when it decoded that
     /// far, and the code. The caller sends it again in a later window.
     RecordRefused {
@@ -350,6 +410,7 @@ pub struct Gateway {
     cfg: GatewayConfig,
     upstreams: Upstreams,
     partners: Option<Partners>,
+    applications: Option<Applications>,
     /// A forwarding session (RP-7 §2): the caller is a gateway, `HELLO` role 1.
     forwarding: Option<Forwarding>,
     third_party: ThirdParty,
@@ -415,6 +476,7 @@ impl Gateway {
             cfg,
             upstreams,
             partners: None,
+            applications: None,
             forwarding: None,
             third_party,
             upstream: None,
@@ -439,6 +501,14 @@ impl Gateway {
     #[must_use]
     pub fn with_partner(mut self, partners: Partners) -> Gateway {
         self.partners = Some(partners);
+        self
+    }
+
+    /// The same gateway taking applications by radio for one post office (RP-3 §5.11). Without
+    /// it, `APPLY` is refused `refused-by-policy`.
+    #[must_use]
+    pub fn taking_applications(mut self, applications: Applications) -> Gateway {
+        self.applications = Some(applications);
         self
     }
 
@@ -535,6 +605,7 @@ impl Gateway {
     fn handle(&mut self, pdu: &Value) {
         match (self.state, pdu.get(0).and_then(Value::as_u64)) {
             (State::Hello, Some(kind::HELLO)) => self.hello(pdu),
+            (State::Hello, Some(kind::APPLY)) => self.apply(pdu),
             (State::Credential, Some(kind::CREDENTIAL)) => self.credential_sent(pdu),
             (State::Challenged, Some(kind::AUTH)) => {
                 let signature = pdu.get(1).and_then(Value::as_bytes).map(<[u8]>::to_vec);
@@ -578,6 +649,107 @@ impl Gateway {
                 });
             }
             _ => self.fail(ErrorCode::Malformed),
+        }
+    }
+
+    /// RP-3 §5.11: an application by radio, or a question after one, answered with `APPLIED`
+    /// or `ERROR`, after which the caller hangs up.
+    fn apply(&mut self, pdu: &Value) {
+        let speaks = pdu
+            .get(1)
+            .and_then(Value::as_array)
+            .is_some_and(|v| match v {
+                [lo, hi] => lo.as_u64() <= Some(VERSION) && Some(VERSION) <= hi.as_u64(),
+                _ => false,
+            });
+        if !speaks {
+            return self.fail(ErrorCode::UnsupportedVersion);
+        }
+        let Some(body) = apply_body(pdu) else {
+            return self.fail(ErrorCode::Malformed);
+        };
+        let said = |k| pdu.get(k).and_then(Value::as_text).unwrap_or("").to_owned();
+        if self.refuses(&said(4), &said(3)) {
+            return;
+        }
+        let Some(taking) = self.applications.clone() else {
+            return self.refuse_saying(
+                ErrorCode::RefusedByPolicy,
+                &format!("{} does not take applications by radio", self.cfg.callsign),
+            );
+        };
+        let asked = match &body {
+            ApplyBody::After(id) => Some(id.clone()),
+            ApplyBody::New(_) => None,
+        };
+        if let ApplyBody::New(request) = &body {
+            let address = request["address"].as_str().unwrap_or("");
+            let domain = address
+                .rsplit_once('@')
+                .map(|(_, d)| d.to_ascii_lowercase());
+            if domain.as_deref() != Some(taking.domain.as_str()) {
+                return self.refuse_saying(
+                    ErrorCode::RefusedByPolicy,
+                    &format!(
+                        "{} passes on applications for {} only",
+                        self.cfg.callsign, taking.domain
+                    ),
+                );
+            }
+            let operator = request["operator"].as_str().unwrap_or("");
+            let lately = taking
+                .recent
+                .iter()
+                .filter(|(o, at)| o == operator && self.cfg.time.saturating_sub(*at) < 3600)
+                .count();
+            if lately >= APPLICATIONS_AN_HOUR {
+                return self.fail(ErrorCode::Busy);
+            }
+        }
+        let answer = (self.upstreams)(&taking.domain)
+            .map_err(Refusal::from)
+            .and_then(|mut up| {
+                let a = match (&body, &asked) {
+                    (ApplyBody::New(request), _) => up.radio_apply(request),
+                    (_, Some(id)) => up.application(id),
+                    _ => Err(ErrorCode::Malformed.into()),
+                };
+                up.close();
+                a
+            });
+        match answer {
+            Ok(a) => {
+                let Some(applied) = applied_pdu(&a, &taking, self.cfg.time) else {
+                    return self.fail(ErrorCode::Internal);
+                };
+                if let ApplyBody::New(request) = &body {
+                    self.notes.push(Note::Applied {
+                        operator: request["operator"].as_str().unwrap_or("").to_owned(),
+                        at: self.cfg.time,
+                        application: a["application"].as_str().unwrap_or("").to_owned(),
+                    });
+                }
+                self.queued.push(transmission(&[applied]));
+                self.state = State::Over;
+            }
+            Err(Refusal { code, text }) => {
+                self.notes.push(Note::PostOffice(code));
+                match text {
+                    Some(text) => self.refuse_saying(code, &text),
+                    None => self.fail(code),
+                }
+            }
+        }
+    }
+
+    /// Ends the session with `ERROR` carrying a text for the caller's user.
+    fn refuse_saying(&mut self, code: ErrorCode, text: &str) {
+        self.queued
+            .push(transmission(&[error_pdu_saying(code, text)]));
+        self.events.push(Event::Refused(code));
+        self.state = State::Over;
+        if let Some(mut up) = self.upstream.take() {
+            up.close();
         }
     }
 
@@ -1286,4 +1458,78 @@ fn with_credential(hello: &Value, credential: Vec<u8>) -> Value {
     entries.retain(|(k, _)| *k != Value::Uint(14) && *k != Value::Uint(13));
     entries.push((Value::Uint(13), Value::Bytes(credential)));
     Value::Map(entries)
+}
+
+/// What an `APPLY` asks (RP-3 §5.11): a new application, as RP-5 §6.11's body, or the ID of
+/// one to ask after, as RP-5 §6.7's `ap_` text.
+enum ApplyBody {
+    New(Json),
+    After(String),
+}
+
+/// RP-3 §5.11's two forms of `APPLY`, or `None` for any other.
+fn apply_body(pdu: &Value) -> Option<ApplyBody> {
+    let text = |k| pdu.get(k).and_then(Value::as_text);
+    let bytes = |k, n: usize| {
+        pdu.get(k)
+            .and_then(Value::as_bytes)
+            .filter(|b| b.len() == n)
+    };
+    let call = text(3)?;
+    text(2)?;
+    let new_keys = [4, 5, 6, 7, 8, 9].iter().any(|k| pdu.get(*k).is_some());
+    if let Some(id) = pdu.get(10) {
+        let id = id.as_bytes().filter(|b| b.len() == 16)?;
+        return (!new_keys).then(|| ApplyBody::After(format!("ap_{}", base64url::encode(id))));
+    }
+    let mut body = json!({
+        "as": call,
+        "address": text(4)?,
+        "operator": text(5)?,
+        "device": base64url::encode(bytes(7, 32)?),
+        "signature": base64url::encode(bytes(8, 64)?),
+    });
+    if let Some(name) = pdu.get(6) {
+        body["name"] = json!(name.as_text()?);
+    }
+    if let Some(tag) = pdu.get(9) {
+        body["tag"] = json!(base64url::encode(tag.as_bytes().filter(|b| b.len() == 16)?));
+    }
+    Some(ApplyBody::New(body))
+}
+
+/// RP-3 §5.12: `APPLIED` from the post office's answer (RP-5 §6.7, §6.11).
+fn applied_pdu(answer: &Json, taking: &Applications, time: u64) -> Option<Value> {
+    let status = match answer.get("status")?.as_str()? {
+        "pending" => 0,
+        "approved" => 1,
+        "declined" => 2,
+        "postcard" => 3,
+        _ => return None,
+    };
+    let id = answer.get("application")?.as_str()?.strip_prefix("ap_")?;
+    let id = base64url::decode(id).filter(|b| b.len() == 16)?;
+    let mut entries = vec![
+        (0, Value::Uint(kind::APPLIED)),
+        (1, Value::Uint(status)),
+        (2, Value::Bytes(id)),
+        (
+            6,
+            Value::Array(taking.keys.iter().map(|k| Value::bytes(k)).collect()),
+        ),
+        (8, Value::Uint(time)),
+    ];
+    if let Some(expires) = answer.get("expires").and_then(Json::as_u64) {
+        entries.push((3, Value::Uint(expires)));
+    }
+    if let Some(c) = answer.get("credential").and_then(Json::as_str) {
+        entries.push((4, Value::Bytes(base64url::decode(c)?)));
+    }
+    if let Some(t) = answer.get("text").and_then(Json::as_str) {
+        entries.push((5, Value::text(t)));
+    }
+    if let Some(api) = &taking.api {
+        entries.push((7, Value::text(api)));
+    }
+    Some(Value::int_map(entries))
 }

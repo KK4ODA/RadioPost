@@ -793,6 +793,32 @@ fn applications_and_the_operator_endpoints_as_rp5_says() {
 }
 
 #[test]
+fn applications_by_radio_as_rp5_says() {
+    let w = world();
+    let file = vectors("applications-radio.json");
+    let mut office = office_post_office(&w, &["KK4ODA"], true);
+    replay(
+        &mut office,
+        file["story"].as_array().expect("story"),
+        "radio story",
+        |_, _| {},
+    );
+    let cases = file["cases"].as_array().expect("cases");
+    assert_eq!(cases.len(), 12);
+    for case in cases {
+        let what = case["what"].as_str().expect("what");
+        let open = !what.starts_with("applications closed");
+        let mut office = office_post_office(&w, &["KK4ODA"], open);
+        replay(
+            &mut office,
+            case["exchanges"].as_array().expect("exchanges"),
+            what,
+            |_, _| {},
+        );
+    }
+}
+
+#[test]
 fn device_grants_and_automatic_approval_as_rp5_says() {
     let w = world();
     let file = vectors("api-office.json");

@@ -19,7 +19,7 @@
 
 use radiopost::credential::{self, flags};
 use radiopost::crypto::ContentId;
-use radiopost::session::gateway::Upstream;
+use radiopost::session::gateway::{Refusal, Upstream};
 use radiopost::statement::{self, Freshness, Statement};
 use radiopost::{ErrorCode, base64url};
 use serde_json::{Value as Json, json};
@@ -442,7 +442,35 @@ impl Upstream for Fallback {
         self.active().files(asked)
     }
 
+    /// RP-3 §5.11: an application goes to the post office itself, never to the gateway's own
+    /// answer; cut off, the caller is told the post office cannot be reached now.
+    fn radio_apply(&mut self, body: &Json) -> Result<Json, Refusal> {
+        self.reached(|up| up.radio_apply(body))
+    }
+
+    fn application(&mut self, id: &str) -> Result<Json, Refusal> {
+        self.reached(|up| up.application(id))
+    }
+
     fn close(&mut self) {
         self.active().close();
+    }
+}
+
+impl Fallback {
+    fn reached(
+        &mut self,
+        ask: impl FnOnce(&mut dyn Upstream) -> Result<Json, Refusal>,
+    ) -> Result<Json, Refusal> {
+        let (Some(up), false) = (&mut self.online, self.cut_off) else {
+            return Err(ErrorCode::PostOfficeUnreachable.into());
+        };
+        match ask(up.as_mut()) {
+            Err(r) if unreachable(r.code) => {
+                self.cut_off = true;
+                Err(ErrorCode::PostOfficeUnreachable.into())
+            }
+            other => other,
+        }
     }
 }

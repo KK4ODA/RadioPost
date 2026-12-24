@@ -1236,12 +1236,19 @@ impl PostOffice {
             let asking = (user.address.as_str(), user.operator.as_str());
             return self.office(method, &parts[1..], body, Some(asking));
         }
-        let gateway_route = matches!(parts[0], "sessions" | "reports" | "copies" | "status");
+        let gateway_route = matches!(
+            parts[0],
+            "sessions" | "reports" | "copies" | "status" | "radio-applications"
+        );
         if route != "/credentials" && gateway_route != user.gateway() {
             return problem(ErrorCode::NotAuthorized, None);
         }
         match (method, route) {
             ("POST", "/sessions") => return self.open_session(&user, body),
+            ("POST", "/radio-applications") => {
+                let gateway = user.operator.clone();
+                return self.apply_by_radio(&gateway, body);
+            }
             ("POST", "/reports") => return self.reports(&user, body),
             ("GET", "/copies") => return self.poll(&user, query),
             ("POST", "/copies/ack") => return self.ack(&user, body),

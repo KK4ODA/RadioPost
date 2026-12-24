@@ -15,7 +15,9 @@ use radiopost::ErrorCode;
 use radiopost::base64url;
 use radiopost::crypto::ContentId;
 use radiopost::session::client::{Client, ClientConfig, Forwarding};
-use radiopost::session::gateway::{Gateway, GatewayConfig, Note, Partners, Upstream, Upstreams};
+use radiopost::session::gateway::{
+    Applications, Gateway, GatewayConfig, Note, Partners, Upstream, Upstreams,
+};
 use radiopost::session::{Caps, Event as SessionEvent, WaitingEntry};
 use rpmi::host::{Carrier, Direction, Engine, Event, Host, Silence};
 use rpmi::tcp::Connection;
@@ -433,6 +435,8 @@ pub struct Held {
     pub credentials: Vec<String>,
     /// Pieces of uploads broken off: (account, content ID, bytes base64url, total, when).
     pub uploads: Vec<(String, String, String, u64, u64)>,
+    /// Applications passed on by radio in the last hour: (base callsign, when) (RP-3 §5.11).
+    pub applied: Vec<(String, u64)>,
 }
 
 /// A gateway's directory.
@@ -791,6 +795,27 @@ impl Station {
         )
     }
 
+    /// Applications by radio (RP-3 §5.11), passed to its own post office only: the keys it
+    /// holds for it go in `APPLIED`, for the applicant to check by fingerprint. A gateway with
+    /// no credential yet takes none.
+    fn applications(&self) -> Option<Applications> {
+        let domain = self.credential()?.domain();
+        let keys = self
+            .store
+            .lock()
+            .trust(&self.settings.blocked, self.settings.only.as_deref())
+            .keys
+            .get(&domain)
+            .map(|ks| ks.iter().map(|k| k.public).collect())
+            .unwrap_or_default();
+        Some(Applications {
+            api: crate::upkeep::api_of(&self.settings, &self.store, &domain),
+            domain,
+            keys,
+            recent: self.held.applied.clone(),
+        })
+    }
+
     fn config(&self) -> GatewayConfig {
         let at = now();
         let uploads = self
@@ -858,12 +883,16 @@ impl Station {
                         ));
                     }
                 }
+                Note::Applied { operator, at, .. } => self.held.applied.push((operator, at)),
                 Note::PostOffice(_) | Note::Refused(_) | Note::RecordRefused { .. } => {}
             }
         }
         self.held
             .uploads
             .retain(|(.., when)| at.saturating_sub(*when) < UPLOAD_KEPT_S);
+        self.held
+            .applied
+            .retain(|(_, when)| at.saturating_sub(*when) < 3600);
         self.save();
     }
 }
@@ -2417,17 +2446,27 @@ impl Course {
 
 /// One session, from the link coming up until the caller hangs up, the link is quiet too long, the
 /// operator ends it ([`Ending`]), or the gateway is asked to stop.
+impl Station {
+    /// The session engine for one call: its upstreams, partners and the applications it takes.
+    fn engine(&mut self) -> Gateway {
+        let country = self.settings.country.clone();
+        let config = self.config();
+        let at = config.time;
+        let engine = Gateway::new(
+            config,
+            self.upstreams(at),
+            Box::new(move |call| radiopost::thirdparty::may_hand(call, &country)),
+        )
+        .with_partner(self.partners(at));
+        match self.applications() {
+            Some(taking) => engine.taking_applications(taking),
+            None => engine,
+        }
+    }
+}
+
 fn carry(station: &mut Station, modem: &mut Modem, connected: &Event, monitor: &Monitor) -> Over {
-    let country = station.settings.country.clone();
-    let config = station.config();
-    let at = config.time;
-    let engine = Gateway::new(
-        config,
-        station.upstreams(at),
-        Box::new(move |call| radiopost::thirdparty::may_hand(call, &country)),
-    )
-    .with_partner(station.partners(at));
-    let mut carrier = Carrier::new(Answering(engine));
+    let mut carrier = Carrier::new(Answering(station.engine()));
     // each event is handed to the engine once: a quiet read hands it nothing
     let mut event = Some(connected.clone());
     // RP-3 §8: from the last bytes, stopped while the modem receives

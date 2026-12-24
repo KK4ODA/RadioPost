@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use radiopost::ErrorCode;
 use radiopost::base64url;
 use radiopost::crypto::ContentId;
-use radiopost::session::gateway::Upstream;
+use radiopost::session::gateway::{Refusal, Upstream};
 use radiopost_postoffice::{PostOffice, Request};
 use serde_json::{Value as Json, json};
 
@@ -114,12 +114,43 @@ impl<T: Transport> Upstream for Session<T> {
         }
     }
 
+    fn radio_apply(&mut self, body: &Json) -> Result<Json, Refusal> {
+        match self
+            .transport
+            .request("POST", "/radio-applications", Some(body))?
+        {
+            (202, Some(answer)) => Ok(answer),
+            (status, body) => Err(refusal(status, body.as_ref())),
+        }
+    }
+
+    fn application(&mut self, id: &str) -> Result<Json, Refusal> {
+        match self
+            .transport
+            .request("GET", &format!("/applications/{id}"), None)?
+        {
+            (200, Some(answer)) => Ok(answer),
+            (status, body) => Err(refusal(status, body.as_ref())),
+        }
+    }
+
     fn close(&mut self) {
         if let Some(sid) = self.session.take() {
             let _ = self
                 .transport
                 .request("DELETE", &format!("/sessions/{sid}"), None);
         }
+    }
+}
+
+/// A post office's refusal, with the text it gave its user (RP-5 §6.11: passed on to the caller).
+fn refusal(status: u16, body: Option<&Json>) -> Refusal {
+    Refusal {
+        code: error_of(status, body),
+        text: body
+            .and_then(|b| b.get("text"))
+            .and_then(Json::as_str)
+            .map(str::to_owned),
     }
 }
 

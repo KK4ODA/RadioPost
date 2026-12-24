@@ -18,6 +18,10 @@ pub mod kind {
     pub const CREDENTIAL: u64 = 9;
     pub const NOTICE: u64 = 10;
     pub const PROOF: u64 = 11;
+    /// An application for an account, sent in place of `HELLO` (RP-3 §5.11).
+    pub const APPLY: u64 = 12;
+    /// The answer to `APPLY` (RP-3 §5.12).
+    pub const APPLIED: u64 = 13;
 }
 
 /// RP-3 §2: the largest PDU any station must take (both may agree on more, up to 65 535).
@@ -27,7 +31,9 @@ pub const MIN_MAX_PDU: usize = 1024;
 #[must_use]
 pub fn kind_of(pdu: &Value) -> Option<u64> {
     let kind = pdu.get(0)?.as_u64()?;
-    (kind::HELLO..=kind::PROOF).contains(&kind).then_some(kind)
+    (kind::HELLO..=kind::APPLIED)
+        .contains(&kind)
+        .then_some(kind)
 }
 
 /// RP-3 §2: two bytes of length, big-endian, then the PDU's deterministic encoding.

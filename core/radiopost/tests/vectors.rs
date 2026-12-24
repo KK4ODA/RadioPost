@@ -967,3 +967,82 @@ fn a_device_grant_is_made_and_read_as_rp5_says() {
         bytes(g, "enroll_signature_hex")
     );
 }
+
+#[test]
+fn enrolling_by_radio_as_rp1_and_rp3_say() {
+    let file = vectors("applications-radio.json");
+    for f in file["fingerprints"].as_array().expect("fingerprints") {
+        let public = array(&bytes(f, "public_hex"));
+        assert_eq!(crypto::fingerprint(&public), text(f, "fingerprint"));
+        assert_eq!(hex(&crypto::kid(&public)), text(f, "kid_hex"));
+        // RP-1 §7.6: the first two groups are the key ID
+        assert!(
+            crypto::fingerprint(&public)
+                .replace(' ', "")
+                .starts_with(text(f, "kid_hex"))
+        );
+    }
+    let tags = file["tags"].as_array().expect("tags");
+    for t in tags {
+        let device = array(&bytes(t, "device_hex"));
+        let tag = crypto::code_tag(
+            text(t, "code"),
+            &device,
+            text(t, "address"),
+            text(t, "operator"),
+        );
+        assert_eq!(hex(&tag), text(t, "tag_hex"), "{t}");
+    }
+    let pdus = file["pdus"].as_array().expect("pdus");
+    assert_eq!(pdus.len(), 6);
+    for p in pdus {
+        let name = text(p, "name");
+        let raw = bytes(p, "pdu_hex");
+        let value = cbor::decode(&raw).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!(value.encode().expect("encodes"), raw, "{name}");
+        assert_eq!(
+            pdu::frame(&value).expect("frames"),
+            bytes(p, "frame_hex"),
+            "{name}"
+        );
+        let back = pdu::unframe(&bytes(p, "frame_hex")).unwrap_or_else(|e| panic!("{name}: {e:?}"));
+        let kind = pdu::kind_of(&back).expect("a known type");
+        let get = |k: i64| value.get(k);
+        if name.starts_with("APPLY,") {
+            assert_eq!(kind, pdu::kind::APPLY, "{name}");
+            let Some(device) = get(7).and_then(cbor::Value::as_bytes) else {
+                continue; // asking after an application carries no key
+            };
+            let device = array(device);
+            let (address, operator) = (
+                get(4).and_then(cbor::Value::as_text).expect("address"),
+                get(5).and_then(cbor::Value::as_text).expect("operator"),
+            );
+            let gateway = get(2).and_then(cbor::Value::as_text).expect("gateway");
+            let signature = get(8).and_then(cbor::Value::as_bytes).expect("signature");
+            let signed = crypto::apply_signed(gateway, address, operator);
+            assert!(
+                crypto::verify(context::APPLY_RADIO, &signed, signature, &device),
+                "{name}"
+            );
+            if let Some(tag) = get(9).and_then(cbor::Value::as_bytes) {
+                // the code the operator made in the story, for this account
+                let code = file["story"]
+                    .as_array()
+                    .expect("story")
+                    .iter()
+                    .filter(|e| e["request"]["path"] == "/office/codes")
+                    .filter(|e| e["request"]["body"]["address"] == address)
+                    .find_map(|e| e["response"]["body"]["code"].as_str())
+                    .expect("a code for the tagged account");
+                let made = crypto::code_tag(code, &device, address, operator);
+                assert_eq!(made.as_slice(), tag, "{name}");
+            }
+        } else {
+            assert_eq!(kind, pdu::kind::APPLIED, "{name}");
+        }
+    }
+    // a type past APPLIED is still unknown (RP-3 §4)
+    let unknown = cbor::Value::int_map(vec![(0, cbor::Value::Uint(14))]);
+    assert!(pdu::kind_of(&unknown).is_none());
+}
