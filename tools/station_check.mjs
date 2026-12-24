@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-// Checks RadioPost Gateway's station window (docs/design/10-station-mode.md §6, W1 to W8) in
+// Checks RadioPost Gateway's station window (docs/design/10-station-mode.md §6 and §8, W1 to W11) in
 // headless Chromium against a real `radiopost-gateway panel` on an empty folder, with the real
 // `radiopost` client enrolling and applying at the station's post office. Nothing reaches the
 // Internet: the station's name is 127.0.0.1, so no hosts line is needed.
@@ -10,7 +10,7 @@
 // It prints each criterion with PASS or FAIL and exits 1 on any failure.
 
 import { spawn, execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -182,6 +182,54 @@ try {
     null, {timeout: 10000}).catch(() => {});
   const anaGone = !(await page.textContent("#account-rows")).includes("N0ANA");
   check("W7", anaGone, `Ana's device revoked and gone from the list: ${anaGone}`);
+
+  // W9: backups to a folder
+  const stick = join(scratch, "stick");
+  mkdirSync(stick);
+  const passphrase = "correct horse battery";
+  await page.fill("#backup-form [name=folder]", stick);
+  await page.fill("#backup-form [name=passphrase]", passphrase);
+  await page.fill("#backup-form [name=again]", passphrase);
+  await page.click("#backup-form button[type=submit]");
+  await page.waitForFunction(() => document.querySelector("#backup-state")?.textContent.includes("once a day"),
+    null, {timeout: 10000}).catch(() => {});
+  await page.click("#backup-now");
+  await page.waitForFunction(() => document.querySelector("#backup-state")?.textContent.includes("Last backup"),
+    null, {timeout: 15000}).catch(() => {});
+  const backupLine = await page.textContent("#backup-state");
+  const written = readdirSync(stick).filter((n) => n.endsWith(".rpbackup"));
+  check("W9", written.length === 1 && backupLine.includes(stick) && backupLine.includes(written[0]),
+    `files in the folder: ${written.join(", ") || "none"}; the box says: ${backupLine}`);
+  const stationPrint = (await (await page.request.get(`http://127.0.0.1:${port}/api/users`)).json()).fingerprint;
+
+  // W10: restored into an empty folder, with the first station stopped (they share a port)
+  children[0].kill();
+  await new Promise((done) => children[0].once("exit", done));
+  const again = join(scratch, "restored");
+  const port3 = await freePort();
+  await panel(again, port3);
+  const page3 = await browser.newPage();
+  await page3.goto(`http://127.0.0.1:${port3}/`);
+  await page3.waitForSelector("#restore-go:not([hidden])", {timeout: 10000});
+  await page3.click("#restore-go");
+  await page3.setInputFiles("#restore-form [name=file]", join(stick, written[0]));
+  await page3.fill("#restore-form [name=passphrase]", "a wrong passphrase");
+  await page3.click("#restore-make");
+  await page3.waitForSelector("#toast.bad:not([hidden])", {timeout: 15000}).catch(() => {});
+  const wrongSaid = await page3.textContent("#toast");
+  await page3.fill("#restore-form [name=passphrase]", passphrase);
+  await page3.click("#restore-make");
+  await page3.waitForSelector("#users-card:not([hidden])", {timeout: 20000}).catch(() => {});
+  const restored = await (await page3.request.get(`http://127.0.0.1:${port3}/api/users`)).json();
+  check("W10", wrongSaid.includes("passphrase") && restored.fingerprint === stationPrint
+    && await page3.isVisible("#users-card"),
+    `a wrong passphrase: ${wrongSaid}; the fingerprint ${restored.fingerprint} against ${stationPrint}`);
+
+  // W11: the headless panel has no Start with the computer
+  const login = await (await page3.request.get(`http://127.0.0.1:${port3}/api/start-at-login`)).json();
+  const rowHidden = await page3.locator("#login-row").evaluate((e) => e.hidden);
+  check("W11", login.available === false && rowHidden,
+    `available: ${login.available}; the box hidden: ${rowHidden}`);
 
   // W8: a gateway without a post office of its own
   const plain = join(scratch, "plain");

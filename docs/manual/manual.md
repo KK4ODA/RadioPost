@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.122.0 |
+| **Version** | 1.123.0 |
 | **Updated** | 2026-12-24 |
 | **Describes** | RadioPost 0.1.0-beta.81 |
 | **Licence** | CC BY 4.0 |
@@ -2357,7 +2357,7 @@ Open RadioPost Gateway. Until it is set up and registered, it says what is missi
 with no Internet, with its own post office, see
 [A station with no Internet](#a-station-with-no-internet).
 
-![A new RadioPost Gateway: the notice says it is not set up, with Set up the gateway and Set up a station with no Internet](screens/gateway-first.png)
+![A new RadioPost Gateway: the notice says it is not set up, with Set up the gateway, Set up a station with no Internet and Restore a station from a backup](screens/gateway-first.png)
 
 *Figure 48. RadioPost Gateway before setup.*
 
@@ -2381,7 +2381,9 @@ Click **Set up the gateway**. Setup has three steps.
    third-party mail the gateway may hand over.
 5. Leave **The modem does not check the band rules: I do** clear while Aether is the only modem:
    Aether checks them. With more modems, tick it.
-6. Keep **Answer calls when the app opens** ticked for a gateway left on its own.
+6. Keep **Answer calls when the app opens** ticked for a gateway left on its own. **Start with the
+   computer** (in the app only) makes the computer start RadioPost Gateway when you sign in; it
+   takes effect at once, with no need to save.
 7. Keep **Report its status to its post office, for anyone to see** ticked, unless you would
    rather not. Callers then see whether the gateway is on the air (see *Its status* in
    [section 19](#19-running-the-gateway)).
@@ -3203,12 +3205,10 @@ from*. **Registration** says what was last reported, and when. Untick the box an
 the gateway reported is withdrawn: its post office publishes nothing for it.
 
 **Left on its own.** With **Answer calls when the app opens** ticked, the gateway answers as soon
-as it opens. To open it when you sign in:
-
-- Windows: put a shortcut to RadioPost Gateway in the Startup folder (press Win+R, type
-  `shell:startup`).
-- macOS: add it to **Login Items** (System Settings, General).
-- Linux: add it to your desktop's startup applications.
+as it opens. To open it when you sign in, tick **Start with the computer** in Setup. RadioPost then
+adds itself to what the system starts at sign-in (on Windows the current user's start-up list, on
+macOS a launch agent, on Linux your desktop's startup applications); untick it to take it out. For
+a computer nobody signs in to, set it to sign in by itself (the off-grid guide says how).
 
 A gateway with Mercury or Data2G on the same radio starts it from `gateway-helpers.bat` instead
 ([Starting them with Windows](#starting-them-with-windows)), after the programs it needs.
@@ -3398,6 +3398,28 @@ codes and applications there are. **Show** opens it:
   once you confirm, stops a device at once, for example a lost laptop. The gateway's own credential is listed under
   your account; it has no **Revoke**.
 - **Codes not yet used**: whose, and until when. A code's text is not shown again.
+- **Backups**: a copy of the whole station, its post office, accounts and mail included, written
+  once a day to a folder you choose. Put the folder on a USB stick or a second disk, so the copy
+  survives the computer. Type the folder as a whole path (such as `D:\RadioPost backups`), a
+  passphrase of 12 characters or more twice, and click **Save**. **Back up now** writes one at
+  once. The line above says when the last backup went, its size and where; or, if it failed, why
+  (a stick taken out, for example), and it is tried again every hour. The folder keeps the newest
+  seven, named `radiopost-station-<callsign>-<date>.rpbackup`; nothing else in it is touched.
+  Each backup is sealed with the passphrase: write the passphrase down and keep it with the stick,
+  since without it a backup cannot be read. The passphrase stays on this computer for the daily
+  backup and is never shown again.
+
+**Restoring a station.** On a new computer, or after the old one's disk failed, install RadioPost
+Gateway and open it. Beside **Set up the gateway**, click **Restore a station from a backup**,
+choose the `.rpbackup` file and type its passphrase, then click **Restore**. The station comes back
+as it was when the backup was made: the same post office and fingerprint, the same accounts and
+mail. Users enrolled before then reach it as before, once **This computer's name** points to the
+new computer on their computers. Set the **Backups** folder and passphrase again: they are not in
+the backup. A gateway that is set up already cannot be restored over.
+
+When you make the station, **Start the station when this computer starts** (in the app only) is
+ticked: the computer then starts RadioPost Gateway when you sign in, and it answers, so the station
+comes back by itself after a power cut. It is Setup's **Start with the computer**.
 
 ## 22. Partners: forwarding by radio
 
@@ -4423,3 +4445,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.120.0 | 2026-12-24 | Section 33, *Backups*: a standby server shows in the list of computers the backups go to, Health fails when it has not asked for a copy in 26 hours, and **Forget** takes it away (the server guide's chapter 17). |
 | 1.121.0 | 2026-12-24 | Section 5.6: an account by radio, through a station: **By radio, through a station** in Getting started, the fingerprint to compare, **Accept without comparing**, and what RadioPost says when it fails. Setup marks a post office whose key was accepted unchecked. |
 | 1.122.0 | 2026-12-24 | Section 21, *A station with no Internet*: RadioPost Gateway runs the station's own post office (**Set up a station with no Internet**, *The station is made*, the **Users** box with codes and their printed card, applications, accounts and revocation). Figure 48 retaken. |
+| 1.123.0 | 2026-12-24 | Section 21: the **Backups** box of the station's Users page, **Restore a station from a backup**, and **Start the station when this computer starts**. Section 18 and section 19, *Left on its own*: Setup's **Start with the computer**. Figure 48 retaken. |

@@ -15,6 +15,11 @@
 //! updater from the update channel's `gateway.json`, only when the project's update key signed
 //! it (`radiopost-update`), and starts again, answering as it is set to.
 //!
+//! **Start with the computer** in the panel's Setup sets the system's entry that starts it when
+//! the operator signs in (Tauri's autostart plugin: the `Run` key on Windows, a launch agent on
+//! macOS, `~/.config/autostart` on Linux), so a station comes back by itself after a power cut
+//! (design 10 §7).
+//!
 //! The window opens where the operator left it, at the size they left it (`WINDOW_KEPT`), so
 //! the gateway arranged once beside Aether and the client's window opens that way again.
 
@@ -22,14 +27,15 @@
 
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use radiopost_gateway::monitor::Status;
-use radiopost_gateway::panel::Panel;
+use radiopost_gateway::panel::{Panel, StartAtLogin};
 use radiopost_gateway::runner::Runner;
 use radiopost_gateway::station::{self, Settings};
 use radiopost_update::{Install, Product, Watch};
 use tauri::{AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri_plugin_autostart::{MacosLauncher, ManagerExt as _};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tauri_plugin_updater::UpdaterExt as _;
 use tauri_plugin_window_state::StateFlags;
@@ -46,6 +52,28 @@ const WINDOW_KEPT: StateFlags = StateFlags::SIZE
     .union(StateFlags::POSITION)
     .union(StateFlags::MAXIMIZED);
 
+/// The application, once its window is open: the panel starts first, and asks it for the system's
+/// start-at-sign-in entry.
+static APP: OnceLock<AppHandle> = OnceLock::new();
+
+/// **Start with the computer** for the panel: reads (given `None`) or sets the system's entry,
+/// answering whether it is set.
+fn start_at_login() -> StartAtLogin {
+    Arc::new(|on: Option<bool>| {
+        let app = APP.get().ok_or("the window is not open yet")?;
+        let launch = app.autolaunch();
+        match on {
+            Some(true) => launch.enable(),
+            Some(false) => launch.disable(),
+            None => Ok(()),
+        }
+        .map_err(|e| format!("the system's start-up entry: {e}"))?;
+        launch
+            .is_enabled()
+            .map_err(|e| format!("the system's start-up entry: {e}"))
+    })
+}
+
 /// Starts the gateway's panel for the gateway in `dir`, and the gateway itself when it is set to
 /// answer at start: where the panel is, the gateway's runner, and what the panel shows of
 /// updates. `docs` is where the installer put the manual and the licences.
@@ -61,7 +89,8 @@ fn start(
     );
     let panel = Panel::new(runner.clone(), None)
         .with_updates(Arc::clone(&updates))
-        .with_docs(docs);
+        .with_docs(docs)
+        .with_start_at_login(start_at_login());
     let at = panel
         .clone()
         .start(&format!("127.0.0.1:{PORT}"))
@@ -170,6 +199,10 @@ fn main() {
     let installing_runner = runner.clone();
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_autostart::init(
+            MacosLauncher::LaunchAgent,
+            None,
+        ))
         .plugin(
             tauri_plugin_updater::Builder::new()
                 .pubkey(radiopost_update::public_key())
@@ -181,6 +214,7 @@ fn main() {
                 .build(),
         )
         .setup(move |app| {
+            let _ = APP.set(app.handle().clone());
             // a build made before the project's update key existed installs nothing
             if !radiopost_update::public_key().is_empty() {
                 updates.set_install(installer(app.handle().clone(), installing_runner));

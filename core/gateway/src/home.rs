@@ -105,7 +105,44 @@ pub fn start(dir: &Path) -> Result<Option<Arc<Running>>, String> {
     let base = po.office().config.base_url.clone();
     radiopost_api::reach(&base, &format!("http://127.0.0.1:{}{API_PATH}", at.port()));
     all.insert(key_of(dir), (po.clone(), at));
+    backups_hourly(dir);
     Ok(Some(po))
+}
+
+/// The station's backups to a folder (design 10 §7): checked an hour after the post office starts
+/// and every hour after, on a thread of its own for as long as the program runs. A failure is kept
+/// for the Backups box and stops nothing.
+fn backups_hourly(dir: &Path) {
+    let dir = dir.to_path_buf();
+    std::thread::spawn(move || {
+        loop {
+            std::thread::sleep(std::time::Duration::from_secs(3600));
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs());
+            crate::backup::hourly(&dir, now);
+        }
+    });
+}
+
+/// The empty-folder screen's `POST /api/restore` (design 10 §7): a station's backup, sent as
+/// `data` in base64url with its `passphrase`, restored into `dir` and its post office started.
+/// Answers what `/api/state` says of the station.
+///
+/// # Errors
+///
+/// The folder holds a gateway already, the passphrase is wrong, the file is not a station's
+/// backup, or the post office cannot start.
+pub fn restore_here(dir: &Path, body: &Json) -> Result<Json, String> {
+    let data = body["data"]
+        .as_str()
+        .and_then(radiopost::base64url::decode)
+        .ok_or("the backup file, in base64url")?;
+    let passphrase = body["passphrase"].as_str().unwrap_or("");
+    std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    crate::backup::restore(dir, &data, passphrase)?;
+    start(dir)?;
+    Ok(summary(dir))
 }
 
 /// What the operator says to make a station (design 10 §2).

@@ -206,6 +206,7 @@ function render(s) {
   else if (!s.credential) missing = "Register this gateway with a post office before you start it.";
   $("not-ready").hidden = !missing;
   $("station-go").hidden = Boolean(settings);
+  $("restore-go").hidden = Boolean(settings);
   $("users-card").hidden = !s.station;
   if (!s.station) $("users-view").hidden = true;
   $("not-ready-text").textContent = missing;
@@ -801,7 +802,77 @@ async function refreshUsers() {
     return;
   }
   renderUsers(users);
+  refreshBackup();
 }
+
+// the station's backups to a folder (design 10 §7)
+const bytes = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} kB`);
+let backupFilled = false;
+async function refreshBackup() {
+  let b;
+  try {
+    b = await api("backup");
+  } catch {
+    return;
+  }
+  const f = $("backup-form").elements;
+  if (!backupFilled && document.activeElement?.form !== $("backup-form")) {
+    f.folder.value = b.folder || "";
+    backupFilled = true;
+  }
+  const line = $("backup-state");
+  if (!b.folder || !b.passphrase_set) {
+    line.textContent = "No backups yet: name a folder on a USB stick or a second disk, and a passphrase.";
+    line.className = "bad";
+  } else if (b.failed && (!b.last || b.failed.at > b.last.at)) {
+    line.textContent = `The last backup failed ${when(b.failed.at)}: ${b.failed.why}. It is tried again every hour.`;
+    line.className = "bad";
+  } else if (b.last) {
+    line.textContent = `Last backup ${when(b.last.at)}, ${bytes(b.last.bytes)}: ${b.last.path}. `
+      + `The next goes a day after it; the folder keeps the newest ${b.kept}.`;
+    line.className = "";
+  } else {
+    line.textContent = `Backups go to ${b.folder} once a day, the first within the hour.`;
+    line.className = "";
+  }
+}
+$("backup-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const f = e.target.elements;
+  if (f.passphrase.value !== f.again.value) {
+    toast("The two passphrases differ.", true);
+    return;
+  }
+  act("backup", {folder: f.folder.value.trim(), passphrase: f.passphrase.value || null}, () => {
+    f.passphrase.value = "";
+    f.again.value = "";
+    toast("Backups go to that folder once a day. Write the passphrase down.");
+    refreshBackup();
+  });
+});
+$("backup-now").addEventListener("click", () => {
+  $("backup-now").disabled = true;
+  act("backup/now", {}, () => toast("Backed up."))
+    .finally(() => { $("backup-now").disabled = false; refreshBackup(); });
+});
+
+// Start with the computer (design 10 §7): only the desktop window can set it
+let startAtLogin = null;
+async function refreshStartAtLogin() {
+  try {
+    startAtLogin = await api("start-at-login");
+  } catch {
+    startAtLogin = {available: false};
+  }
+  $("login-row").hidden = !startAtLogin.available;
+  $("station-login-row").hidden = !startAtLogin.available;
+  if (startAtLogin.available) $("start-at-login").checked = Boolean(startAtLogin.on);
+}
+$("start-at-login").addEventListener("change", (e) => {
+  act("start-at-login", {on: e.target.checked}, (a) => { e.target.checked = a.on; })
+    .then((a) => { if (!a) refreshStartAtLogin(); });
+});
+refreshStartAtLogin();
 
 const cell = (text, className) => {
   const td = document.createElement("td");
@@ -1107,6 +1178,9 @@ stationForm.addEventListener("submit", (e) => {
     $("sm-fingerprint").textContent = made.fingerprint;
     stationForm.hidden = true;
     $("station-made").hidden = false;
+    if (startAtLogin?.available && f.start_at_login.checked) {
+      act("start-at-login", {on: true}, (a) => { $("start-at-login").checked = a.on; });
+    }
     formsFilled = false;
     tick();
   }).finally(() => { $("station-make").disabled = false; });
@@ -1114,10 +1188,39 @@ stationForm.addEventListener("submit", (e) => {
 $("station-go").addEventListener("click", () => {
   stationForm.hidden = false;
   $("station-made").hidden = true;
+  $("restore-form").hidden = true;
   show("station-setup");
   stationForm.elements.operator.focus();
 });
 $("station-back").addEventListener("click", () => show("station"));
+$("restore-go").addEventListener("click", () => {
+  stationForm.hidden = true;
+  $("station-made").hidden = true;
+  $("restore-form").hidden = false;
+  show("station-setup");
+});
+// the file goes whole, in base64url, to the panel on this computer
+const base64url = (buffer) => {
+  const b = new Uint8Array(buffer);
+  let text = "";
+  for (let i = 0; i < b.length; i += 0x8000) text += String.fromCharCode(...b.subarray(i, i + 0x8000));
+  return btoa(text).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+};
+$("restore-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = e.target.elements;
+  const file = f.file.files[0];
+  if (!file) return;
+  $("restore-make").disabled = true;
+  const data = base64url(await file.arrayBuffer());
+  act("restore", {data, passphrase: f.passphrase.value}, (station) => {
+    f.passphrase.value = "";
+    toast(`The station ${station.domain} is back. Its key's fingerprint is ${station.fingerprint}.`);
+    formsFilled = false;
+    show("station");
+    tick();
+  }).finally(() => { $("restore-make").disabled = false; });
+});
 $("station-done").addEventListener("click", () => show("station"));
 
 $("setup-open").addEventListener("click", () => show("setup"));
