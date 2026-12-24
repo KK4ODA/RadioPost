@@ -93,6 +93,7 @@ fn a_gateway_claims_again_after_aether_restarts() {
             partners: Vec::new(),
             windows: Vec::new(),
             scan: Vec::new(),
+            station: None,
         },
     )
     .expect("a gateway");

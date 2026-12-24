@@ -87,6 +87,10 @@ pub struct Settings {
     /// carry the `scan_s` the modem answers (RP-5 §4.4).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub scan: Vec<u64>,
+    /// Station mode (design 10): the gateway runs its own post office from `post-office/` in its
+    /// folder, for a station with no Internet. Left out, it reaches post offices over the network.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub station: Option<crate::home::StationSettings>,
 }
 
 /// A window, as the operator sets it (RP-7 §5): a channel, and when it is open.
@@ -478,7 +482,7 @@ pub fn now() -> u64 {
         .map_or(0, |d| d.as_secs())
 }
 
-fn random<const N: usize>() -> [u8; N] {
+pub(crate) fn random<const N: usize>() -> [u8; N] {
     let mut b = [0u8; N];
     getrandom::fill(&mut b).expect("the system's random numbers");
     b
@@ -1404,6 +1408,13 @@ pub fn run(dir: &Path, monitor: &Monitor, say: &mut dyn FnMut(&str)) -> Result<(
         monitor.log(line);
         say(line);
     };
+    // a station's own post office runs in this process before its gateway logs in to it
+    if let Some(po) = crate::home::start(dir)? {
+        tell(&format!(
+            "the post office {} is running",
+            po.office().config.base_url
+        ));
+    }
     let mut station = Station::load(dir)?;
     monitor.set_state("opening", None);
     let Some(mut modem) = open_when_able(&station, monitor, &mut tell)? else {

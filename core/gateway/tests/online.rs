@@ -105,6 +105,7 @@ fn set_up_gateway(
         partners: Vec::new(),
         windows: Vec::new(),
         scan: Vec::new(),
+        station: None,
     }
     .save(&gw)
     .expect("saved");
@@ -312,6 +313,7 @@ fn a_gateway_that_scans_publishes_how_long_a_call_must_last() {
         partners: Vec::new(),
         windows: Vec::new(),
         scan: vec![3_590_000, 7_101_000],
+        station: None,
     }
     .save(&gw)
     .expect("saved");

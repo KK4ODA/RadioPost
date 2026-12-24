@@ -228,6 +228,7 @@ fn a_gateway_answers_on_two_modems_one_session_at_a_time() {
         partners: Vec::new(),
         windows: Vec::new(),
         scan: Vec::new(),
+        station: None,
     }
     .save(&gw)
     .expect("saved");
@@ -372,6 +373,7 @@ fn scanning_beside(name: &str) -> Beside {
         partners: Vec::new(),
         windows: Vec::new(),
         scan: DIALS.to_vec(),
+        station: None,
     }
     .save(&gw)
     .expect("saved");

@@ -84,6 +84,7 @@ fn the_operator_collects_held_mail_over_the_local_link() {
         partners: Vec::new(),
         windows: Vec::new(),
         scan: Vec::new(),
+        station: None,
     }
     .save(&gw)
     .expect("saved");

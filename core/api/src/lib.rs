@@ -5,7 +5,8 @@
 
 pub mod sealing;
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::Duration;
 
 use ed25519_dalek::SigningKey;
@@ -58,6 +59,31 @@ pub fn error_of(status: u16, body: Option<&Json>) -> ErrorCode {
         507 => ErrorCode::QuotaExceeded,
         _ => ErrorCode::Internal,
     })
+}
+
+/// Where this process reaches a base URL other than at itself: a post office in the same program,
+/// whose base URL names the station as its users reach it (design 10 §1).
+static REACH: RwLock<Option<HashMap<String, String>>> = RwLock::new(None);
+
+/// From now on, requests in this process to the API at `base` go to `at` instead. Signatures still
+/// cover `base` (RP-5 §1): only where the bytes are sent changes.
+pub fn reach(base: &str, at: &str) {
+    let mut map = REACH.write().unwrap_or_else(PoisonError::into_inner);
+    map.get_or_insert_with(HashMap::new).insert(
+        base.trim_end_matches('/').to_owned(),
+        at.trim_end_matches('/').to_owned(),
+    );
+}
+
+/// Where requests to `base` go: `base` itself unless [`reach`] said otherwise.
+#[must_use]
+pub fn reached_at(base: &str) -> String {
+    REACH
+        .read()
+        .unwrap_or_else(PoisonError::into_inner)
+        .as_ref()
+        .and_then(|m| m.get(base.trim_end_matches('/')).cloned())
+        .unwrap_or_else(|| base.to_owned())
 }
 
 /// A credential and the device key it is for, to log in with.
@@ -150,7 +176,7 @@ impl Http {
         token: Option<&str>,
         body: Option<&Json>,
     ) -> Result<(u16, String), ErrorCode> {
-        let url = format!("{}{path}", self.base);
+        let url = format!("{}{path}", reached_at(&self.base));
         let auth = token.map(|t| format!("Bearer {t}"));
         let result = match (method, body) {
             ("GET", _) => {

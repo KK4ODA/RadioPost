@@ -146,6 +146,7 @@ fn gateway_holding(
         }],
         windows,
         scan: Vec::new(),
+        station: None,
     }
     .save(&gw)
     .expect("saved");

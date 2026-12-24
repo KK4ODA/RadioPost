@@ -55,6 +55,7 @@ fn gateway(
         }],
         windows: Vec::new(),
         scan: Vec::new(),
+        station: None,
     }
     .save(&gw)
     .expect("saved");

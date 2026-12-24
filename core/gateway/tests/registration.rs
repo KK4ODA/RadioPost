@@ -47,6 +47,7 @@ fn gateway(dir: &Path, offices: &[(&str, &str)]) -> PathBuf {
         partners: Vec::new(),
         windows: Vec::new(),
         scan: Vec::new(),
+        station: None,
     }
     .save(&gw)
     .expect("saved");

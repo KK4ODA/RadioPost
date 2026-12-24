@@ -175,7 +175,13 @@ impl Panel {
         let mut body = String::new();
         let _ = request.as_reader().take(1 << 20).read_to_string(&mut body);
         let body: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
-        let (code, value) = match self.api(&method, path, query, &body) {
+        // the station's own post office's users (design 10 §3)
+        let answer = if path == "/api/users" || path.starts_with("/api/users/") {
+            crate::home::users(self.runner.dir(), &method.to_string(), path, &body)
+        } else {
+            self.api(&method, path, query, &body)
+        };
+        let (code, value) = match answer {
             Ok(v) => (200, v),
             Err(e) => (400, json!({"error": e})),
         };
@@ -494,6 +500,7 @@ impl Panel {
                     partners: Vec::new(),
                     windows: Vec::new(),
                     scan: Vec::new(),
+                    station: None,
                 },
             ),
         }

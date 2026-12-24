@@ -1159,6 +1159,30 @@ impl PostOffice {
         serials
     }
 
+    /// RP-5 §6.4's result for a gateway in the same program as its post office (design 10 §2): the
+    /// record kept and the gateway's credential issued, with `operator_address` as its account.
+    /// The operator's authority over their own post office takes the place of a login, so it is
+    /// called only by the station that runs this post office.
+    pub fn register_own_gateway(
+        &mut self,
+        operator_address: &str,
+        mut record: Json,
+        device: [u8; 32],
+    ) -> Vec<u8> {
+        let callsign = text(&record, "callsign").to_owned();
+        record["updated"] = self.now.into();
+        if let Some(m) = record.as_object_mut() {
+            m.remove("seen");
+        }
+        self.state.gateways.insert(callsign.clone(), record);
+        self.issue(
+            operator_address,
+            &callsign,
+            device,
+            flags::SEND | flags::GATEWAY,
+        )
+    }
+
     /// Issues a credential (RP-1 §4) for 90 days from now.
     pub fn issue(
         &mut self,

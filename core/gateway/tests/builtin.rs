@@ -79,6 +79,7 @@ fn a_gateway_and_a_user_reach_mercury_through_adapters_of_their_own() {
         partners: Vec::new(),
         windows: Vec::new(),
         scan: Vec::new(),
+        station: None,
     }
     .save(&gw)
     .expect("saved");
