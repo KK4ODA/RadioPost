@@ -46,7 +46,8 @@ TAURI_CONFIGS = [
 GUIDE = ROOT / "docs" / "user" / "post-office.md"
 GUIDE_LINK = re.compile(r"(releases/download/v)([^/]+)(/radiopost-tools-linux-x64\.zip)")
 # the books for users, whose header names the release they describe (tools/manual/build.py)
-BOOKS = [ROOT / "docs" / "manual" / "manual.md", GUIDE]
+OFFLINE = ROOT / "docs" / "user" / "offline-post-office.md"
+BOOKS = [ROOT / "docs" / "manual" / "manual.md", GUIDE, OFFLINE]
 DESCRIBES = re.compile(r"^(\| \*\*Describes\*\* \| RadioPost )([^ |]+)( \|)$", re.MULTILINE)
 
 # the first `version = "…"` line of a manifest is its package's (or the workspace's) own
