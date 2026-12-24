@@ -27,6 +27,13 @@ directory, as the RadioPost Gateway app has it.
                      front, whose adapter the gateway runs itself (mercury://127.0.0.1:8300,
                      data2g://, vara-hf://, vara-fm://, ardop://, ax25://); or an RPMI
                      adapter's host:port
+  station --domain D --name HOST --operator CALL --address YOU@D --callsign CALL
+          --modem ADDR [--name-of-operator TEXT] [--country US] [--grid G] [--port 8770]
+          [--operator-checks-rules]
+                     make a station (design 10): a post office for domain D in this folder,
+                     reached by users' computers at http://HOST:PORT/rp/v1, and a gateway
+                     registered with it. It prints the code for your own account and the
+                     post office key's fingerprint, which users check by voice or on paper
   modem --add ADDR | --remove ADDR
                      answer on one more modem, or no longer on it (W26): one session at a
                      time, the other modems not answering while one carries a session
@@ -159,6 +166,7 @@ fn init(dir: &Path, a: &Args) -> Result<(), String> {
         partners: Vec::new(),
         windows: Vec::new(),
         scan: Vec::new(),
+        station: None,
     };
     station::make(dir, &settings)?;
     println!(
@@ -171,6 +179,39 @@ fn init(dir: &Path, a: &Args) -> Result<(), String> {
         "next: radiopost-gateway --dir {} register --account YOUR_ADDRESS",
         dir.display()
     );
+    Ok(())
+}
+
+fn make_station(dir: &Path, a: &Args) -> Result<(), String> {
+    let modem = a.need("--modem")?;
+    radiopost_builtin::Builtin::of(&modem)?;
+    let port = match a.one("--port") {
+        Some(p) => p
+            .parse::<u16>()
+            .map_err(|_| format!("--port {p}: a port is a number up to 65535"))?,
+        None => 0,
+    };
+    let made = radiopost_gateway::home::make(
+        dir,
+        &radiopost_gateway::home::Making {
+            domain: a.need("--domain")?,
+            station_name: a.need("--name")?,
+            operator: a.need("--operator")?,
+            operator_address: a.need("--address")?,
+            operator_name: a.one("--name-of-operator").unwrap_or_default(),
+            callsign: a.need("--callsign")?,
+            country: a.one("--country").unwrap_or_else(|| "US".into()),
+            grid: a.one("--grid").unwrap_or_default(),
+            modem,
+            operator_checks_rules: a.has("--operator-checks-rules"),
+            api_port: port,
+        },
+    )?;
+    println!("station made in {}", dir.display());
+    println!("post office: {}", made.base_url);
+    println!("its key's fingerprint: {}", made.fingerprint);
+    println!("your account's code (shown once): {}", made.code);
+    println!("next: radiopost-gateway --dir {} serve", dir.display());
     Ok(())
 }
 
@@ -637,6 +678,7 @@ fn blocking(dir: &Path, a: &Args, command: &str) -> Result<(), String> {
 fn run(dir: &Path, a: &Args, command: &str) -> Result<(), String> {
     match command {
         "init" => init(dir, a),
+        "station" => make_station(dir, a),
         "accounts" => {
             accounts(dir, a);
             Ok(())

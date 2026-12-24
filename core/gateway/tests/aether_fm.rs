@@ -156,6 +156,7 @@ fn fm_gateway(
         partners: Vec::new(),
         windows: Vec::new(),
         scan: Vec::new(),
+        station: None,
     }
     .save(&gw)
     .expect("saved");

@@ -215,6 +215,7 @@ fn mail_crosses(name: &str, others: usize) {
         partners: Vec::new(),
         windows: Vec::new(),
         scan: Vec::new(),
+        station: None,
     }
     .save(&gw)
     .expect("saved");

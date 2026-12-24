@@ -35,6 +35,10 @@ impl Runner {
     #[must_use]
     pub fn new(dir: &Path) -> Runner {
         let monitor = Arc::new(Monitor::keeping(dir));
+        // a station's post office serves its users whether or not the gateway answers
+        if let Err(e) = crate::home::start(dir) {
+            monitor.log(&format!("the post office could not start: {e}"));
+        }
         let status = crate::status::start(dir, monitor.clone());
         Runner {
             dir: dir.to_owned(),

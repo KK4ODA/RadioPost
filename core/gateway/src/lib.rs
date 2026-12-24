@@ -18,6 +18,7 @@ pub use radiopost::logfile;
 pub use radiopost_aether::tokens;
 
 pub mod forward;
+pub mod home;
 pub mod keys;
 pub mod listens;
 pub mod local_link;

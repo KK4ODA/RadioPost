@@ -14,7 +14,13 @@ HF (`KK4ODA/aether-hf`), but RadioPost is modem-independent.
   work, the open questions; `01-conformance.md`: the conformance tester's outline (its tests by
   role, conformance mode, the test adapter, what each phase adds); `02-wishlist.md`: the wishlist
   (every wish for the programs, grouped and prioritized, each checked against the specifications;
-  the gaps found in them; what is set aside and why); `03-scanning.md`: gateways that
+  the gaps found in them; what is set aside and why); `10-station-mode.md`: a station with its
+  own post office (accepted 2026-12-24, step 1 built): `radiopost_gateway::home` makes it
+  (`radiopost-gateway station`) and runs the post office in the gateway's process (`home::start`,
+  idempotent, from `Runner::new` and `station::run`), its API on every interface at `api_port`
+  (8770), the base URL `http://<station name>:<port>/rp/v1` reached on loopback through
+  `radiopost_api::reach`; the panel's `/api/users*` go through `Running::admin`;
+  `tests/station_mode.rs` is M1 to M5. `03-scanning.md`: gateways that
   scan their channels (W50, gap G21; accepted and built 2026-11-17, its §9 the details). The modem
   scans (Aether's ADR-0129, 0.2.0-beta.162) and the gateway says where: RP-4 1.1.0 (`caps.scan`,
   `scan`, `connect`'s `call_s` with `caps.call_s`) and RP-5 1.1.0 (a channel's `scan_s`). The
