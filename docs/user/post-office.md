@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.14.0 |
+| **Version** | 1.15.0 |
 | **Updated** | 2026-12-24 |
 | **Describes** | RadioPost 0.1.0-beta.79 |
 | **Licence** | CC BY 4.0 |
@@ -47,16 +47,17 @@ guide covers the server: setting it up, and what the desk cannot do.
 - [14. Routes for a cut-off area](#14-routes-for-a-cut-off-area)
 - [15. One mailbox: radio and mail programs](#15-one-mailbox-radio-and-mail-programs)
 - [16. A backup mail server](#16-a-backup-mail-server)
+- [17. A standby post office](#17-a-standby-post-office)
 
 **[Part 4. Reference](#part-4-reference)**
 
-- [17. Programs and ports](#17-programs-and-ports)
-- [18. The setup by hand](#18-the-setup-by-hand)
-- [19. The post office's settings](#19-the-post-offices-settings)
-- [20. Commands](#20-commands)
-- [21. Troubleshooting](#21-troubleshooting)
-- [22. What is not built yet](#22-what-is-not-built-yet)
-- [23. Glossary](#23-glossary)
+- [18. Programs and ports](#18-programs-and-ports)
+- [19. The setup by hand](#19-the-setup-by-hand)
+- [20. The post office's settings](#20-the-post-offices-settings)
+- [21. Commands](#21-commands)
+- [22. Troubleshooting](#22-troubleshooting)
+- [23. What is not built yet](#23-what-is-not-built-yet)
+- [24. Glossary](#24-glossary)
 
 **[Appendix](#appendix)**
 
@@ -640,7 +641,7 @@ Match Sender**) already lets the `radiopost` account send it.
 `decline ID --text TEXT`, `postcard ID`, `licences --on`, `qrz --username U --password P`,
 `lookup CALL --name NAME`, `mailboxes --stalwart URL --key KEY --check`, `mailbox --address A`,
 `gateways`, `unregister --callsign CALL`, `lists`, `list --make`, `list --remove`
-([chapter 20](#20-commands)).
+([chapter 21](#21-commands)).
 
 ## 10. Updating
 
@@ -673,7 +674,7 @@ mailboxes key (chapter 6). A key in *Replace* mode needs the rights in section 5
 
 **Set up before 0.1.0-beta.35:** updating leaves Caddy's settings alone, and radiopost.org's gateway
 directory cannot read your gateways' status from a visitor's browser until Caddy allows it. Add this
-line to `/etc/caddy/Caddyfile`, just above `handle /rp/v1/*` (section 18.2), then
+line to `/etc/caddy/Caddyfile`, just above `handle /rp/v1/*` (section 19.2), then
 `sudo systemctl reload caddy`:
 
 ```
@@ -910,14 +911,14 @@ You need a second server, at another provider if you can.
 
 2. **Set up the backup's server** like the first, with its own name, `mx2.radiopost.org`:
    - its A record and reverse DNS (section 5.1);
-   - the firewall and SSH (section 18.1);
-   - Caddy and its certificate for `mx2.radiopost.org` (section 18.2). Its only job here is the
+   - the firewall and SSH (section 19.1);
+   - Caddy and its certificate for `mx2.radiopost.org` (section 19.2). Its only job here is the
      certificate for Stalwart's mail ports: leave the `header` line and the `handle /rp/v1/*` part
      out of the Caddyfile;
    - Stalwart: the wizard and settings 1 to 4 of section 5.2, with `mx2.radiopost.org` as the
-     hostname (section 18.3);
+     hostname (section 19.3);
    - `radiopost-po` from the tools archive of the same release as the post office, in
-     `/usr/local/bin/` (section 18.4, its first four lines).
+     `/usr/local/bin/` (section 19.4, its first four lines).
 
 3. **Make Stalwart on the backup relay**, not keep: it holds no mailboxes for your domain.
    - Allow relaying for recipients at your domain on port 25, with an RCPT rule such as
@@ -990,11 +991,171 @@ You need a second server, at another provider if you can.
    Your own MX stays at `10`, so senders use the backup only when your post office does not
    answer.
 
+## 17. A standby post office
+
+A **standby** is a second server, at another provider, that holds a copy of the post office and
+waits with the post office and the mail server stopped. If the main server is lost, one command on
+the standby and a change of address in DNS make it the post office: the same name, the same key,
+the same accounts. Users and gateways go on as before, with nothing to enroll again.
+
+![The standby asks the main post office every hour for a sealed copy and restores it with nothing running; when the main one is lost, the standby takes over and DNS points the post office's name at it](fig/standby.svg)
+
+*Figure 12. A standby: copies while the main one runs, the post office once it is gone.*
+
+**How it keeps its copy.** Every hour the standby asks the main post office for a backup. It gets
+one only when something changed since the last: the post office's files (its key, settings and
+state) sealed to a key only the standby holds, and the night's backup of the mailboxes when the
+standby lacks it. It checks the copy before it puts it in place, so a damaged copy leaves the last
+good one alone. The main post office's health check fails when a standby has not asked for 26
+hours, and emails you.
+
+**What a take-over loses.** The post office's files are at most an hour old, the mailboxes at most
+a day. Mail the main server took in after its last nightly backup is not on the standby.
+
+**Two post offices never answer at once.** The standby's copy will not run until it takes over.
+The take-over is refused while the main post office still answers. And a main post office that
+comes back after the switch looks itself up in DNS when it starts: if its name gives the standby's
+address, it stays stopped and its log says why.
+
+### 17.1 Setting up the standby
+
+You need a second server at another provider, with its own name, such as `po2.radiopost.org`, and
+the same Debian release as the main one.
+
+1. **Set up the standby's server** by hand, as the main one (chapter 19):
+   - the server, the firewall and SSH (section 19.1), with its hostname `po.radiopost.org`: it
+     becomes the post office, and `po2.radiopost.org` is only the name you reach it by;
+   - its A record `po2.radiopost.org`, and its reverse DNS already set to `po.radiopost.org`, so
+     its mail is trusted the day it takes over;
+   - Caddy with the main one's Caddyfile (section 19.2), then `systemctl disable --now caddy`: it
+     can get no certificate for `po.radiopost.org` until DNS points there;
+   - Stalwart installed (the first two lines of section 19.3), with no wizard, then
+     `systemctl disable --now stalwart`: the take-over puts the main one's settings and mailboxes
+     in its place;
+   - `radiopost-po` and its `radiopost` user (section 19.4, its first four lines), of the same
+     release as the main one, and the jobs runner: `radiopost-po --dir /var/lib/radiopost jobs
+     --install`.
+
+2. **Make the standby's key**, on the standby:
+
+   ```
+   runuser -u radiopost -- radiopost-po --dir /var/lib/radiopost standby --key
+   ```
+
+   It prints the standby's public key and the line to type on the main server.
+
+3. **Register the standby**, on the main server, with the standby's addresses (`ip -o addr show`
+   on the standby lists them):
+
+   ```
+   sudo -u radiopost radiopost-po --dir /var/lib/radiopost standby --add po2 --public KEY --address 203.0.113.7,2001:db8::7
+   ```
+
+   It prints the standby's token once. Copy it into a file only root can read on the standby, such
+   as `/root/po2.token`. `standby` alone lists the standbys and when each last asked;
+   `standby --remove po2` takes one away: its token stops working at once.
+
+4. **Take the first copy**, on the standby:
+
+   ```
+   install -o radiopost -m 0600 /root/po2.token /var/lib/radiopost/po2.token
+   runuser -u radiopost -- radiopost-po --dir /var/lib/radiopost standby --primary https://po.radiopost.org/rp/v1 --token-file /var/lib/radiopost/po2.token
+   rm /root/po2.token /var/lib/radiopost/po2.token
+   ```
+
+   It keeps the address and the token in its folder, and says what came: `copy taken in`. The
+   first copy carries the mailboxes' last backup too, so it may take a few minutes.
+
+5. **Run it as a service**, `/etc/systemd/system/radiopost-standby.service`:
+
+   ```ini
+   [Unit]
+   Description=RadioPost standby
+   After=network-online.target
+
+   [Service]
+   ExecStart=/usr/local/bin/radiopost-po --dir /var/lib/radiopost standby
+   User=radiopost
+   Restart=on-failure
+   RestartPreventExitStatus=3
+
+   [Install]
+   WantedBy=multi-user.target
+   ```
+
+   Then `systemctl daemon-reload && systemctl enable --now radiopost-standby`. Leave
+   `radiopost-po.service` out on the standby: the take-over makes it. `radiopost-po --dir
+   /var/lib/radiopost standby --status` says when the main post office last answered and how old
+   the copy is.
+
+6. **On the main server, keep a refused start stopped.** In
+   `/etc/systemd/system/radiopost-po.service` the `[Service]` part needs the line
+   `RestartPreventExitStatus=3` under `Restart=on-failure` (an installer from 0.1.0-beta.80 writes
+   it). Then `systemctl daemon-reload`. Without it, a post office that DNS no longer names is
+   started again every few seconds, and refuses each time.
+
+7. **Lower the DNS records' time to live.** Set the TTL of `po.radiopost.org`'s A and AAAA records
+   to 300 seconds, so a switch reaches the world in five minutes, not an hour.
+
+The standby can be the backup mail server too (chapter 16), once its provider lets it send on
+port 25: many providers block it until an account is a month or two old.
+
+### 17.2 Taking over
+
+When the main server is lost:
+
+1. **Make sure it is down.** If it still answers, stop it at its provider's console. The take-over
+   asks `https://po.radiopost.org/rp/v1/info` first and is refused while it answers. A server that
+   was broken into must stay off: its key may be in other hands, and the standby carries the same
+   key.
+2. **Take over**, on the standby, as root:
+
+   ```
+   radiopost-po --dir /var/lib/radiopost take-over
+   ```
+
+   It puts the mailboxes' backup in place (Stalwart's data from before is kept aside as
+   `…before-restore-<time>`), marks the copy as the post office, stops the standby's service and
+   starts `radiopost-po`. It says how old the copy is. `--without-mail` leaves the mail server
+   alone; `--no-start` leaves the services alone.
+3. **Start the rest:** `systemctl enable --now caddy stalwart`.
+4. **Point the post office's name at the standby**: in DNS, the A and AAAA records of
+   `po.radiopost.org` get the standby's addresses. Once that has spread, `systemctl reload caddy`
+   gets the certificate, and `systemctl start stalwart-certs` hands it to Stalwart.
+5. **Check it from outside**: `radiopost-po check radiopost.org` on your computer (section 5.4),
+   then an email each way.
+
+**The old server, when it comes back,** finds DNS naming the standby and stays stopped. To make it
+a standby of the new post office, wipe its `/var/lib/radiopost` and set it up as in section 17.1,
+the two servers' roles swapped. Its Stalwart data is out of date: leave Stalwart stopped there.
+
+### 17.3 The drill, twice a year
+
+A take-over that was never tried fails when it is needed. Twice a year, at a quiet hour:
+
+1. The day before, check that the TTL is 300 seconds and that `standby --status` on the standby
+   shows a copy under an hour old.
+2. Note the time, and stop the main post office: `systemctl stop radiopost-po stalwart`.
+3. Take over on the standby, as in section 17.2.
+4. Check, in this order, with the time of each:
+   - `radiopost-po check radiopost.org` passes;
+   - a RadioPost client enrolled before the drill gets its mail and renews its credential with no
+     code (**Check now** on its Setup);
+   - a gateway logs in, and fetches the gateway list;
+   - an email from an outside mailbox, such as Gmail, reaches a user, and a user's reply reaches
+     Gmail with DMARC passing (Gmail's *Show original*).
+5. The drill passes when every check passes within 60 minutes of the stop.
+6. Move back: wipe the old main's `/var/lib/radiopost`, set it up as a standby of the standby, let
+   it take one copy, and do steps 2 to 4 the other way. Then set up `po2` as the standby again.
+
+Write down the times. A step that took long, or a check that failed, is what to fix before the next
+outage.
+
 ---
 
 # Part 4. Reference
 
-## 17. Programs and ports
+## 18. Programs and ports
 
 | Program | Ports | Does |
 |---|---|---|
@@ -1011,12 +1172,12 @@ Gateways that hold copies of users' mail ask the post office for them and wait u
 an answer, so each keeps one connection open through Caddy, whose defaults allow it. A backup
 mail server's door listens on its own server at `127.0.0.1:8472` (chapter 16).
 
-## 18. The setup by hand
+## 19. The setup by hand
 
 The installer does all of this. This chapter is for setting up without it, on another Linux, or to
 see what it does.
 
-### 18.1 The server
+### 19.1 The server
 
 ```
 apt update && apt full-upgrade -y
@@ -1049,7 +1210,7 @@ ufw enable
 
 Then the server's A record and reverse DNS (section 5.1).
 
-### 18.2 Caddy and the certificate
+### 19.2 Caddy and the certificate
 
 ```
 apt install -y curl gnupg
@@ -1117,7 +1278,7 @@ A `stalwart-certs.service` (`Type=oneshot`, `ExecStart=/usr/local/sbin/stalwart-
 day. Caddy renews weeks before a certificate ends. Run the service once by hand after Stalwart is
 installed.
 
-### 18.3 Stalwart
+### 19.3 Stalwart
 
 Install it (Caddy already holds port 443, and Stalwart starts without it):
 
@@ -1139,7 +1300,7 @@ grep -h -E 'listen-start|build-error|ERROR' /var/log/stalwart/* | tail -n 20
 The listeners should be 25, 465, 993, 995, 4190 and `127.0.0.1:8080`, nothing on 443, and no
 errors.
 
-### 18.4 The post office
+### 19.4 The post office
 
 ```
 apt install -y unzip
@@ -1167,10 +1328,14 @@ After=network-online.target stalwart.service
 ExecStart=/usr/local/bin/radiopost-po --dir /var/lib/radiopost serve
 User=radiopost
 Restart=on-failure
+RestartPreventExitStatus=3
 
 [Install]
 WantedBy=multi-user.target
 ```
+
+`RestartPreventExitStatus=3` keeps it stopped when it refuses to start: a standby's copy, or a
+post office whose name DNS gives its standby (chapter 17).
 
 Then:
 
@@ -1195,7 +1360,7 @@ door: held back <maria@example.com> to <ana@radiopost.org> at DATA, 451 4.7.1: t
 (`swaks --server 127.0.0.1 --to postmaster@radiopost.org --from test@example.org`): Stalwart
 should answer `451 4.3.5` at `RCPT TO`. Start the post office again.
 
-## 19. The post office's settings
+## 20. The post office's settings
 
 `config.json`, in `/var/lib/radiopost`, holds what `init` was given and what the desk sets. Its
 email settings:
@@ -1214,7 +1379,7 @@ email settings:
 It also holds `known`, `blocked` and `resolver` for other post offices (chapter 13), and
 `operators` for more operator callsigns than the one `init` named.
 
-## 20. Commands
+## 21. Commands
 
 All are `radiopost-po --dir /var/lib/radiopost COMMAND`, but `install` and `update`.
 
@@ -1222,7 +1387,7 @@ All are `radiopost-po --dir /var/lib/radiopost COMMAND`, but `install` and `upda
 |---|---|
 | `install --domain D --operator CALL --contact EMAIL [--dry-run] [--yes]` | The whole setup, on a fresh Debian server, as root (chapter 5). |
 | `update` | Install the newest release, its signature checked (as root). |
-| `init …` | Make a post office: its key, settings and state (section 18.4). |
+| `init …` | Make a post office: its key, settings and state (section 19.4). |
 | `serve` | Run the post office (the systemd service does). |
 | `dns` | The `_radiopost` DNS records to publish. |
 | `check [--dkim S1,S2]` | The post office checked from outside (section 5.4). |
@@ -1246,8 +1411,11 @@ All are `radiopost-po --dir /var/lib/radiopost COMMAND`, but `install` and `upda
 | `backup --to FILE [--passphrase-file F]`, `restore FILE [--force] [--passphrase-file F] [--without-mail]`, `mail-backup` | Backups (chapter 11). |
 | `backup-mx [--add NAME \| --remove NAME]` | The backup mail servers: make one's token, list them, or take one away (chapter 16). |
 | `backup-door --primary URL --token-file FILE [--host NAME] [--listen ADDR]` | On the backup's server: its door, for its Stalwart's MTA hook (127.0.0.1:8472). Run again with no flags (chapter 16). |
+| `standby [--add NAME --public KEY --address IP,… \| --remove NAME]` | On the main server: register a standby, list the standbys and when each last asked, or take one away (chapter 17). |
+| `standby --key`, `standby --primary URL --token-file FILE`, `standby --status`, `standby` | On the standby: its key, its first copy, what it holds, and its service (chapter 17). |
+| `take-over [--without-mail] [--no-start]` | On the standby, as root: become the post office; refused while the main one answers (section 17.2). |
 
-## 21. Troubleshooting
+## 22. Troubleshooting
 
 | You see | Do |
 |---|---|
@@ -1258,7 +1426,7 @@ All are `radiopost-po --dir /var/lib/radiopost COMMAND`, but `install` and `upda
 | The check says a record `FAIL` | Publish it as the line says. DNS takes minutes to an hour to reach the world: check again later. |
 | Users' mail out is refused: *501 5.5.4 You are not allowed to send from this address* | Stalwart's **Must Match Sender** rule names only one form of the `radiopost` account. Name both (section 5.2, setting 7) and restart Stalwart. |
 | Stalwart refuses the post office's login as `radiopost` | Give the full address in `config.json`'s `smtp`, written `radiopost%40radiopost.org`. |
-| Every email for users is let in without checks, or none arrives | The door is not called. Restart Stalwart after its settings (section 5.2), then test the door (section 18.4). |
+| Every email for users is let in without checks, or none arrives | The door is not called. Restart Stalwart after its settings (section 5.2), then test the door (section 19.4). |
 | Email for a user is refused right after `RCPT TO`: *550 5.1.1 Mailbox does not exist* | The user has no mailbox at Stalwart. With **Mailboxes** set (chapter 6), **Make mailbox** on the desk's Accounts tab, or `radiopost-po mailbox --address A`; otherwise make it by hand (chapter 9). Accounts made by a code before 0.1.0-beta.28 have none: Health names them. |
 | **Make mailbox**, or a new account's mailbox, says *invalidPatch Invalid value for object property* | Stalwart refused the password in the form a post office before 0.1.0-beta.29 sent it. Update the post office (chapter 10), then **Make mailbox** on the desk's Accounts tab for each account Health names. |
 | A user cannot sign in to their mail: they forgot the password | **New password** on the desk's Accounts tab, or `radiopost-po password --address A` (chapter 9). Give it to them off the air. |
@@ -1270,14 +1438,14 @@ All are `radiopost-po --dir /var/lib/radiopost COMMAND`, but `install` and `upda
 | The backup holds every message back with `451` | Its door has no copy of the accounts yet: check its log, and that it reaches `https://po.radiopost.org`. |
 | The FCC copy never comes: *the fetch failed … http status: 403* | Update to 0.1.0-beta.24 or later (chapter 10): the FCC's site refused the requests of earlier releases. If it still fails, fetch the file on the server with `curl -o /tmp/l_amat.zip https://data.fcc.gov/download/pub/uls/complete/l_amat.zip` and build the copy from it: `sudo -u radiopost radiopost-po --dir /var/lib/radiopost licences --from /tmp/l_amat.zip`. |
 
-## 22. What is not built yet
+## 23. What is not built yet
 
 - **Enrollment with a Logbook of the World certificate.** An application is decided by a person,
   or by the postcard.
 - **A user's own mail program counts as third-party mail**, as mail from the Internet does: it is
   held back from stations abroad without an arrangement.
 
-## 23. Glossary
+## 24. Glossary
 
 | Word | Means |
 |---|---|
@@ -1294,6 +1462,7 @@ All are `radiopost-po --dir /var/lib/radiopost COMMAND`, but `install` and `upda
 | PTR | Reverse DNS: the name an address gives back. |
 | SPF | A DNS record listing the servers allowed to send the domain's email. |
 | Stalwart | The mail server. |
+| Standby | A second server holding a copy of the post office, ready to take over (chapter 17). |
 | Tunnel (SSH) | A way to reach a page on the server through your SSH connection, without opening a port. |
 
 ---
@@ -1344,3 +1513,4 @@ drawn by `tools/figures/server.py`; its screenshots of the desk are the user's m
 | 1.12.0 | 2026-12-17 | Chapters 3 and 5: a 64-bit ARM machine such as a Raspberry Pi, with the release's `radiopost-tools-linux-arm64.zip` (from 0.1.0-beta.64); the whole setup not yet tried on one. |
 | 1.13.0 | 2026-12-23 | Chapter 9: what the welcome email after an approval says (no code, nothing typed, the password for a mail program only), and a code for a user whose computer lost the application. |
 | 1.14.0 | 2026-12-24 | Chapter 3: *No Internet at all*, pointing to the new guide for a post office on the station's computer with no Internet ([the off-grid station](offline-post-office.md)). |
+| 1.15.0 | 2026-12-24 | Chapter 17, *A standby post office*: a second server that takes a sealed copy of the post office every hour, restores it with nothing running, takes over with `take-over` (refused while the main one answers), and a main post office that stays stopped when DNS names its standby; its setting up, the take-over and a drill twice a year. Section 19.4's unit gains `RestartPreventExitStatus=3`. Chapters 17 to 23 are now 18 to 24. |

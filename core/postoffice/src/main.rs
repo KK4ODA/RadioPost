@@ -110,6 +110,20 @@ usage: radiopost-po --dir DIR COMMAND
                      with a copy fetched from it every five minutes; --host is the name its
                      mail server receives as. Kept in the directory and run again with no
                      flags
+  standby --add NAME --public KEY [--address IP[,IP]] | --remove NAME
+                     on the main post office: a standby post office (a second server that holds
+                     a copy and takes over when this one is lost), its key and addresses given;
+                     its token is shown once. With no flags, the standbys and when each last
+                     asked
+  standby --key | --primary URL --token-file FILE | --status
+                     on the standby: its key to register (made the first time), its setting up
+                     (the main post office's base URL and the token it gave; a copy is taken at
+                     once), or what it holds. With no flags, its service: a copy asked for every
+                     hour, put in the directory with the post office stopped
+  take-over [--without-mail] [--no-start]
+                     on the standby (as root): refused while the main post office answers; the
+                     mailboxes put back, the standby's service stopped and the post office's
+                     started. Then point the post office's name at this server in DNS
   outgoing           the mail waiting to go on by email
   status             accounts, gateways, codes, sessions
   check [--dkim SELECTOR,…] [--resolver URL]
@@ -1007,7 +1021,9 @@ fn run(a: &Args, command: &str) -> Result<(), String> {
     let files = Files::new(&dir);
     match command {
         "init" => init(&files, a),
-        "serve" => serve_all(&dir, &files),
+        "serve" => serve_guarded(&dir, &files),
+        "standby" => standby(&dir, &files, a),
+        "take-over" => take_over(&dir, a),
         "dns" => {
             let running = Running::load(&dir, serve::system_draw())?;
             for r in running.office().dns_records() {
@@ -1254,6 +1270,160 @@ fn backup_door(dir: &std::path::Path, a: &Args) -> Result<(), String> {
         serde_json::from_str(&text).map_err(|e| format!("{}: {e}", file.display()))?
     };
     radiopost_postoffice::backup_mx::run(dir, &settings)
+}
+
+/// `serve`, unless the post office must not serve here: a standby that has not taken over, or a
+/// main post office whose name DNS gives its standby ([`radiopost_postoffice::standby::guard`]).
+fn serve_guarded(dir: &std::path::Path, files: &Files) -> Result<(), String> {
+    if let Some(why) = radiopost_postoffice::standby::refuses_to_serve(dir) {
+        refuse(&why);
+    }
+    let settings = files.settings()?;
+    let resolver = settings
+        .resolver
+        .clone()
+        .unwrap_or_else(|| radiopost_api::RESOLVER.into());
+    if let Err(why) = radiopost_postoffice::standby::guard(dir, &settings.base_url, &resolver) {
+        refuse(&why);
+    }
+    serve_all(dir, files)
+}
+
+/// Leaves the program with the status its unit does not restart on: a post office that must not
+/// serve here (a standby, or one whose name DNS gives its standby) stays stopped.
+fn refuse(why: &str) -> ! {
+    eprintln!("radiopost-po: {why}");
+    std::process::exit(i32::from(radiopost_postoffice::standby::REFUSED_EXIT));
+}
+
+/// The standby post office: on the standby, its key (`--key`), its setting up (`--primary`),
+/// what it holds (`--status`) and, with no flags, its service; on the main one, the standbys
+/// added, removed or listed.
+fn standby(dir: &std::path::Path, files: &Files, a: &Args) -> Result<(), String> {
+    use radiopost_postoffice::standby as sb;
+    if a.has("--key") {
+        let keys = sb::key(dir)?;
+        let public = radiopost::cbor::hex(&keys.public());
+        println!(
+            "this standby's public key:\n{public}\n\non the main post office, register it:\n  \
+             sudo -u radiopost radiopost-po --dir DIR standby --add NAME --public {public} \
+             --address THIS-SERVER'S-ADDRESS[,ITS-IPV6-ADDRESS]"
+        );
+        return Ok(());
+    }
+    if let Some(primary) = a.one("--primary") {
+        let token = std::fs::read_to_string(a.need("--token-file")?)
+            .map_err(|e| format!("--token-file: {e}"))?
+            .trim()
+            .to_owned();
+        sb::key(dir)?;
+        let settings = sb::Settings { primary, token };
+        sb::save_settings(dir, &settings)?;
+        let said = sb::fetch_once(dir, &settings, serve::now())?;
+        println!("{said}\nset up: the standby's service (`standby` with no flags) asks every hour");
+        return Ok(());
+    }
+    if a.has("--status") {
+        let s = sb::status(dir);
+        if sb::settings(dir).is_none() {
+            return Err(format!("{} is no standby", dir.display()));
+        }
+        let now = serve::now();
+        let ago = |k: &str| {
+            s[k].as_u64().map_or_else(
+                || "never".to_owned(),
+                |t| format!("{} minutes ago", now.saturating_sub(t) / 60),
+            )
+        };
+        println!(
+            "last answer from the main post office: {}",
+            ago("checked_at")
+        );
+        println!("the copy held came: {}", ago("copied_at"));
+        println!(
+            "the mailboxes' backup held: {}",
+            s["mail"].as_str().unwrap_or("none")
+        );
+        if let Some(e) = s["error"].as_str() {
+            println!("the last try failed: {e}");
+        }
+        if let Some(t) = sb::taken_over(dir) {
+            println!("taken over: {} minutes ago", now.saturating_sub(t) / 60);
+        }
+        return Ok(());
+    }
+    if a.has("--add") || a.has("--remove") {
+        let body = match (a.one("--add"), a.one("--remove")) {
+            (Some(name), _) => {
+                let addresses: Vec<String> = a
+                    .one("--address")
+                    .unwrap_or_default()
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned)
+                    .collect();
+                json!({"add": name, "public": a.need("--public")?, "addresses": addresses})
+            }
+            (None, Some(name)) => json!({"remove": name}),
+            (None, None) => Json::Null,
+        };
+        let answer = admin(files, "POST", "/standby", &body)?;
+        if let Some(token) = answer["token"].as_str() {
+            println!(
+                "the standby's token, shown once (give it to `radiopost-po standby --primary URL \
+                 --token-file FILE` on the standby):\n{token}"
+            );
+        }
+        print_standbys(&answer);
+        return Ok(());
+    }
+    if sb::settings(dir).is_some() {
+        match sb::run(dir, serve::now) {
+            Ok(()) => return Ok(()),
+            Err(why) => refuse(&why),
+        }
+    }
+    let answer = admin(files, "GET", "/standby", &Json::Null)?;
+    print_standbys(&answer);
+    Ok(())
+}
+
+fn print_standbys(answer: &Json) {
+    let list = answer["standby"].as_array().cloned().unwrap_or_default();
+    if list.is_empty() {
+        println!("no standby");
+    }
+    for k in list {
+        println!("{}", k["health"].as_str().unwrap_or_default());
+    }
+}
+
+/// Takes over as the post office: refused while the main one answers; the mailboxes put back
+/// (as root), the standby's service stopped and the post office's started.
+fn take_over(dir: &std::path::Path, a: &Args) -> Result<(), String> {
+    use radiopost_postoffice::standby as sb;
+    let mail = (!a.has("--without-mail")).then(radiopost_postoffice::backups::MailServer::stalwart);
+    let start: Vec<Vec<String>> = if a.has("--no-start") {
+        Vec::new()
+    } else {
+        [
+            ["systemctl", "disable", "--now", "radiopost-standby"],
+            ["systemctl", "enable", "--now", "radiopost-po"],
+        ]
+        .iter()
+        .map(|c| c.iter().map(|w| (*w).to_owned()).collect())
+        .collect()
+    };
+    let done = sb::take_over(dir, sb::main_answers, mail.as_ref(), &start, serve::now())?;
+    for d in done {
+        println!("{d}");
+    }
+    println!(
+        "now point the post office's name at this server in DNS (its A and AAAA records); \
+         Caddy takes its certificate once they answer here"
+    );
+    Ok(())
 }
 
 /// Each radio route on a line of its own.

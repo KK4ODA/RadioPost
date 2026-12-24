@@ -310,7 +310,7 @@ pub fn autoconfig(url: &str, status: u16, body: &str, host: &str) -> Line {
             };
             note(format!(
                 "{url}: mail programs are told {}, {}; the firewall opens 993 and 465 at {host} \
-                 (the server guide, chapter 17)",
+                 (the server guide, chapter 18)",
                 said("IMAP", i),
                 said("SMTP", s)
             ))

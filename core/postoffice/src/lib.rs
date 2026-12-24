@@ -29,6 +29,7 @@ pub mod operator;
 pub mod qrz;
 pub mod seen;
 pub mod serve;
+pub mod standby;
 pub mod status;
 
 pub use office::{Config, Draw, PostOffice, Request, Response, State};

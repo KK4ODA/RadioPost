@@ -166,6 +166,10 @@ impl Running {
         out.extend(self.accounts_line());
         out.extend(self.lists_line());
         out.push(offsite_line(&backups::offsite(&dir, at), at));
+        for standby in crate::standby::list(&dir) {
+            let (failed, text) = crate::standby::health_text(&standby, at);
+            out.push(line(if failed { Verdict::Fail } else { Verdict::Ok }, text));
+        }
         out.extend(self.known_lines(at));
         if !jobs::runner_installed() {
             out.push(line(
