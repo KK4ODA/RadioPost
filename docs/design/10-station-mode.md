@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Accepted (the author, 2026-12-24); being built |
-| **Version** | 0.6.1 |
+| **Version** | 0.7.0 |
 | **Updated** | 2026-12-24 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
@@ -306,6 +306,80 @@ machine other than loopback where it has one; Windows and macOS are not run.
 | N5 | The client asks 8623 only for a plain `http://` base URL whose host is a `.local` name, or a name or address that is private, link-local or loopback: never for `https://`, never for a public name or address (a unit test of the rule). |
 | W13 | In the client's panel, with the post office at a station whose gateway answers, picking the station's gateway says it is reached over the station's network with no radio, and **Call** delivers a queued message. |
 
+## 13. Accounts at the station's computer
+
+A user with no computer of their own reads their mail at the station's: the author's decision of
+2026-12-24, with a passcode for each account. The RadioPost app at the station already holds
+several callsigns, each a home of its own (W46), chosen from a menu. Today anyone at the computer
+can choose any of them, and every home holds the same device key, so whoever sits there can read
+and sign as any account. Sharing the computer changes three things.
+
+**Share this computer.** Setup gets **Share this computer**. Turning it on asks a passcode for
+each callsign the app holds (six characters at least, typed twice). Each home's device key is then
+kept only sealed with its passcode (`device.sealed`: PBKDF2-HMAC-SHA256 over the passcode, 600 000
+iterations, a random 16-byte salt, and ChaCha20-Poly1305 over the 32-byte seed, as RadioPost's
+backups are sealed), and `device.key` is deleted. While the computer is shared, the panel opens on
+**Who is using RadioPost?**: the accounts by callsign and name, and a passcode box. No account is
+open until its passcode is typed, the operator's included.
+
+**Signed in.** The passcode opens one account: its seed is held in the program's memory, never
+written, and the panel shows that account alone, with no callsign menu. **Sign out**, choosing
+nobody, or ten minutes with no request from a person (a page's own polling does not count) drops
+the seed and goes back to **Who is using RadioPost?**. A wrong passcode five times in a row makes
+that account wait 30 s before the next try, doubling each time after, until the right one.
+
+**Adding a user.** Signed in or not, **Add a user here** takes the user's name, callsign, the
+address and the code the operator made in the gateway's **Users** page, and a passcode typed
+twice. The app makes a home with a device key of its own (never a copy of another home's), seals
+it, and enrolls at the station's post office: the first home's base URL and the keys it trusts for
+that domain. The code is what lets a user in: without one from the operator nobody is enrolled.
+Each user's home keeps its own address list; the operator's homes keep theirs in the first home,
+as now. A user's mail then comes as anyone's does: signed in, they press **Call** with the
+station's gateway chosen, and the local link (on the same computer, §11) carries the session, the
+pickup signed with their own key.
+
+**What a passcode protects.** It keeps a person at the program out of every account but their own,
+and keeps the seed from signing without it: a copy of the folder signs nothing until the passcode
+is guessed. It does not hide mail from whoever can read the computer's files, the operator
+included, nor from the station's post office, which holds every message it has not delivered: as
+on the air, nothing is secret from the station. A six-character passcode resists guessing at the
+program (the waits) much better than a copy of the file attacked on a fast computer; the manual
+says so and suggests a longer one.
+
+**While nobody is signed in.** The panel answers only the sign-in, **Add a user here**, updates,
+the manual and the notification settings; every other route answers that nobody is signed in.
+Nothing signs with a sealed key it does not hold: the hourly renewal passes over a locked account
+quietly (a credential lasts 90 days, and a user's own call renews it, RP-3 §5.8), and the app does
+not listen for P2P, beacon or send alerts as anyone. The command line refuses a sealed home and
+says to sign in at the panel.
+
+**Turning it off.** **Share this computer** off asks every account's passcode, writes each
+`device.key` back and deletes the sealed copies: the app is then as before.
+
+**Forgotten passcode.** Nobody can open the account, the operator included. The operator revokes
+its key in the gateway's **Users** page and makes a new code, and the user is added again. The old
+account, with the mail it had picked up, stays until it is removed signed in, or its folder is
+deleted by hand (the manual says where).
+
+## 14. Pass criteria for accounts at the station's computer
+
+Fixed before the build. A1 to A9 are tests (the client's own, and
+`core/gateway/tests/station_accounts.rs`); W14 is a step of `tools/station_check.mjs`. Windows and
+macOS are not run.
+
+| | Criterion |
+|---|---|
+| A1 | With sharing on, no home holds `device.key`, no file under the app's folder holds a seed in hex or in bytes, and each `device.sealed` opens with its passcode and with no other (a wrong passcode fails). |
+| A2 | With nobody signed in, every route but the sign-in, **Add a user here**, updates, the manual and the notification settings answers that nobody is signed in; `/api/state` names the accounts (callsign and name) and nothing of their mail. |
+| A3 | The right passcode opens that account alone: its mail and settings are served, choosing another account is refused, and signing out makes every account's routes refused again. |
+| A4 | A user added with a code has a device key unlike every other home's, its credential names that key, and its address list is its own. A code not issued by the station's post office enrolls nobody and leaves no home. |
+| A5 | A user signed in at the station, sent a message by the operator, calls the station's gateway over the local link: the message arrives, and the pickup the post office records is signed by the user's own key. |
+| A6 | Five wrong passcodes in a row: the sixth try within 30 s is refused without being checked; after the wait the right passcode opens the account, and the wait doubles after five more wrong ones. |
+| A7 | Ten minutes with no request from a person, or **Sign out**: back to **Who is using RadioPost?**, and nothing in the program can sign as that account (the renewal, a call and the API all fail) until the passcode is typed again. |
+| A8 | Turning sharing off asks every passcode and refuses with one wrong; once off, each home holds its `device.key` again, the same seed as before, and the app is as before. |
+| A9 | With sharing off, nothing changes: every existing test of the client and the station passes unchanged. |
+| W14 | In the client's panel at a station: turn sharing on, add a user with a code from the gateway's **Users** page, sign out, sign in as the user, and **Call** brings a message the operator sent them; the operator's mail is not shown. |
+
 ## Change log
 
 | Version | Date | Change |
@@ -318,3 +392,4 @@ machine other than loopback where it has one; Windows and macOS are not run.
 | 0.5.1 | 2026-12-24 | §9, §10 as built: the announcement includes loopback, so a client on the station's own computer finds it, and the tests run there. |
 | 0.6.0 | 2026-12-24 | The local link on the station's Wi-Fi: port 8623 on every interface while the station runs, found from the post office's base URL (§11); criteria N1 to N5 and W13 (§12), fixed before the build. |
 | 0.6.1 | 2026-12-24 | §11, §12 as built: a `.local` name is this network's whatever address it gives (N5 amended in the build: the test machine's address is TEST-NET, not private); a `.local` name resolves off loopback where it can, and its post office is asked with no web proxy; the link names its callsign once the radio modem is open. N1 to N5 and W13 pass and fail on planted faults. |
+| 0.7.0 | 2026-12-24 | Accounts at the station's computer: **Share this computer**, a sealed device key and a passcode for each account, **Add a user here** with a key of its own (§13); criteria A1 to A9 and W14 (§14), fixed before the build. |
