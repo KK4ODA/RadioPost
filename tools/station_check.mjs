@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-// Checks RadioPost Gateway's station window (docs/design/10-station-mode.md §6 and §8, W1 to W11) in
+// Checks RadioPost Gateway's station window (docs/design/10-station-mode.md §6, §8 and §10, W1 to W12) in
 // headless Chromium against a real `radiopost-gateway panel` on an empty folder, with the real
 // `radiopost` client enrolling and applying at the station's post office. Nothing reaches the
 // Internet: the station's name is 127.0.0.1, so no hosts line is needed.
@@ -230,6 +230,52 @@ try {
   const rowHidden = await page3.locator("#login-row").evaluate((e) => e.hidden);
   check("W11", login.available === false && rowHidden,
     `available: ${login.available}; the box hidden: ${rowHidden}`);
+
+  // W12: a station named .local, found by the client's Getting started (design 10 §9)
+  const nearDir = join(scratch, "near");
+  const nearPort = await freePort();
+  await panel(nearDir, nearPort);
+  const post = (path, data) => page.request.post(`http://127.0.0.1:${nearPort}${path}`,
+    {headers: {"X-RadioPost": "1", "Content-Type": "application/json"}, data});
+  const madeNear = await post("/api/station", {domain: "near.n0call.org", station_name: "w12-station.local",
+    operator: "N0CALL", operator_address: "n0call@near.n0call.org", operator_name: "Station Operator",
+    callsign: "N0CALL-12", modem: "127.0.0.1:9", operator_checks_rules: true, api_port: await freePort()});
+  const nearUsers = await (await page.request.get(`http://127.0.0.1:${nearPort}/api/users`)).json();
+  const nearCard = await (await post("/api/users/code",
+    {address: "ruth@near.n0call.org", operator: "WD5EMA"})).json();
+  const clientPort = await freePort();
+  const clientHome = join(scratch, "ruth-near");
+  const clientChild = spawn(clientBin, ["--home", clientHome, "panel", "--port", String(clientPort),
+    "--ui", join(root, "app/ui")], {stdio: ["ignore", "pipe", "pipe"]});
+  children.push(clientChild);
+  await new Promise((done, fail) => {
+    clientChild.stdout.on("data", (d) => { if (String(d).includes("the panel is at")) done(); });
+    setTimeout(() => fail(new Error("the client's panel did not start")), 15000);
+  });
+  const cpage = await browser.newPage();
+  await cpage.goto(`http://127.0.0.1:${clientPort}/`);
+  await cpage.waitForSelector("#start:not([hidden])");
+  await cpage.check('input[name=sa-join][value=near]');
+  await cpage.click("#sa-near-find");
+  await cpage.waitForSelector("#sa-near-list label", {timeout: 15000});
+  const listedNear = await cpage.locator("#sa-near-list").innerText();
+  await cpage.locator("#sa-near-list label", {hasText: "w12-station.local"}).locator("input").check();
+  await cpage.fill("#sa-name", "ruth");
+  await cpage.fill("#sa-call", "WD5EMA");
+  await cpage.fill("#sa-code", nearCard.code || "");
+  // a fingerprint that is not the card's: refused, nothing kept, the code not spent
+  await cpage.fill("#sa-near-fp", "0123 4567 89ab cdef");
+  await cpage.click("#sa-go");
+  await cpage.waitForTimeout(2000);
+  const wrongFp = await (await cpage.request.get(`http://127.0.0.1:${clientPort}/api/state`)).json();
+  const refusedFp = !wrongFp.me;
+  await cpage.fill("#sa-near-fp", nearUsers.fingerprint || "");
+  await cpage.click("#sa-go");
+  await cpage.waitForTimeout(3000);
+  const enrolledNear = await (await cpage.request.get(`http://127.0.0.1:${clientPort}/api/state`)).json();
+  check("W12", refusedFp && madeNear.status() === 200 && listedNear.includes("near.n0call.org at w12-station.local")
+    && enrolledNear.me && enrolledNear.me.address === "ruth@near.n0call.org",
+    `a wrong fingerprint refused: ${refusedFp}; station made: ${madeNear.status()}; listed: ${JSON.stringify(listedNear)}; enrolled as ${enrolledNear.me && enrolledNear.me.address}`);
 
   // W8: a gateway without a post office of its own
   const plain = join(scratch, "plain");

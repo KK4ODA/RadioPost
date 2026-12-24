@@ -27,7 +27,7 @@ directory, as the RadioPost Gateway app has it.
                      front, whose adapter the gateway runs itself (mercury://127.0.0.1:8300,
                      data2g://, vara-hf://, vara-fm://, ardop://, ax25://); or an RPMI
                      adapter's host:port
-  station --domain D --name HOST --operator CALL --address YOU@D --callsign CALL
+  station --domain D [--name HOST.local] --operator CALL --address YOU@D --callsign CALL
           --modem ADDR [--name-of-operator TEXT] [--country US] [--grid G] [--port 8770]
           [--operator-checks-rules]
                      make a station (design 10): a post office for domain D in this folder,
@@ -197,7 +197,7 @@ fn make_station(dir: &Path, a: &Args) -> Result<(), String> {
         dir,
         &radiopost_gateway::home::Making {
             domain: a.need("--domain")?,
-            station_name: a.need("--name")?,
+            station_name: a.one("--name").unwrap_or_default(),
             operator: a.need("--operator")?,
             operator_address: a.need("--address")?,
             operator_name: a.one("--name-of-operator").unwrap_or_default(),
