@@ -279,7 +279,7 @@ pub fn enroll_granted(store: &mut Store, grant: &str) -> Result<String, Error> {
 }
 
 /// This device's key, made now if there is none: it never leaves the computer.
-fn device_key(store: &Store) -> Result<SigningKey, Error> {
+pub(crate) fn device_key(store: &Store) -> Result<SigningKey, Error> {
     if let Ok(k) = store.device() {
         return Ok(k);
     }

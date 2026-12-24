@@ -2868,6 +2868,122 @@ fn answer_on(
     Ok(report)
 }
 
+/// RP-3 §5.11: the applicant's engine on a link. One transmission each way, then the caller
+/// hangs up.
+struct Applying(radiopost::session::applicant::Applicant);
+
+impl Engine for Applying {
+    type Event = radiopost::session::applicant::ApplyEvent;
+    fn opening(&mut self) -> Option<Vec<u8>> {
+        Some(self.0.opening())
+    }
+    fn receive(&mut self, bytes: &[u8]) -> Vec<Self::Event> {
+        self.0.receive(bytes)
+    }
+    fn transmit(&mut self) -> Option<Vec<u8>> {
+        None
+    }
+    fn is_over(&self) -> bool {
+        self.0.is_over()
+    }
+    fn link_lost(&mut self) -> Vec<Self::Event> {
+        self.0.link_broken()
+    }
+}
+
+/// Calls `gateway` with an application and no credential (RP-3 §5.11), as `as_call`, and
+/// returns what it answered. The station claims only `as_call`, and nothing is kept here: the
+/// caller decides what to keep, and trusts nothing until its user has compared the key.
+///
+/// # Errors
+///
+/// The modem cannot be reached, the call is not answered, or the link went silent.
+pub fn call_to_apply(
+    store: &Store,
+    gateway: &str,
+    as_call: &str,
+    asking: radiopost::session::applicant::Asking,
+    opts: &Options,
+    say: &mut dyn FnMut(&str),
+) -> Result<radiopost::session::applicant::ApplyEvent, Error> {
+    use radiopost::session::applicant::{Applicant, ApplyConfig, ApplyEvent};
+    let mut modem = Modem::reach(store, opts)?;
+    let callsigns = modem.host.callsigns(&[as_call]);
+    modem.ask(&callsigns)?;
+    let back = modem
+        .tune_for_call(opts.dial_hz, say)?
+        .filter(|_| opts.tune_back);
+    let mut report = Report {
+        remote: gateway.to_owned(),
+        ..Report::default()
+    };
+    let result = (|| {
+        let asked = (opts.bandwidth, opts.call_s);
+        let hang_up = opts.hang_up.as_ref();
+        let Some(connected) = place(&mut modem, gateway, asked, &[], hang_up, &mut report, say)?
+        else {
+            return Err(report
+                .failed
+                .clone()
+                .unwrap_or_else(|| format!("{gateway} did not answer")));
+        };
+        tell(
+            say,
+            &format!("connected to {gateway}: sending the application"),
+        );
+        let mut carrier = Carrier::new(Applying(Applicant::new(ApplyConfig {
+            gateway: gateway.to_owned(),
+            as_call: as_call.to_owned(),
+            asking,
+        })));
+        modem.polling(|modem| {
+            let mut event = Some(connected);
+            let mut silence = Silence::new();
+            let mut spoke = Instant::now();
+            let mut answer = None;
+            loop {
+                if let Some(e) = event.take() {
+                    silence.heard(&e);
+                    let (requests, said) = carrier.on_event(&mut modem.host, &e);
+                    for r in &requests {
+                        modem.send(r)?;
+                    }
+                    if answer.is_none() {
+                        answer = said.into_iter().next();
+                    }
+                    if carrier.is_ended() {
+                        return Ok(answer.unwrap_or(ApplyEvent::Broken));
+                    }
+                }
+                let next = if silence.over(modem.quiet) {
+                    Err(format!(
+                        "nothing arrived for {} seconds",
+                        modem.quiet.as_secs()
+                    ))
+                } else {
+                    modem.poll_since(&mut spoke)
+                };
+                match next {
+                    Ok(Some(e)) => event = Some(e),
+                    Ok(None) => {}
+                    Err(why) => {
+                        if let Some(link) = carrier.link() {
+                            let bye = modem.host.disconnect(link);
+                            let _ = modem.send(&bye);
+                        }
+                        return Err(why);
+                    }
+                }
+            }
+        })
+    })();
+    if let Some(was) = back {
+        modem.tune_back(was, say);
+    }
+    modem.conn.close();
+    result
+}
+
 #[cfg(test)]
 mod tests {
     use rpmi::host::Event;

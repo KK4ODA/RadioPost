@@ -631,22 +631,52 @@ impl Store {
     ///
     /// The file cannot be read or written.
     pub fn add_trust(&self, domain: &str, key: &PostOfficeKey) -> Result<(), Error> {
+        self.add_trust_how(domain, key, None)
+    }
+
+    /// Trusts a post office key, saying how it was had (`how` in `trust.json`): `fingerprint`
+    /// when its user compared it (RP-1 §7.6), `unchecked` when they took it as it came.
+    ///
+    /// # Errors
+    ///
+    /// The file cannot be read or written.
+    pub fn add_trust_as(&self, domain: &str, key: &PostOfficeKey, how: &str) -> Result<(), Error> {
+        self.add_trust_how(domain, key, Some(how))
+    }
+
+    fn add_trust_how(
+        &self,
+        domain: &str,
+        key: &PostOfficeKey,
+        how: Option<&str>,
+    ) -> Result<(), Error> {
         let path = self.home.join("trust.json");
         let mut v: Value = fs::read_to_string(&path)
             .ok()
             .and_then(|t| serde_json::from_str(&t).ok())
             .unwrap_or_else(|| json!({}));
-        let entry = json!({"public": hex(&key.public), "not_before": key.not_before,
-                           "not_after": key.not_after});
+        let mut entry = json!({"public": hex(&key.public), "not_before": key.not_before,
+                               "not_after": key.not_after});
+        if let Some(how) = how {
+            entry["how"] = json!(how);
+        }
         let list = v
             .as_object_mut()
             .ok_or("trust.json is not an object")?
             .entry(domain.to_ascii_lowercase())
             .or_insert_with(|| json!([]));
-        if let Some(a) = list.as_array_mut()
-            && !a.contains(&entry)
-        {
-            a.push(entry);
+        if let Some(a) = list.as_array_mut() {
+            // a key already held keeps its place; how it was had is said again when told
+            let same = |k: &Value| {
+                ["public", "not_before", "not_after"]
+                    .iter()
+                    .all(|f| k[*f] == entry[*f])
+            };
+            match a.iter_mut().find(|k| same(k)) {
+                Some(held) if how.is_some() => held["how"] = entry["how"].clone(),
+                Some(_) => {}
+                None => a.push(entry),
+            }
         }
         let text = serde_json::to_string_pretty(&v).map_err(|e| e.to_string())?;
         write(&path, text.as_bytes())

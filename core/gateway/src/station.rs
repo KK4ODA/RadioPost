@@ -800,6 +800,13 @@ impl Station {
     /// no credential yet takes none.
     fn applications(&self) -> Option<Applications> {
         let domain = self.credential()?.domain();
+        // the keys handed to an applicant, fetched now when the cache has none yet
+        crate::upkeep::own_keys_now(
+            &self.settings,
+            &self.store,
+            &domain,
+            &self.account.credential,
+        );
         let keys = self
             .store
             .lock()

@@ -37,6 +37,15 @@ usage: radiopost [--home DIR] [--as CALLSIGN] COMMAND ...
   apply --address ADDR --operator CALL --name NAME --contact EMAIL [--post-office URL]
                            ask the post office for an account from this device (RP-5 §6.7)
   application              how the application stands; once approved, keep the credential
+  apply-by-radio GATEWAY --address ADDR --operator CALL (--code CODE | --name NAME) [call options]
+                           apply for an account by radio, through a gateway, with no Internet
+                           (RP-3 §5.11): with the code the station's operator gave, the
+                           credential comes back in the same call; without, the operator decides
+  apply-by-radio --ask [call options]
+                           call the gateway again and ask what became of the application
+  accept-key FINGERPRINT   keep the credential that came by radio, once the post office key's
+                           fingerprint matches the one on the station's card (RP-1 §7.6)
+  accept-key --unchecked   keep it without the comparison: Setup shows the key as unchecked
                            (RP-5 §6.1), making its key if there is none, and keep the credential
   post-office URL          the post office's API, when DNS does not say (RP-1 §7.1)
   renew                    a new credential for this device, over the Internet (RP-5 §6.2)
@@ -1077,6 +1086,39 @@ fn run(words: &[String]) -> Result<(), Error> {
                     .one("--contact")
                     .ok_or("apply needs --contact, an email address")?,
             )?;
+            println!("{said}");
+        }
+        "apply-by-radio" => {
+            let opts = options(&args)?;
+            let mut say = |s: &str| println!("{s}");
+            let said = if args.has("--ask") {
+                radiopost_client::by_radio::ask_after(&mut store, &opts, &mut say)?
+            } else {
+                let gateway = args.rest.first().ok_or("apply-by-radio GATEWAY")?.clone();
+                let app = radiopost_client::by_radio::Application {
+                    address: args
+                        .one("--address")
+                        .ok_or("apply-by-radio needs --address")?,
+                    operator: args
+                        .one("--operator")
+                        .ok_or("apply-by-radio needs --operator")?,
+                    name: args.one("--name"),
+                    code: args.one("--code"),
+                };
+                radiopost_client::by_radio::apply(&mut store, &gateway, &app, &opts, &mut say)?
+            };
+            println!("{said}");
+        }
+        "accept-key" => {
+            let typed = if args.has("--unchecked") {
+                None
+            } else {
+                Some(args.rest.join(" "))
+                    .filter(|t| !t.trim().is_empty())
+                    .ok_or("accept-key FINGERPRINT, as the station's card gives it")
+                    .map(Some)?
+            };
+            let said = radiopost_client::by_radio::accept(&mut store, typed.as_deref())?;
             println!("{said}");
         }
         "application" => {

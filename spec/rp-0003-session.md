@@ -317,7 +317,8 @@ hear is of no use to them without the device's private key.
 
 **What the gateway does.** It passes an application to the post office of `address`'s domain with
 `POST /radio-applications` (RP-5 §6.11), and asks after one with `GET /applications/{id}`, then
-answers with `APPLIED`. It answers `ERROR` instead:
+answers with `APPLIED`. Asking after carries no address, so the gateway asks the post office it
+passed the application to: its own, when it passes on only its own post office's, as it MAY. It answers `ERROR` instead:
 
 * `refused-by-policy` for a post office it does not pass applications to;
 * `post-office-unreachable` when it cannot reach the post office now;
