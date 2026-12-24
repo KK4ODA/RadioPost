@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Accepted (the author, 2026-12-24); being built |
-| **Version** | 0.3.0 |
+| **Version** | 0.4.0 |
 | **Updated** | 2026-12-24 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
@@ -87,7 +87,7 @@ otherwise. No test reaches the Internet: the resolver is set to an address that 
 | M5 | The operator's port is on loopback; the API port is the configured one; `station` refuses a folder that holds a post office or a credential. |
 | M6 | Every other gateway test still passes (`cargo test --workspace`). |
 
-Start with the computer, backups to a folder, the `.local` name, the local link
+Starting with the computer and backups to a folder are §7 and §8. The `.local` name, the local link
 on the Wi-Fi and accounts at the station's computer are later steps, each with criteria of its own
 written before it is built.
 
@@ -136,6 +136,60 @@ name set to `127.0.0.1` so no hosts line is needed). No step reaches the Interne
 | W7 | **Revoke** on the second user's device, confirmed, removes its credential from the list. |
 | W8 | A gateway without a post office of its own shows no Users card, and `POST /api/station` is refused there. |
 
+## 7. Starting with the computer, and backups to a folder
+
+A station runs unattended, so it comes back by itself after a power cut, and a copy of it lives
+somewhere the station's disk does not.
+
+**Start with the computer.** The window's Setup has **Start with the computer**. Ticked, the
+system starts RadioPost Gateway when the operator signs in (Windows: the `Run` key of the current
+user; macOS: a launch agent; Linux: `~/.config/autostart`), through Tauri's autostart plugin in
+the shell; the core panel only asks the shell (`Panel::with_start_at_login`), so the headless
+`radiopost-gateway panel` shows no box. The box shows what the system holds, read at each
+request, not a setting of RadioPost's. The tutorial ticks it when it makes the station, with
+`answer_at_start` already true, so the station listens again after a restart once someone signs
+in (an off-grid computer signs in by itself: the guide says how).
+
+**Backups to a folder.** In station mode the Users page has a **Backups** box: a folder (a USB
+stick, a second disk), a passphrase typed twice (12 characters or more), **Back up now**, and when
+the last backup went, its size and where, or why it failed. A backup is the whole gateway folder,
+the post office's folder in it, less the logs and any `backups/` folder, as a zip sealed with the
+passphrase in the post office's backup format (`radiopost_postoffice::backups::seal`), named
+`radiopost-station-<gateway callsign>-<YYYY-MM-DD>.rpbackup`. The folder keeps the newest seven of
+that name; nothing else in it is touched. The gateway checks an hour after it starts and every
+hour after, and backs up when the last backup is 24 hours old or more; a folder that is not there
+(the stick taken out) is said and tried again the next hour; a failure never stops the gateway.
+
+The passphrase is kept in the gateway's folder (`backup.json`, readable by its owner only) so the
+nightly backup needs nobody; the API never gives it back. That costs nothing at the station, whose
+disk holds the post office's key unsealed anyway; the seal protects the copy that leaves, a stick
+that can be lost. Without the passphrase a backup cannot be read: the box says to write it down.
+
+**Restore.** The empty-folder screen offers **Restore a station from a backup** beside **Set up a
+station with no Internet**: a backup file and its passphrase. It unpacks into the gateway's folder,
+refused if the passphrase is wrong or the folder already holds a gateway, and writes nothing then.
+The restored station is the same station: the same key, accounts and mail, and a user enrolled
+before the backup reaches it as before. `radiopost-gateway restore FILE` does the same, the
+passphrase from standard input.
+
+## 8. Pass criteria for starting and backups
+
+Fixed before the build. B1 to B6 are tests in `core/gateway/tests/station_backups.rs`; W9 to W11
+are steps of `tools/station_check.mjs`; S1 is checked by building the window on Linux.
+
+| | Criterion |
+|---|---|
+| B1 | **Back up now** writes one sealed file of the expected name; opened with the passphrase it holds `gateway.json`, `key.hex`, `post-office/key.hex` and `post-office/state.json`, and no `*.log` and nothing under `backups/`. |
+| B2 | Eight backups on eight days leave the seven newest of that name; a file of another name in the folder is left alone. |
+| B3 | With the last backup under 24 hours old the hourly check writes nothing; at 24 hours it writes one. A folder that is not there gives a failure the state names, and the gateway keeps answering. |
+| B4 | A passphrase under 12 characters is refused; `GET` state carries whether a passphrase is set and never the passphrase. |
+| B5 | Restoring into an empty folder gives the same post office fingerprint and the same accounts; a client enrolled before the backup then carries mail through the restored station. |
+| B6 | Restore with a wrong passphrase, or into a folder that holds a gateway, is refused and writes nothing. |
+| W9 | The Users page shows the Backups box; setting a folder and passphrase and pressing **Back up now** shows the time, size and folder of a new file there. |
+| W10 | The empty-folder screen shows **Restore a station from a backup**; given the file and passphrase it restores, and the station view then shows the same fingerprint. |
+| W11 | The headless panel shows no **Start with the computer** box. |
+| S1 | In the window, ticking **Start with the computer** writes the system's autostart entry and unticking removes it (Linux checked; Windows and macOS not run). |
+
 ## Change log
 
 | Version | Date | Change |
@@ -143,3 +197,4 @@ name set to `127.0.0.1` so no hosts line is needed). No step reaches the Interne
 | 0.1.0 | 2026-12-24 | First draft: what runs, making a station, the Users endpoints, criteria M1 to M6. |
 | 0.2.0 | 2026-12-24 | As built: applications open at a new station, the Users endpoints' members, no `record.json`. M1 to M5 pass and fail on four planted faults. |
 | 0.3.0 | 2026-12-24 | The window: the tutorial, the Users page and the card (§5); criteria W1 to W8 (§6), fixed before the build. |
+| 0.4.0 | 2026-12-24 | Starting with the computer, backups to a folder and restore (§7); criteria B1 to B6, W9 to W11 and S1 (§8), fixed before the build. |
