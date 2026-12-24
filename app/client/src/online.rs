@@ -349,6 +349,11 @@ pub fn apply(
 /// No application waiting, or no answer.
 pub fn check_application(store: &mut Store) -> Result<Value, Error> {
     let mut app = store.application.clone().ok_or("no application waiting")?;
+    if let Some(gateway) = app["by_radio"].as_str() {
+        return Err(format!(
+            "the application went by radio: call {gateway} again to ask after it"
+        ));
+    }
     let base = app["base"].as_str().unwrap_or("").to_owned();
     let id = app["id"].as_str().unwrap_or("").to_owned();
     let answer = match radiopost_api::application(&base, &id) {

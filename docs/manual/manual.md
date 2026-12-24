@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.120.0 |
+| **Version** | 1.121.0 |
 | **Updated** | 2026-12-24 |
 | **Describes** | RadioPost 0.1.0-beta.80 |
 | **Licence** | CC BY 4.0 |
@@ -430,8 +430,10 @@ programs.
 
 ## 5. Getting an account
 
-You need an account at a post office before you can send mail. There are two ways to get one.
-Both go over the Internet, and both end with a credential on this computer.
+You need an account at a post office before you can send mail. There are three ways to get one,
+and all of them end with a credential on this computer. Two go over the Internet, as Figure 3
+shows. The third goes by radio, through a station that answers calls
+([5.6](#56-by-radio-through-a-station)).
 
 ![Two lanes: with a code from the operator, or with an application, both ending with a credential](fig/joining.svg)
 
@@ -445,8 +447,9 @@ and each is also in **Setup**. **Set up later** closes it, and RadioPost then op
 the **Getting started** button at the top of **Setup** brings it back.
 
 1. **Your RadioPost address.** Choose **I need an address** (apply, [5.2](#52-by-applying)),
-   **I have a code** ([5.1](#51-with-a-code-from-the-operator)) or **On another of my devices**
-   ([5.5](#55-adding-another-of-your-devices)). **Post office** starts as `radiopost.org`. As soon
+   **I have a code** ([5.1](#51-with-a-code-from-the-operator)), **On another of my devices**
+   ([5.5](#55-adding-another-of-your-devices)) or **By radio, through a station**
+   ([5.6](#56-by-radio-through-a-station)). **Post office** starts as `radiopost.org`. As soon
    as you leave the box, RadioPost reads the post office's signed information and says whether it
    takes applications. Type only the part before the `@`: RadioPost adds the post office's domain.
    While an application waits, the step says so, and you can go on with the others.
@@ -602,6 +605,52 @@ it.
 ---
 
 # Part 2. The RadioPost client
+
+### 5.6 By radio, through a station
+
+Some stations run a post office with no Internet, for a club, a shelter or a camp. You get an
+account there by calling the station: RadioPost sends the application in the call, and the
+credential can come back in the same call. The station's operator gives you a card with its
+callsign, its channels, perhaps a code, and its post office key's **fingerprint**, sixteen
+characters in four groups such as `3F2A 9C41 07BE D5E8`.
+
+1. Open **Getting started** (the button at the top of **Setup**). In step 1 choose **By radio,
+   through a station**.
+2. Fill in:
+   - **Address**: the part before the `@`, and in **Post office** the station's domain, as the
+     card gives them.
+   - **Callsign**: your callsign as licensed, with no SSID.
+   - **Station**: the station's callsign, such as `N0CALL-10`.
+   - **Channel, MHz**: one of its channels, or leave it empty if the radio is already there.
+   - **Code, if you have one**: the code on the card or the one its operator gave you.
+   - **Name on your licence**: needed only without a code.
+3. Click **Call and apply**. RadioPost makes this computer's key and calls the station. The call
+   takes about as long as an ordinary call to a gateway.
+
+With a code, the station's post office approves at once. Without one, its operator decides
+later: RadioPost says *Sent.*, and **Check now** in **Setup** calls the station again to ask.
+
+When the application is approved, RadioPost shows the post office key's fingerprint and asks you
+to compare it with the card, or with what the station's operator reads out on the air. Type it in
+the box and click **Accept**. Spaces and case do not matter. RadioPost keeps the credential and
+trusts the key only if what you typed matches. A key that does not match is not your post
+office's: do not accept it, and tell the station's operator.
+
+**Accept without comparing** keeps the credential with no check. Use it only when you have no
+card and no way to ask. **Setup** then lists the post office with *(key accepted without comparing
+its fingerprint)*.
+
+| RadioPost says | What it means | What to do |
+|---|---|---|
+| *… does not take applications by radio* | The station's program is older, or its operator has not turned applications on. | Ask the station's operator for another way to enroll. |
+| *… has taken four applications for this callsign in the last hour* | Too many tries from your callsign. | Call again in an hour. |
+| *… cannot reach its post office now* | The station could not pass the application on. | Call again later. |
+| *the post office already has an account for this callsign* | You, or someone with your callsign, enrolled there already. | Ask the station's operator. |
+| *the link to … broke before it answered* | The call dropped before the answer came. | Call again: **Check now** asks after it. |
+
+The same can be done from the command line: `radiopost apply-by-radio N0CALL-10 --address
+ana@field.n0call.org --operator N0CALL --code CODE`, then `radiopost accept-key "3F2A 9C41 07BE
+D5E8"`. `radiopost apply-by-radio --ask` asks after an application with no code.
 
 ## 6. The RadioPost window
 
@@ -2073,7 +2122,9 @@ enrolling fills them in.
 - **This device's key** is this computer's public key. A test post office may ask for it.
 - **Credential** takes a credential issued by hand, pasted in hexadecimal.
 - **Post offices trusted** lists the post offices whose keys RadioPost trusts. A test post
-  office's operator may give you a domain and key to add.
+  office's operator may give you a domain and key to add. A key accepted by radio without
+  comparing its fingerprint is listed with *(key accepted without comparing its fingerprint)*
+  ([5.6](#56-by-radio-through-a-station)).
 
 ### Updates
 
@@ -4317,3 +4368,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.118.0 | 2026-12-21 | [Section 19](#19-running-the-gateway): a caller that typed text to the gateway (a chat program, or another mail system's) is shown as *Refused: it sent text, not RadioPost*, not *too-large*. |
 | 1.119.0 | 2026-12-23 | Section 5: the welcome email after an approval says that no code is needed and nothing is typed, that RadioPost takes the account by itself on the computer that applied, and that its password is for a mail program only. A new user had looked for a code to type. |
 | 1.120.0 | 2026-12-24 | Section 33, *Backups*: a standby server shows in the list of computers the backups go to, Health fails when it has not asked for a copy in 26 hours, and **Forget** takes it away (the server guide's chapter 17). |
+| 1.121.0 | 2026-12-24 | Section 5.6: an account by radio, through a station: **By radio, through a station** in Getting started, the fingerprint to compare, **Accept without comparing**, and what RadioPost says when it fails. Setup marks a post office whose key was accepted unchecked. |
