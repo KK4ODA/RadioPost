@@ -27,7 +27,10 @@
     <section id="station-view">
       <div class="card notice" id="not-ready" hidden>
         <p id="not-ready-text"></p>
-        <button class="primary" id="setup-go">Set up the gateway</button>
+        <div class="row">
+          <button class="primary" id="setup-go" title="A gateway that carries sessions to post offices on the Internet">Set up the gateway</button>
+          <button id="station-go" title="A gateway with its own post office on this computer, for a station with no Internet: you make your users' codes and approve their applications here" hidden>Set up a station with no Internet</button>
+        </div>
       </div>
 
       <div class="cards">
@@ -58,12 +61,60 @@
           <p id="refused-count"></p>
           <button class="quiet" id="refused-open" title="The callers refused, and refuse another">Show</button>
         </section>
+        <section class="card" id="users-card" aria-label="Users" hidden>
+          <h2 title="The accounts of this station's own post office, the codes not yet used and the applications waiting for you">Users</h2>
+          <p id="users-count"></p>
+          <button class="quiet" id="users-open" title="Make a code and its card, approve applications, revoke a device">Show</button>
+        </section>
         <section class="card" aria-label="Partners">
           <h2 title="Gateways this one forwards its queue to by radio when it cannot reach the Internet, and the only gateways whose forwarding sessions it answers (RP-7)">Partners</h2>
           <p id="partners-count"></p>
           <button class="quiet" id="partners-open" title="The partners, what waits for each, and forwarding now">Show</button>
         </section>
       </div>
+
+      <section class="card" id="users-view" hidden aria-label="Users">
+        <h2>Users</h2>
+        <p class="note" id="users-where"></p>
+        <h2 title="A one-time code for a new user: they type it in the RadioPost app, with the post office's address on the card">A new user</h2>
+        <form class="row" id="user-form">
+          <input name="name" placeholder="Name" title="The user's name, for you and the card" autocomplete="off">
+          <input name="operator" required placeholder="N0CALL" title="The user's callsign, as licensed, with no SSID" autocomplete="off" spellcheck="false">
+          <input name="local" required placeholder="ana" title="Their address's part before the @: letters, digits, . - and _" autocomplete="off" spellcheck="false">
+          <span class="at" id="at-domain">@</span>
+          <button type="submit" title="Make a one-time code for this address and callsign, and show its card">Make a code</button>
+        </form>
+        <div class="user-card" id="user-card" hidden>
+          <p class="uc-station" id="uc-station"></p>
+          <dl class="fields">
+            <dt>Address</dt><dd id="uc-address" class="mono"></dd>
+            <dt>Callsign</dt><dd id="uc-operator" class="mono"></dd>
+            <dt>Code</dt><dd id="uc-code" class="uc-code mono"></dd>
+            <dt>Post office</dt><dd id="uc-base" class="mono"></dd>
+            <dt>Fingerprint</dt><dd id="uc-fingerprint" class="mono"></dd>
+            <dt>Wi-Fi</dt><dd class="uc-blank"></dd>
+          </dl>
+          <p class="uc-how">In the RadioPost app: Setup, <b>Enroll with your post office</b>, <b>I have a code</b>. Type the address, the callsign and the code, and the post office's address in <b>Post office (if not in DNS)</b>. The code works once. Check that the app shows the fingerprint above.</p>
+          <div class="row uc-actions"><button type="button" class="primary" id="uc-print" title="Print this card alone">Print</button><button type="button" class="quiet" id="uc-close">Close</button></div>
+        </div>
+        <h2 title="Applications made on the Wi-Fi or by radio (RP-5 §6.7): approve those you know">Applications waiting</h2>
+        <div class="table-wrap"><table class="list" aria-label="Applications waiting">
+          <thead><tr><th>Received</th><th>Address</th><th>Callsign</th><th>Name</th><th>How</th><th></th></tr></thead>
+          <tbody id="application-rows"></tbody>
+        </table></div>
+        <p class="empty" id="applications-empty">No application waits.</p>
+        <h2 title="Each account and the credentials in force: one a device, and the gateway's own">Accounts</h2>
+        <div class="table-wrap"><table class="list" aria-label="Accounts">
+          <thead><tr><th>Address</th><th>Name</th><th>Callsign</th><th title="The device key's first characters">Device</th><th>Until</th><th></th></tr></thead>
+          <tbody id="account-rows"></tbody>
+        </table></div>
+        <h2 title="Codes made and not yet used: their text is shown only once, when made">Codes not yet used</h2>
+        <div class="table-wrap"><table class="list" aria-label="Codes not yet used">
+          <thead><tr><th>Address</th><th>Callsign</th><th>Until</th></tr></thead>
+          <tbody id="code-rows"></tbody>
+        </table></div>
+        <p class="empty" id="codes-empty">None.</p>
+      </section>
 
       <section class="card" id="partners-view" hidden aria-label="Partners">
         <h2>Partners</h2>
@@ -153,6 +204,62 @@
       </table>
       </div>
       <p class="empty" id="empty">No session yet.</p>
+    </section>
+
+    <section id="station-setup" hidden>
+      <button id="station-back" class="quiet">Back</button>
+      <h1>A station with no Internet</h1>
+      <p class="note">RadioPost Gateway runs your station's own post office on this computer. Users enroll from their computers on the station's network, call the gateway by radio, and their mail between them stays at the station. You make their codes and approve their applications in this window.</p>
+      <form class="card" id="station-form">
+        <h2>1. You</h2>
+        <label title="Your callsign, as licensed, with no SSID">Your callsign
+          <input name="operator" required placeholder="N0CALL" spellcheck="false" autocomplete="off">
+        </label>
+        <label title="Your name, for the post office's records">Your name
+          <input name="operator_name" autocomplete="off">
+        </label>
+        <label title="Your own address at this post office: the part before the @">Your address
+          <span class="joined"><input name="local" required placeholder="n0call" spellcheck="false" autocomplete="off"><span class="at" id="station-at">@</span></span>
+        </label>
+        <h2>2. Your post office</h2>
+        <label title="A name shaped like a domain. Users' addresses end in it. With no Internet any such name works, but one under a domain you own avoids a clash later">Post office's name
+          <input name="domain" required placeholder="field.n0call.org" spellcheck="false" autocomplete="off">
+        </label>
+        <label title="The name users' computers reach this computer by on the station's network. Each user's computer needs it in its hosts file, with this computer's address">This computer's name
+          <input name="station_name" required value="radiopost-station" spellcheck="false" autocomplete="off">
+        </label>
+        <h2>3. The station</h2>
+        <label title="The callsign users call: yours with an SSID">Gateway's callsign
+          <input name="callsign" required placeholder="N0CALL-10" spellcheck="false" autocomplete="off">
+        </label>
+        <label title="The country the station operates in, as two letters">Country
+          <input name="country" maxlength="2" value="US" spellcheck="false">
+        </label>
+        <label title="The Maidenhead grid square, such as EM73">Grid
+          <input name="grid" maxlength="8" spellcheck="false">
+        </label>
+        <h2>4. The radio</h2>
+        <label title="Aether HF's control API on this computer (ws://127.0.0.1:8515/v1), or another modem's address, as Setup's Modem takes it">Modem
+          <input name="modem" required value="ws://127.0.0.1:8515/v1" spellcheck="false">
+        </label>
+        <label class="check" title="Aether checks the band rules itself. A modem that does not needs its operator to (RP-4 §8)">
+          <input type="checkbox" name="operator_checks_rules"> The modem does not check the band rules: I do
+        </label>
+        <div class="row"><button class="primary" type="submit" id="station-make">Make the station</button></div>
+      </form>
+      <div class="card" id="station-made" hidden>
+        <h2>The station is made</h2>
+        <p>Enroll your own account now, in the RadioPost app on this computer: Setup, <b>Enroll with your post office</b>, <b>I have a code</b>, with these:</p>
+        <dl class="fields">
+          <dt>Address</dt><dd id="sm-address" class="mono"></dd>
+          <dt>Callsign</dt><dd id="sm-operator" class="mono"></dd>
+          <dt>Code</dt><dd id="sm-code" class="uc-code mono"></dd>
+          <dt>Post office (if not in DNS)</dt><dd id="sm-base" class="mono"></dd>
+          <dt>Fingerprint</dt><dd id="sm-fingerprint" class="mono"></dd>
+        </dl>
+        <p class="note">The code is shown only here, and works once. Copy it before you leave this page.</p>
+        <div class="row"><button class="primary" type="button" id="station-done">Done</button></div>
+      </div>
     </section>
 
     <section id="setup" hidden>

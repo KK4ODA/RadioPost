@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Accepted (the author, 2026-12-24); being built |
-| **Version** | 0.2.0 |
+| **Version** | 0.3.0 |
 | **Updated** | 2026-12-24 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
@@ -63,7 +63,8 @@ The gateway's panel answers, in station mode only:
   with the base URL and the fingerprint for the printed card; an address in another domain is
   refused;
 * `POST /api/users/decide {application, decision}`: `approve` or `decline`;
-* `POST /api/users/revoke {device}`: every credential of that device key.
+* `POST /api/users/revoke {device}`: every credential of that device key, named in hex as the
+  list gives it.
 
 Each goes through the post office's operator's door in the same process
 (`radiopost_gateway::home::users`). The Users tab shows them. The card prints from the browser.
@@ -86,10 +87,54 @@ otherwise. No test reaches the Internet: the resolver is set to an address that 
 | M5 | The operator's port is on loopback; the API port is the configured one; `station` refuses a folder that holds a post office or a credential. |
 | M6 | Every other gateway test still passes (`cargo test --workspace`). |
 
-The tutorial, the Users tab and the card are checked in headless Chromium against the panel, as the
-client's panel is. Start with the computer, backups to a folder, the `.local` name, the local link
+Start with the computer, backups to a folder, the `.local` name, the local link
 on the Wi-Fi and accounts at the station's computer are later steps, each with criteria of its own
 written before it is built.
+
+## 5. The window
+
+A gateway folder with no settings offers two ways in: **Set up the gateway**, as before, and **Set
+up a station with no Internet**, the tutorial. The tutorial is one page of four numbered parts:
+the operator (callsign, name, the address's part before `@`), the post office's name (a domain,
+suggested from the operator's callsign as `field.<call>.org`, and the name users' computers reach
+the station by), the station (the gateway's callsign, suggested as
+the operator's with `-10`, the country and the grid square) and the radio (the modem, as Setup's,
+and whether the operator checks the band rules). **Make the station** sends `POST /api/station`,
+which calls `home::make` and then `home::start`, and is refused once the folder holds settings.
+The answer is shown once: the operator's code, the base URL, the fingerprint, and what to do in
+the RadioPost app on this computer (Setup, *Enroll with your post office*, *I have a code*, the base
+URL in *Post office (if not in DNS)*). The tutorial's backups and check parts are later steps.
+
+`/api/state` carries `station` (the domain, the base URL and the fingerprint) while the gateway
+runs a post office, `null` otherwise. With it the station view shows a **Users** card: how many
+accounts and how many applications wait, and **Show**. The Users page has:
+
+* a form (name, callsign, the address's part before `@`) whose **Make a code** shows the card;
+* the card: the station's name and domain, the user's address and callsign, the code in large
+  type, the base URL and the fingerprint, and a blank line for the Wi-Fi's name; **Print** prints
+  the card alone (print styles hide the rest of the window);
+* the applications waiting, each with **Approve** and **Decline**;
+* the accounts, each credential's callsign, device (its first 8 characters), expiry and **Revoke**
+  (asked first);
+* the codes not yet used: address, callsign, until when.
+
+## 6. Pass criteria for the window
+
+Fixed before the build. Each is checked in headless Chromium (Playwright) by
+`tools/station_check.mjs` against a real `radiopost-gateway panel` on an empty folder, with the
+real `radiopost` client enrolling and applying at `http://127.0.0.1:<port>/rp/v1` (the station's
+name set to `127.0.0.1` so no hosts line is needed). No step reaches the Internet.
+
+| | Criterion |
+|---|---|
+| W1 | An empty folder shows **Set up a station with no Internet**; it opens the tutorial. |
+| W2 | Typing the operator's callsign suggests the domain and the gateway's callsign; an address part that makes no valid address, or a folder already set up, shows the refusal and makes nothing. |
+| W3 | **Make the station** makes it: the answer shows a code, the base URL and a 16-character fingerprint in four groups; the station view then shows the Users card and the gateway's registration. |
+| W4 | The operator's code enrolls the client; the Users page then lists the operator's account with one credential under the operator's callsign. |
+| W5 | **Make a code** for a second user shows the card with that code, the address, the base URL and the fingerprint; under print media only the card is visible. The code enrolls a second client; the code leaves the list of codes not yet used. |
+| W6 | An application made by the client shows under the applications waiting; **Approve** removes it and the applicant's next `application` keeps its credential. |
+| W7 | **Revoke** on the second user's device, confirmed, removes its credential from the list. |
+| W8 | A gateway without a post office of its own shows no Users card, and `POST /api/station` is refused there. |
 
 ## Change log
 
@@ -97,3 +142,4 @@ written before it is built.
 |---|---|---|
 | 0.1.0 | 2026-12-24 | First draft: what runs, making a station, the Users endpoints, criteria M1 to M6. |
 | 0.2.0 | 2026-12-24 | As built: applications open at a new station, the Users endpoints' members, no `record.json`. M1 to M5 pass and fail on four planted faults. |
+| 0.3.0 | 2026-12-24 | The window: the tutorial, the Users page and the card (§5); criteria W1 to W8 (§6), fixed before the build. |

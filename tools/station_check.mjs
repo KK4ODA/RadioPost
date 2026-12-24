@@ -1,0 +1,211 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+// Checks RadioPost Gateway's station window (docs/design/10-station-mode.md §6, W1 to W8) in
+// headless Chromium against a real `radiopost-gateway panel` on an empty folder, with the real
+// `radiopost` client enrolling and applying at the station's post office. Nothing reaches the
+// Internet: the station's name is 127.0.0.1, so no hosts line is needed.
+//
+//   cargo build -p radiopost-gateway -p radiopost-client   (in core/)
+//   NODE_PATH=$(npm root -g) node tools/station_check.mjs [--bin core/target/debug]
+//
+// It prints each criterion with PASS or FAIL and exits 1 on any failure.
+
+import { spawn, execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import { createServer } from "node:net";
+import { createRequire } from "node:module";
+
+const { chromium } = createRequire(import.meta.url)("playwright");
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const binAt = process.argv.indexOf("--bin");
+const bin = resolve(binAt > 0 ? process.argv[binAt + 1] : join(root, "core/target/debug"));
+const gatewayBin = join(bin, "radiopost-gateway");
+const clientBin = join(bin, "radiopost");
+const ui = join(root, "app/gateway/ui");
+
+const results = [];
+function check(id, ok, said) {
+  results.push([id, ok]);
+  console.log(`${ok ? "PASS" : "FAIL"} ${id}: ${said}`);
+}
+
+const freePort = () => new Promise((done) => {
+  const s = createServer();
+  s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => done(p)); });
+});
+
+const scratch = mkdtempSync(join(tmpdir(), "station-check-"));
+const children = [];
+function panel(dir, port) {
+  const child = spawn(gatewayBin, ["--dir", dir, "panel", "--port", String(port), "--ui", ui],
+    {stdio: ["ignore", "pipe", "pipe"], env: {...process.env, RADIOPOST_HOME: join(scratch, "nohome")}});
+  children.push(child);
+  return new Promise((done, fail) => {
+    child.stdout.on("data", (d) => { if (String(d).includes("the panel is at")) done(child); });
+    child.on("exit", (c) => fail(new Error(`the panel ended (${c})`)));
+    setTimeout(() => fail(new Error("the panel did not start")), 15000);
+  });
+}
+function client(home, ...args) {
+  try {
+    return {ok: true, out: execFileSync(clientBin, ["--home", home, ...args],
+      {encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 60000})};
+  } catch (e) {
+    return {ok: false, out: `${e.stdout || ""}${e.stderr || ""}`};
+  }
+}
+
+const browser = await chromium.launch();
+try {
+  // ---- the station ----
+  const dir = join(scratch, "gateway");
+  const port = await freePort();
+  await panel(dir, port);
+  const page = await browser.newPage();
+  page.on("dialog", (d) => d.accept());
+  await page.goto(`http://127.0.0.1:${port}/`);
+
+  // W1
+  await page.waitForSelector("#station-go:not([hidden])", {timeout: 10000});
+  await page.click("#station-go");
+  check("W1", await page.isVisible("#station-form"),
+    "an empty folder offers a station with no Internet, and the tutorial opens");
+
+  // W2: suggestions, then a refusal that makes nothing
+  await page.fill("#station-form [name=operator]", "N0CALL");
+  await page.dispatchEvent("#station-form [name=operator]", "input");
+  const domain = await page.inputValue("#station-form [name=domain]");
+  const callsign = await page.inputValue("#station-form [name=callsign]");
+  const local = await page.inputValue("#station-form [name=local]");
+  await page.fill("#station-form [name=station_name]", "127.0.0.1");
+  await page.fill("#station-form [name=operator_name]", "Station Operator");
+  await page.fill("#station-form [name=grid]", "EM73");
+  await page.fill("#station-form [name=local]", "bad address");
+  await page.click("#station-make");
+  await page.waitForSelector("#toast:not([hidden])");
+  const refusal = await page.textContent("#toast");
+  const stateAfter = await (await page.request.get(`http://127.0.0.1:${port}/api/state`)).json();
+  check("W2", domain === "field.n0call.org" && callsign === "N0CALL-10" && local === "n0call"
+    && /address|@/i.test(refusal) && !stateAfter.settings && !stateAfter.station,
+    `suggested ${domain}, ${callsign}, ${local}; a bad address refused ("${refusal}") with nothing made`);
+
+  // W3
+  await page.fill("#station-form [name=local]", "n0call");
+  await page.click("#station-make");
+  await page.waitForSelector("#station-made:not([hidden])", {timeout: 20000});
+  const code = (await page.textContent("#sm-code")).trim();
+  const base = (await page.textContent("#sm-base")).trim();
+  const fingerprint = (await page.textContent("#sm-fingerprint")).trim();
+  await page.click("#station-done");
+  await page.waitForSelector("#users-card:not([hidden])", {timeout: 10000});
+  const registration = await page.textContent("#registration");
+  check("W3", code.length >= 8 && base === "http://127.0.0.1:8770/rp/v1"
+    && /^[0-9a-f]{4}( [0-9a-f]{4}){3}$/i.test(fingerprint)
+    && registration.includes("n0call@field.n0call.org"),
+    `code ${code.length} characters, ${base}, fingerprint "${fingerprint}", "${registration}"`);
+
+  // W4
+  const opHome = join(scratch, "operator");
+  const enrolled = client(opHome, "enroll", "--address", "n0call@field.n0call.org",
+    "--operator", "N0CALL", "--code", code, "--post-office", base);
+  await page.click("#users-open");
+  await page.waitForFunction(() => document.querySelector("#account-rows")
+    ?.textContent.includes("n0call@field.n0call.org"));
+  await page.waitForTimeout(300);
+  const opRows = await page.$$eval("#account-rows tr", (rows) => rows.map((r) => r.textContent));
+  const opDevices = opRows.filter((t) => t.includes("Revoke") && t.includes("N0CALL")).length;
+  check("W4", enrolled.ok && opDevices === 1,
+    `the operator's client enrolled (${enrolled.ok ? "ok" : enrolled.out.trim()}); ${opDevices} device row under N0CALL`);
+
+  // W5: a code and its card, printed alone; the code enrolls a second client and is used up
+  await page.fill("#user-form [name=name]", "Ana Field");
+  await page.fill("#user-form [name=operator]", "N0ANA");
+  await page.fill("#user-form [name=local]", "ana");
+  await page.click("#user-form button[type=submit]");
+  await page.waitForSelector("#user-card:not([hidden])");
+  const card = {
+    code: (await page.textContent("#uc-code")).trim(),
+    address: (await page.textContent("#uc-address")).trim(),
+    base: (await page.textContent("#uc-base")).trim(),
+    fingerprint: (await page.textContent("#uc-fingerprint")).trim(),
+  };
+  await page.emulateMedia({media: "print"});
+  const printed = await page.evaluate(() => {
+    const seen = (el) => getComputedStyle(el).visibility === "visible" && el.getClientRects().length > 0;
+    const card = document.querySelector("#user-card");
+    const others = [...document.querySelectorAll("body *")]
+      .filter((el) => !card.contains(el) && !el.contains(card) && seen(el) && el.textContent.trim());
+    return {card: seen(document.querySelector("#uc-code")), others: others.map((e) => e.id || e.tagName)};
+  });
+  await page.emulateMedia({media: "screen"});
+  await page.waitForFunction(() => document.querySelector("#code-rows")?.textContent.includes("ana@"));
+  const anaHome = join(scratch, "ana");
+  const anaEnrolled = client(anaHome, "enroll", "--address", card.address, "--operator", "N0ANA",
+    "--code", card.code, "--post-office", card.base);
+  await page.evaluate(() => document.querySelector("#users-open").click());
+  await page.evaluate(() => document.querySelector("#users-open").click());
+  await page.waitForFunction(() => document.querySelector("#account-rows")?.textContent.includes("ana@field.n0call.org")
+    && !document.querySelector("#code-rows")?.textContent.includes("ana@"), null, {timeout: 10000})
+    .catch(() => {});
+  const codeGone = !(await page.textContent("#code-rows")).includes("ana@");
+  check("W5", card.address === "ana@field.n0call.org" && card.base === base
+    && card.fingerprint === fingerprint && card.code.length >= 8 && printed.card
+    && printed.others.length === 0 && anaEnrolled.ok && codeGone,
+    `card for ${card.address}; printed alone: ${printed.card && printed.others.length === 0} (${printed.others.slice(0, 5).join(", ")}); `
+    + `enrolled: ${anaEnrolled.ok ? "ok" : anaEnrolled.out.trim()}; code used up: ${codeGone}`);
+
+  // W6: an application, approved
+  const bobHome = join(scratch, "bob");
+  const applied = client(bobHome, "apply", "--address", "bob@field.n0call.org", "--operator", "N0BOB",
+    "--name", "Bob Field", "--contact", "bob@n0call.org", "--post-office", base);
+  await page.evaluate(() => { document.querySelector("#users-open").click(); document.querySelector("#users-open").click(); });
+  await page.waitForFunction(() => document.querySelector("#application-rows")?.textContent.includes("bob@"),
+    null, {timeout: 10000}).catch(() => {});
+  const listedApp = (await page.textContent("#application-rows")).includes("bob@");
+  if (listedApp) await page.click("#application-rows button.primary");
+  await page.waitForFunction(() => !document.querySelector("#application-rows")?.textContent.includes("bob@"),
+    null, {timeout: 10000}).catch(() => {});
+  const gone = !(await page.textContent("#application-rows")).includes("bob@");
+  const kept = client(bobHome, "application");
+  const bobWho = client(bobHome, "whoami");
+  check("W6", applied.ok && listedApp && gone && kept.ok && bobWho.out.includes("bob@field.n0call.org"),
+    `applied: ${applied.ok ? "ok" : applied.out.trim()}; listed: ${listedApp}; approved and gone: ${gone}; `
+    + `whoami: ${bobWho.out.trim()}`);
+
+  // W7: revoke Ana's device
+  const anaRow = page.locator("#account-rows tr", {hasText: "N0ANA"});
+  await anaRow.locator("button").click();
+  await page.waitForFunction(() => !document.querySelector("#account-rows")?.textContent.includes("N0ANA"),
+    null, {timeout: 10000}).catch(() => {});
+  const anaGone = !(await page.textContent("#account-rows")).includes("N0ANA");
+  check("W7", anaGone, `Ana's device revoked and gone from the list: ${anaGone}`);
+
+  // W8: a gateway without a post office of its own
+  const plain = join(scratch, "plain");
+  execFileSync(gatewayBin, ["--dir", plain, "init", "--callsign", "N0CALL-5", "--modem", "127.0.0.1:9"],
+    {stdio: "ignore"});
+  const port2 = await freePort();
+  await panel(plain, port2);
+  const page2 = await browser.newPage();
+  await page2.goto(`http://127.0.0.1:${port2}/`);
+  await page2.waitForSelector("#state:not(:empty)");
+  await page2.waitForTimeout(1500);
+  const noCard = !(await page2.isVisible("#users-card")) && !(await page2.isVisible("#station-go"));
+  const refused = await page2.request.post(`http://127.0.0.1:${port2}/api/station`, {
+    headers: {"X-RadioPost": "1", "Content-Type": "application/json"},
+    data: {domain: "x.n0call.org", station_name: "127.0.0.1", operator: "N0CALL",
+           operator_address: "n0call@x.n0call.org", callsign: "N0CALL-6", modem: "127.0.0.1:9"},
+  });
+  check("W8", noCard && refused.status() === 400,
+    `no Users card or station button: ${noCard}; POST /api/station answered ${refused.status()}`);
+} finally {
+  await browser.close();
+  for (const c of children) c.kill();
+  rmSync(scratch, {recursive: true, force: true});
+}
+const failed = results.filter(([, ok]) => !ok).length;
+console.log(failed ? `${failed} of ${results.length} failed` : `all ${results.length} pass`);
+process.exit(failed ? 1 : 0);

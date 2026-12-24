@@ -178,6 +178,8 @@ impl Panel {
         // the station's own post office's users (design 10 §3)
         let answer = if path == "/api/users" || path.starts_with("/api/users/") {
             crate::home::users(self.runner.dir(), &method.to_string(), path, &body)
+        } else if method == Method::Post && path == "/api/station" {
+            crate::home::make_here(self.runner.dir(), &body)
         } else {
             self.api(&method, path, query, &body)
         };
@@ -672,6 +674,7 @@ impl Panel {
             "registration": operator::registration(dir),
             "last_record": operator::last_record(dir),
             "held": held_summary(dir),
+            "station": crate::home::summary(dir),
             "aether": AETHER,
             // whether a token is kept for the first modem, an Aether on another computer: null
             // for an Aether on this computer or another modem, which ask for none

@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.121.0 |
+| **Version** | 1.122.0 |
 | **Updated** | 2026-12-24 |
 | **Describes** | RadioPost 0.1.0-beta.80 |
 | **Licence** | CC BY 4.0 |
@@ -2353,9 +2353,11 @@ Gateway*. When the gateway stops, Aether's own callsign comes back.
 
 ## 18. Setting up the gateway
 
-Open RadioPost Gateway. Until it is set up and registered, it says what is missing.
+Open RadioPost Gateway. Until it is set up and registered, it says what is missing. For a station
+with no Internet, with its own post office, see
+[A station with no Internet](#a-station-with-no-internet).
 
-![A new RadioPost Gateway: the notice says it is not set up, with Set up the gateway](screens/gateway-first.png)
+![A new RadioPost Gateway: the notice says it is not set up, with Set up the gateway and Set up a station with no Internet](screens/gateway-first.png)
 
 *Figure 48. RadioPost Gateway before setup.*
 
@@ -3345,6 +3347,57 @@ The gateway's log says *the RadioPost app on this computer reaches KK4ODA-1 on t
 
 The **Held** box still shows only who each copy is for, from whom and until when. A copy's text
 reaches you only through a session, which keeps the record your post office needs.
+
+### A station with no Internet
+
+RadioPost Gateway can run a station's own post office on the same computer, for a place with no
+Internet: a field site, a shelter, a club station cut off for days. You make your users' codes and
+approve their applications in the gateway's window, and mail between them stays at the station.
+
+Set it up on a gateway that is not set up yet:
+
+1. Open RadioPost Gateway. Beside **Set up the gateway**, click **Set up a station with no
+   Internet**.
+2. Fill in the four parts:
+   - **1. You**: **Your callsign**, **Your name** and **Your address**, the part before the `@`.
+   - **2. Your post office**: **Post office's name**, shaped like a domain, such as
+     `field.n0call.org`. Users' addresses end in it. With no Internet any such name works; one
+     under a domain you own avoids a clash later. **This computer's name** is the name users'
+     computers reach this one by, `radiopost-station` unless you change it.
+   - **3. The station**: **Gateway's callsign** (yours with an SSID, such as `N0CALL-10`),
+     **Country** and **Grid**.
+   - **4. The radio**: **Modem**, Aether's address as for any gateway. Tick **The modem does not
+     check the band rules: I do** only if that is so.
+
+   As you type your callsign, RadioPost suggests the rest from it; change what you like.
+3. Click **Make the station**. RadioPost makes the post office, registers the gateway with it and
+   starts answering.
+4. *The station is made* shows your own code, once. Enroll your account now, in the RadioPost app
+   on this computer: Setup, **Enroll with your post office**, **I have a code**. Type the
+   **Address**, **Callsign** and **Code** shown, and the **Post office (if not in DNS)** line in
+   the app's box of that name. Check that the app shows the same **Fingerprint**. Then click
+   **Done**.
+
+The post office listens on port 8770 of this computer, on every network it is on. A user's computer
+reaches it by **This computer's name**, so that name goes in its hosts file with this computer's
+address on the station's network. The off-grid guide (`docs/user/offline-post-office.md`) gives the
+steps on Windows, macOS and Linux.
+
+**The Users box** appears among the gateway's boxes once the station is made, with how many accounts,
+codes and applications there are. **Show** opens it:
+
+- **A new user**: type the user's name, callsign and the part of the address before the `@`, and
+  click **Make a code**. A card shows the address, callsign, code, the post office's address and its
+  fingerprint, with a blank line to write the station's Wi-Fi on. **Print** prints the card alone.
+  The code works once, and is shown only on this card.
+- **Applications waiting**: users who applied from the app, on the station's network or by radio
+  ([section 5.6](#56-by-radio-through-a-station)). **Approve** those you know; **Decline** the rest.
+  An approved user's app, left open, takes its credential within a minute
+  ([section 5.2](#52-by-applying)).
+- **Accounts**: each account and each device enrolled in it, with its credential's end. **Revoke**,
+  once you confirm, stops a device at once, for example a lost laptop. The gateway's own credential is listed under
+  your account; it has no **Revoke**.
+- **Codes not yet used**: whose, and until when. A code's text is not shown again.
 
 ## 22. Partners: forwarding by radio
 
@@ -4369,3 +4422,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.119.0 | 2026-12-23 | Section 5: the welcome email after an approval says that no code is needed and nothing is typed, that RadioPost takes the account by itself on the computer that applied, and that its password is for a mail program only. A new user had looked for a code to type. |
 | 1.120.0 | 2026-12-24 | Section 33, *Backups*: a standby server shows in the list of computers the backups go to, Health fails when it has not asked for a copy in 26 hours, and **Forget** takes it away (the server guide's chapter 17). |
 | 1.121.0 | 2026-12-24 | Section 5.6: an account by radio, through a station: **By radio, through a station** in Getting started, the fingerprint to compare, **Accept without comparing**, and what RadioPost says when it fails. Setup marks a post office whose key was accepted unchecked. |
+| 1.122.0 | 2026-12-24 | Section 21, *A station with no Internet*: RadioPost Gateway runs the station's own post office (**Set up a station with no Internet**, *The station is made*, the **Users** box with codes and their printed card, applications, accounts and revocation). Figure 48 retaken. |

@@ -20,7 +20,7 @@ HF (`KK4ODA/aether-hf`), but RadioPost is modem-independent.
   idempotent, from `Runner::new` and `station::run`), its API on every interface at `api_port`
   (8770), the base URL `http://<station name>:<port>/rp/v1` reached on loopback through
   `radiopost_api::reach`; the panel's `/api/users*` go through `Running::admin`;
-  `tests/station_mode.rs` is M1 to M5. `03-scanning.md`: gateways that
+  `tests/station_mode.rs` is M1 to M5. The window (design 10 §5): **Set up a station with no Internet** posts `/api/station` (`home::make_here`, refused once settings exist); `/api/state.station` shows the Users box and page (codes with a printable card, applications, accounts, revoke by the device's hex). `tools/station_check.mjs` (`NODE_PATH=$(npm root -g) node tools/station_check.mjs`, after `cargo build -p radiopost-gateway -p radiopost-client`) runs real panels and the real client through W1 to W8; rebuild after a planted fault, or it runs the old binary. `03-scanning.md`: gateways that
   scan their channels (W50, gap G21; accepted and built 2026-11-17, its §9 the details). The modem
   scans (Aether's ADR-0129, 0.2.0-beta.162) and the gateway says where: RP-4 1.1.0 (`caps.scan`,
   `scan`, `connect`'s `call_s` with `caps.call_s`) and RP-5 1.1.0 (a channel's `scan_s`). The
