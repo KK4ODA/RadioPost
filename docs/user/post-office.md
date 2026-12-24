@@ -5,8 +5,8 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.13.0 |
-| **Updated** | 2026-12-23 |
+| **Version** | 1.14.0 |
+| **Updated** | 2026-12-24 |
 | **Describes** | RadioPost 0.1.0-beta.79 |
 | **Licence** | CC BY 4.0 |
 
@@ -170,6 +170,10 @@ whole setup has not yet been tried on a Pi.
 
 If the provider gives no fixed address, keeps port 25 shut or cannot set reverse DNS, rent a
 server instead, checked against the list above.
+
+**No Internet at all.** A post office can also run on the computer at the radio, beside the
+gateway, with no domain in DNS, no mail server and no Internet: its users' mail moves by radio
+only. [The off-grid station](offline-post-office.md) is that setup's own guide.
 
 **Your own computer**, with RadioPost installed ([the user's manual](../manual/manual.md#4-installing-radiopost))
 and an SSH client: Windows, macOS and Linux all have one.
@@ -1339,3 +1343,4 @@ drawn by `tools/figures/server.py`; its screenshots of the desk are the user's m
 | 1.11.0 | 2026-12-16 | Chapter 3: *A computer of your own instead*, a post office at home on a Proxmox host: a fixed public address, port 25, reverse DNS, the router's ports, and a Debian virtual machine (a container not tried). |
 | 1.12.0 | 2026-12-17 | Chapters 3 and 5: a 64-bit ARM machine such as a Raspberry Pi, with the release's `radiopost-tools-linux-arm64.zip` (from 0.1.0-beta.64); the whole setup not yet tried on one. |
 | 1.13.0 | 2026-12-23 | Chapter 9: what the welcome email after an approval says (no code, nothing typed, the password for a mail program only), and a code for a user whose computer lost the application. |
+| 1.14.0 | 2026-12-24 | Chapter 3: *No Internet at all*, pointing to the new guide for a post office on the station's computer with no Internet ([the off-grid station](offline-post-office.md)). |
