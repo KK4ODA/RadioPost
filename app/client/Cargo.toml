@@ -42,6 +42,7 @@ ureq = "3"
 unicode-normalization = "0.1"
 # the device grant as a QR code, for a phone to scan (RP-5 §6.10)
 qrcode = { version = "0.14", default-features = false }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 
 [dev-dependencies]
 radiopost-tester = { path = "../../core/tester" }
