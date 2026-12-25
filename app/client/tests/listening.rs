@@ -58,9 +58,21 @@ impl Ana {
         stop_when_called: bool,
         dial_hz: Option<u64>,
     ) -> Ana {
+        Ana::listening_with(home, adapter, stop_when_called, dial_hz, &[])
+    }
+
+    /// [`Ana::listening_on`], answering at the SSIDs `answer_at` too (wishlist W45).
+    fn listening_with(
+        home: PathBuf,
+        adapter: SocketAddr,
+        stop_when_called: bool,
+        dial_hz: Option<u64>,
+        answer_at: &[&str],
+    ) -> Ana {
         let stop = Arc::new(AtomicBool::new(false));
         let mut opts = Options::new(&adapter.to_string());
         opts.dial_hz = dial_hz;
+        opts.answer_at = answer_at.iter().map(|s| (*s).to_owned()).collect();
         opts.stop = Some(Arc::clone(&stop));
         // a caller that says nothing is given up soon (RP-3 §8), so that a test sees it
         opts.quiet = Duration::from_secs(2);
@@ -119,6 +131,11 @@ impl Ana {
 
 /// Facundo, at a home of his own in `dir`, calls N0CALL with `name` queued: the session completes.
 fn facundo_calls(dir: &std::path::Path, at_f: SocketAddr, name: &str) {
+    facundo_calls_at(dir, at_f, "N0CALL", name);
+}
+
+/// [`facundo_calls`] at the callsign `called`.
+fn facundo_calls_at(dir: &std::path::Path, at_f: SocketAddr, called: &str, name: &str) {
     let mut facundo = store_for(
         &dir.join(format!("facundo-{name}")),
         "device:facundo",
@@ -128,7 +145,7 @@ fn facundo_calls(dir: &std::path::Path, at_f: SocketAddr, name: &str) {
     let mut said = Vec::new();
     let called = session::call(
         &mut facundo,
-        "N0CALL",
+        called,
         Kind::Station,
         &Options::new(&at_f.to_string()),
         &mut |s| said.push(s.to_owned()),
@@ -346,4 +363,59 @@ fn listening_tunes_to_its_dial_first() {
     facundo_calls(&dir, at_f, "facundo-direct");
     assert_eq!(ana.wait_for("ended"), "ended", "{:?}", ana.said());
     ana.stop();
+}
+
+/// Wishlist W45: Ana's credential says N0CALL, and her station answers at N0CALL-2 as well: the
+/// call to N0CALL-2 reaches her and its mail is kept in her home. Another program on the same
+/// modem holds N0CALL-7 first, so that SSID is said and left out, and the rest still answer.
+#[test]
+fn listening_answers_at_the_ssids_given_and_leaves_out_one_held_elsewhere() {
+    let dir = scratch("listening-ssids");
+    store_for(&dir.join("ana"), "device:ana", "ana");
+    let (_server, at_f, at_a) = common::loopback_shared();
+    // the other program, on Ana's side of the channel, holding N0CALL-7
+    let mut other = Connection::open(at_a).expect("the adapter");
+    other
+        .set_timeout(Some(Duration::from_secs(10)))
+        .expect("a wait");
+    let mut host = Host::new();
+    for request in [host.hello("another program"), host.callsigns(&["N0CALL-7"])] {
+        other.send(&request).expect("sent");
+    }
+    let mut oks = 0;
+    while oks < 2 {
+        let line = other.read_message().expect("read").expect("a line");
+        if let Ok(Event::Ok { .. } | Event::Hello { .. }) = Event::read(&line) {
+            oks += 1;
+        }
+    }
+    let ana = Ana::listening_with(
+        dir.join("ana"),
+        at_a,
+        false,
+        None,
+        &["N0CALL-7", "N0CALL-2", "W1AW-3"],
+    );
+    ana.wait_for("waiting");
+    facundo_calls_at(&dir, at_f, "N0CALL-2", "facundo-direct");
+    assert_eq!(ana.wait_for("ended"), "ended", "{:?}", ana.said());
+    let home = ana.home.clone();
+    let said = ana.stop();
+    assert!(
+        said.iter()
+            .any(|l| l.starts_with("N0CALL-7 is not answered here")),
+        "{said:?}"
+    );
+    assert!(
+        said.iter().any(|l| l == "listening as N0CALL, N0CALL-2"),
+        "another licensee's SSID is never claimed: {said:?}"
+    );
+    let kept = Store::open(&home).expect("Ana's home");
+    assert_eq!(
+        kept.inbox.iter().map(|a| a.id).collect::<Vec<_>>(),
+        [message("facundo-direct").content_id()],
+        "{said:?}"
+    );
+    other.close();
+    let _ = std::fs::remove_dir_all(&dir);
 }

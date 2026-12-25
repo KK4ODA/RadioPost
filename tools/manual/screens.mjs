@@ -1712,8 +1712,8 @@ const SHOTS = {
   async "client-setup"(browser) {
     const world = clientWorld({state: {callsigns: [{id: 1, chosen: true, ...ME},
       {id: 2, chosen: false, address: "club@radiopost.org", operator: "N1CALL",
-       expires: T + 88 * DAY}]}});
-    const {page, context} = await open(browser, {ui: CLIENT_UI, api: clientApi(world), height: 1300});
+       expires: T + 88 * DAY}], ssids: ["N0CALL-2"]}});
+    const {page, context} = await open(browser, {ui: CLIENT_UI, api: clientApi(world), height: 1600});
     await page.click("#setup-open");
     await page.waitForTimeout(400);
     await page.screenshot({path: join(OUT, "client-setup.png"), clip: await unionClip(page,

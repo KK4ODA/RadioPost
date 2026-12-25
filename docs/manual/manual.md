@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.133.0 |
+| **Version** | 1.134.0 |
 | **Updated** | 2026-12-25 |
 | **Describes** | RadioPost 0.1.0-beta.84 |
 | **Licence** | CC BY 4.0 |
@@ -1930,7 +1930,31 @@ Steps:
 - Each callsign has its own folders. The address list and the log are shared.
 - Every credential renews while RadioPost is open, chosen or not.
 
-### 11.3 Take one off
+### 11.3 Answer at an SSID
+
+Your laptop and your station's computer can both be enrolled as `KK4ODA`. To let a listener tell
+them apart, give each an SSID of its own, such as `KK4ODA-2` on the laptop and `KK4ODA-7` on the
+station's computer.
+
+1. Open **Setup**. Find the **SSIDs** box, under the enrollment box.
+2. In **Also answer P2P calls at**, type the SSIDs, with commas between them: `KK4ODA-2`.
+3. Click **Save**.
+4. If **Listen for P2P** is on, press it twice: off, then on. The SSIDs are claimed when
+   listening starts.
+
+**Listen for P2P** then answers calls to `KK4ODA-2` as well as to `KK4ODA`, and the log says
+*listening as KK4ODA, KK4ODA-2*. The session's mail goes to the folders of the callsign the SSID
+belongs to.
+
+- An SSID must belong to one of your callsigns. RadioPost refuses `N0CALL-2` if you are `KK4ODA`.
+- At most eight.
+- If another program on the same Aether already holds an SSID, such as RadioPost Gateway holding
+  `KK4ODA-1`, the log says *KK4ODA-1 is not answered here* and the rest still answer.
+- Calls you place still go out as the callsign chosen at the top.
+- On the command line: `radiopost callsigns ssids KK4ODA-2`; `radiopost callsigns ssids` alone
+  clears them.
+
+### 11.4 Take one off
 
 Choose it at the top, open **Setup**, and click **Remove this callsign**, then click again to
 confirm. This only works once its folders and trash are empty. Its credential stays valid at the
@@ -1968,6 +1992,11 @@ Says whom this computer is enrolled as, and until when. **Enroll again with a ne
 credential that ran out or was revoked. **Add a device** makes a grant for another of your devices
 ([section 5.5](#55-adding-another-of-your-devices)). **Add another callsign** and **Remove this callsign** are
 here too ([section 11](#11-working-several-callsigns)).
+
+### SSIDs
+
+**Also answer P2P calls at** lists SSIDs of your callsigns that **Listen for P2P** answers too
+([section 11.3](#113-answer-at-an-ssid)). **Save** keeps them; an empty field answers at none.
 
 ### Post office
 
@@ -4603,4 +4632,5 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.130.0 | 2026-12-25 | Section 5.4 and section 19: a credential that ran out while the Internet was down still renews, with no code, for 30 days. |
 | 1.131.0 | 2026-12-25 | Section 33, *Backups*: Health also fails when a standby's recent mail for chosen accounts cannot be read (the server guide's section 17.4). |
 | 1.132.0 | 2026-12-25 | Section 33, *Standby* (new Figure 64; Settings and Report a problem are now Figures 65 and 66): the Server tab's **Standby** box shows each standby's copy, version and check-in, asks it to **Upgrade** or **Restart** at its next check-in, chooses its recent mail, adds and removes standbys, and saves a take-over checklist to Downloads. |
-| 1.133.0 | 2026-12-25 | Section 30, *A post office with no Internet*: the **Post offices** tab knows a post office by the fingerprint of its key (**Know by fingerprint**); its key is kept only when it comes on the air with that fingerprint, and **Fetched** says whether DNS confirmed it or stopped it. Figure 60 retaken. |
+| 1.133.0 | 2026-12-25 | Section 11.3 (new; Take one off is now 11.4) and section 12, *SSIDs*: a computer answers P2P calls at SSIDs of its callsigns, such as `KK4ODA-2`, set in Setup's **SSIDs** box or with `radiopost callsigns ssids`. |
+| 1.134.0 | 2026-12-25 | Section 30, *A post office with no Internet*: the **Post offices** tab knows a post office by the fingerprint of its key (**Know by fingerprint**); its key is kept only when it comes on the air with that fingerprint, and **Fetched** says whether DNS confirmed it or stopped it. Figure 60 retaken. |
