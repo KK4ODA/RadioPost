@@ -974,7 +974,7 @@ impl Running {
                 let mut h = crate::held_copies::home(dir);
                 let known = h["holder"]
                     .as_str()
-                    .is_some_and(|d| office.trust().keys.contains_key(d));
+                    .is_some_and(|d| office.trust().keys.get(d).is_some_and(|k| !k.is_empty()));
                 h["holder_known"] = known.into();
                 Ok(h)
             }
@@ -984,7 +984,7 @@ impl Running {
                 let at = office.now();
                 if method == "POST" {
                     let made = if let Some(home) = body["add"].as_str() {
-                        if !office.trust().keys.contains_key(home) {
+                        if office.trust().keys.get(home).is_none_or(Vec::is_empty) {
                             Err(format!(
                                 "{home} is not a known post office: accept it first (`know`)"
                             ))
