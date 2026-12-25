@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Draft |
-| **Version** | 0.3.74 |
+| **Version** | 0.3.75 |
 | **Updated** | 2026-12-25 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
@@ -107,7 +107,7 @@ rules:
 | W1 | Reply and forward | Mail | High | Fits today | Implemented |
 | W2 | An address book and groups | Mail | Medium | Fits today | Implemented |
 | W3 | Photos made small, and the time on the air shown | Mail | Medium | Fits today | Implemented |
-| W4 | The full text of a trimmed message | Mail | Low | Fits today as modified; optional addition as asked | In progress |
+| W4 | The full text of a trimmed message | Mail | Low | Fits today as modified; optional addition as asked | Implemented |
 | W5 | Mail kept as `.eml` files | Mail | Low | Fits today | In progress |
 | W6 | Where each message is | Mail | Medium | Fits today | Implemented |
 | W7 | Several accounts in one client | Setup | Medium | Fits today, a call each | Implemented |
@@ -235,12 +235,12 @@ See the earlier messages a reply quoted, which the post office cut before sendin
 | Requested by | The plan: RP-2 §6 says a client SHOULD let the user ask for the full text. Requesters: 0. |
 | Component | Client; as asked, also the gateway and the post office. |
 | Compatibility | As asked, an **optional protocol addition** to RP-3, RP-5 and RP-6: nothing carries the request today (§13, G1). As modified below, **fits today**. |
-| Existing coverage | Promised by RP-2 §6, with no way to ask. |
+| Existing coverage | **Built as modified** (2026-12-25, client 0.1.0-beta.85): a reply flagged `trimmed` shows the message its `reply_to` names, from the Inbox, Sent, Outbox or Trash, with **Open it**; when the client does not hold it, the reader says so. |
 | Dependencies | None. |
 | Effort | Small as modified; medium as asked (three specifications, their vectors, three programs). |
 | Priority | **Low.** No one has asked. |
 | Recommendation | **Modify.** What a reply cut is usually the user's own earlier message, which the client holds: show the message `reply_to` names from the client's store. Ask for a protocol addition only if users miss history they do not hold. |
-| Status | In progress. |
+| Status | Implemented. |
 | Author decision | **Build, as modified** (2026-12-25, the sweep of what was discussed and not built): the reader shows the earlier message a trimmed reply refers to, from the client's own store; no protocol change. |
 
 ### W5. Mail kept as `.eml` files
@@ -1394,3 +1394,4 @@ not lost. A wish is reconsidered on new evidence, not on being asked again by th
 | 0.3.72 | 2026-12-25 | The author's decisions in the sweep of what was not built: W3, W4, W5, W11 and W45 to build; W10, W16, W19, W34 and W37 not built; W13 and W58 later; W35 left to others; W44 waits for Aether's window per radio; W39 dropped for good. |
 | 0.3.73 | 2026-12-25 | W45 implemented: the client claims the SSIDs it is given at the modem. |
 | 0.3.74 | 2026-12-25 | W3 implemented: photos made 640 px JPEGs, and the air time shown in the composer and the outbox. |
+| 0.3.75 | 2026-12-25 | W4 implemented as modified: the reader shows the message a trimmed reply answers, from the client's store. |

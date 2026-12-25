@@ -407,6 +407,22 @@ fn attached_files(body: &Value) -> Result<(Vec<File>, Vec<Value>), Error> {
     Ok((files, said))
 }
 
+/// The folder a kept message is listed in, for the reader to open it there; `None` for one kept
+/// only as the message another answers.
+fn folder_holding(store: &Store, id: &ContentId) -> Option<&'static str> {
+    if store.inbox.iter().any(|a| a.id == *id) {
+        Some("inbox")
+    } else if store.outbox.iter().any(|w| w.id == *id) {
+        Some("outbox")
+    } else if store.sent.contains(id) {
+        Some("sent")
+    } else if store.trash.iter().any(|t| t.was.id() == *id) {
+        Some("trash")
+    } else {
+        None
+    }
+}
+
 /// A message's fields as the panel shows them.
 fn summary(m: &Message) -> Value {
     let map = m.map();
@@ -2529,6 +2545,37 @@ impl Panel {
             .iter()
             .find(|a| a.id == id)
             .and_then(|a| a.serial);
+        // RP-2 §6, wishlist W4: a reply the post office trimmed shows the message it answers,
+        // when this computer holds it; that is the history that was cut
+        let trimmed = map
+            .get(key::FLAGS)
+            .and_then(Cbor::as_u64)
+            .is_some_and(|f| f & 1 != 0);
+        v["trimmed"] = trimmed.into();
+        let answers = map
+            .get(key::REPLY_TO)
+            .and_then(Cbor::as_bytes)
+            .and_then(|b| <[u8; 12]>::try_from(b).ok())
+            .map(ContentId);
+        if let (true, Some(earlier)) = (trimmed, answers) {
+            v["earlier"] = match store.message(&earlier) {
+                Ok(e) => {
+                    let mut s = summary(&e);
+                    s["body"] = e
+                        .map()
+                        .get(key::BODY)
+                        .and_then(Cbor::as_text)
+                        .unwrap_or("")
+                        .into();
+                    s["folder"] = folder_holding(&store, &earlier).into();
+                    if let Some(gone) = store.trash.iter().find(|g| g.was.id() == earlier) {
+                        s["was"] = gone.was.folder().name().into();
+                    }
+                    s
+                }
+                Err(_) => json!({"id": earlier.text(), "held": false}),
+            };
+        }
         let too_large = Store::too_large(&m);
         v["held"] = Store::held(&m)
             .into_iter()

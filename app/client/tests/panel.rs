@@ -1411,6 +1411,71 @@ fn a_held_attachment_is_asked_for_from_the_panel() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// RP-2 §6, wishlist W4: a reply the post office trimmed shows the message it answers when this
+/// computer holds it, and says so when it does not.
+#[test]
+fn a_trimmed_reply_shows_the_message_it_answers() {
+    use radiopost::cbor::Value as Cbor;
+    use radiopost::message::{Message, key};
+    let dir = scratch("panel-trimmed");
+    let mut store = store_for(&dir.join("facundo"), "device:facundo", "facundo");
+    let mail = |subject: &str, body: &str, date: u64, answers: Option<[u8; 12]>| {
+        let mut m = vec![
+            (key::V, Cbor::Uint(1)),
+            (key::FROM, Cbor::text("maria@example.com")),
+            (
+                key::TO,
+                Cbor::Array(vec![Cbor::text("facundo@radiopost.org")]),
+            ),
+            (key::DATE, Cbor::Uint(date)),
+            (key::SUBJECT, Cbor::text(subject)),
+            (key::BODY, Cbor::text(body)),
+        ];
+        if let Some(id) = answers {
+            m.push((key::REPLY_TO, Cbor::bytes(&id)));
+            m.push((key::FLAGS, Cbor::Uint(1)));
+        }
+        Message::from_map(&Cbor::int_map(m)).expect("a message")
+    };
+    let first = mail(
+        "Generator",
+        "Can you bring the generator?\n",
+        1_794_240_000,
+        None,
+    );
+    let reply = mail(
+        "Re: Generator",
+        "Thanks!\n",
+        1_794_250_000,
+        Some(first.content_id().0),
+    );
+    let stray = mail("Re: Tent", "Fine.\n", 1_794_260_000, Some([7; 12]));
+    for (n, m) in [&first, &reply, &stray].into_iter().enumerate() {
+        store
+            .received(m, "N1CALL-10", 1_794_270_000, Some(430 + n as u64))
+            .expect("kept");
+    }
+    let c = Client {
+        at: Panel::new(&dir.join("facundo"), None)
+            .start("127.0.0.1:0")
+            .expect("a port"),
+    };
+    let m = c.get(&format!("/api/message?id={}", reply.content_id().text()));
+    assert_eq!(m["trimmed"], true);
+    assert_eq!(m["earlier"]["id"], first.content_id().text().as_str());
+    assert_eq!(m["earlier"]["body"], "Can you bring the generator?\n");
+    assert_eq!(m["earlier"]["folder"], "inbox");
+    let m = c.get(&format!("/api/message?id={}", stray.content_id().text()));
+    assert_eq!(m["earlier"]["held"], false);
+    // one not trimmed shows nothing more
+    let m = c.get(&format!("/api/message?id={}", first.content_id().text()));
+    assert_eq!(
+        (m["trimmed"].clone(), m["earlier"].clone()),
+        (json!(false), Value::Null)
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// RP-6 §2.4 step 5: a held attachment the post office marked too large for radio is shown as
 /// such and never asked for; the others still are.
 #[test]
