@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | **Status** | Stable |
-| **Version** | 1.2.0 |
-| **Updated** | 2026-12-24 |
+| **Version** | 1.3.0 |
+| **Updated** | 2026-12-25 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | **Depends on** | RP-0, RP-1, RP-2; carried by RP-4 |
@@ -106,7 +106,7 @@ The caller's first PDU, sent as soon as the link is up.
 | Key | Name | Type | Req. | Meaning |
 |---|---|---|---|---|
 | 1 | `versions` | [uint, uint] | yes | Lowest and highest protocol version supported. This document is version 1. |
-| 2 | `role` | uint | yes | 0 client; 1 gateway forwarding (RP-7 §2). |
+| 2 | `role` | uint | yes | 0 client; 1 gateway forwarding (RP-7 §2); 2 post office link (RP-7 §4.5). |
 | 3 | `address` | text | yes | The account (RP-1 §1). |
 | 4 | `operator` | text | yes | The operator's callsign, as on the air. |
 | 5 | `gateway` | text | yes | The callsign of the station called. |
@@ -120,6 +120,8 @@ The caller's first PDU, sent as soon as the link is up.
 | 13 | `credential` | bstr | one of 13, 14 | The caller's credential (RP-1 §4). |
 | 14 | `credential_hash` | bstr .size 8 | one of 13, 14 | The credential's hash (RP-1 §4.3), when the caller believes the gateway holds it (§5.2, `cached`). |
 | 15 | `signature` | bstr .size 64 | no | The caller's signature over its session statement in time form (RP-1 §6). |
+| 16 | `keys` | array of bstr .size 32 | no | In a post office link (`role` 2): the public keys of the caller's post office (RP-1 §7.6). |
+| 17 | `keys_held` | bool | no | In a post office link: the caller holds the keys of the partner's post office, so the partner may leave its own `keys` out. |
 
 **caps** is a map:
 
@@ -158,8 +160,16 @@ The called station's answer to `HELLO`, and to `AUTH` or a client `CREDENTIAL`.
 | 12 | `cached` | bool | yes | The gateway now holds the caller's credential, so the caller may send only its hash next time. |
 | 13 | `credential` | bstr | from a client called directly, when `ready` | Its credential (§10). |
 | 15 | `signature` | bstr .size 64 | with 13 | Its signature over its statement as the station called (RP-1 §6.5). |
+| 16 | `keys` | array of bstr .size 32 | no | In a post office link: the public keys of the partner's post office. |
+| 17 | `keys_held` | bool | in a post office link | The partner now holds the keys of the caller's post office, so the caller may leave its `keys` out next time. |
 
 Keys 13 and 15 are absent from a gateway's `WELCOME`. Key 14 is not used in `WELCOME`.
+
+**Keys between post offices.** In a post office link each side sends its own post office's keys
+(`keys`, about 40 bytes a key) until the other has said once that it holds them (`keys_held`
+true). The receiver keeps a key only as RP-1 §7.6 says for a post office known by fingerprint, and
+checks the other side's credentials with the keys it kept. A station that keeps none of the keys it
+was sent says `keys_held` false and checks with what it held before.
 
 A waiting **entry** is
 `[serial, id, from, subject, size, priority, flags]`: the mailbox serial (uint, §6.2), the content
@@ -200,6 +210,7 @@ A message, or a piece of one.
 | 4 | `data` | bstr | yes | The bytes from `offset`. |
 | 5 | `serial` | uint | from the gateway | The mailbox serial of a waiting message (a forwarding serial between gateways, RP-7 §4.3). Absent for a `local` message. |
 | 6 | `placement` | bstr | when forwarding inward | The post office's placement of the message (RP-7 §4.2, §4.3). |
+| 7 | `proof` | map | in a post office link, inward | The sender's session record, as a `PROOF` without `pickups`, `local` and `credential_hash` (RP-7 §3.2, §4.5). |
 
 A station sends a message's pieces in order, without gaps. When it has all `total` bytes, the
 receiver decompresses the air form, checks the canonical encoding and the content ID (RP-2 §3), and
@@ -555,3 +566,4 @@ has one example of each PDU, and frames that must be refused.
 | 1.0.0 | 2026-11-15 | Stable (D41). §8: a link carries one session (gap G9). |
 | 1.1.0 | 2026-11-19 | From RadioPostKit, a second implementation (GitHub issue 6; D43). §5.1: what a station called answers an unsigned or stale `HELLO` with, and that the caller's proof is then the challenge-form statement (RP-1 1.1.0 §6.4). §5.2: a subject is cut between Unicode scalar values, not grapheme clusters. §5.7: the station called answers with what it owes, and nothing when it owes nothing. §7: a `partials` offset at or past the air form's end is taken as 0 (the Rust engines had sent no piece and taken the message as sent). §8: what the 300 seconds count, without `quality` too, and that the station called does not hang up. §10: addresses compared as RP-0 1.2.0 §6.2 says (the Rust engines had compared them byte for byte). Test vectors (`pdus.json`'s waiting subjects; `session-03`'s station by `direct.json`). MINOR, announced (RP-0 §8.4): a station called that keeps sending nothing for such an offset leaves the caller to ask again. Implementations should compare addresses so and count the silence so. |
 | 1.2.0 | 2026-12-24 | Enrolling by radio (design `09-enrolling-by-radio.md`): `APPLY` (12), sent in place of `HELLO` by a caller with no credential, applies for an account through the gateway or asks after an application, and `APPLIED` (13) answers it with the post office's word and keys; the caller hangs up after it (§4, §5.11, §5.12, §11). Test vectors: `applications-radio.json`. MINOR, announced (RP-0 §8.4): a station that does not know the types answers `ERROR` `malformed` as before, and the protocol version stays 1. |
+| 1.3.0 | 2026-12-25 | A post office link (RP-7 0.14.0 §4.5): `HELLO` `role` 2, `HELLO` and `WELCOME` keys 16 `keys` and 17 `keys_held`, and `MSG` key 7 `proof`. Test vectors: `session-06.json`. MINOR, announced (RP-0 §8.4): a station that does not know `role` 2 answers `ERROR` `refused-by-policy`, as a gateway with no partners answers `role` 1, and the protocol version stays 1. |
