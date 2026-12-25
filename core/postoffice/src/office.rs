@@ -101,6 +101,10 @@ pub struct Config {
     /// Whether the air forms it makes are DEFLATE when that is fewer bytes (RP-5 §5.3,
     /// [`crate::air_form`]); off, every one is uncompressed, as the test vectors' are.
     pub compress: bool,
+    /// Whether a mail server keeps its accounts' mailboxes (RP-6 §2.6); off at a station with no
+    /// Internet, whose users read their mail only by radio, so their copies are not queued for
+    /// email.
+    pub mail_server: bool,
 }
 
 /// A request: method, path under the base URL with its query, bearer token and JSON body.
@@ -372,6 +376,9 @@ pub struct Outgoing {
     /// The envelope sender of `email`: `postmaster@` the list's domain.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub envelope_from: Option<String>,
+    /// Held by an operator: not tried until retried (the desk's **Mail out**).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub held: bool,
 }
 
 impl Outgoing {
@@ -2008,7 +2015,8 @@ impl PostOffice {
     fn send_on(&mut self, message: &Message, has_it: &str, route: Option<Route>) {
         // the sender's mail program shows it in its Sent folder too (RP-6 §2.6)
         let from = message.from().unwrap_or("").to_owned();
-        if self.is_account(&from)
+        if self.config.mail_server
+            && self.is_account(&from)
             && let Some(message_id) = self.mail_message_id(&message.content_id().text(), &from)
         {
             self.state.to_mailboxes.push(MailboxTask {
@@ -2029,6 +2037,8 @@ impl PostOffice {
             .filter(|r| !lists.contains(&address::lowercase(r)))
             .chain(members)
             .filter(|r| !address::same(r, has_it))
+            // with no mail server, a user here has no mailbox to copy it to
+            .filter(|r| self.config.mail_server || !self.ours(r))
             .collect();
         if !to.is_empty() {
             self.state.outgoing.push(Outgoing {
@@ -2039,6 +2049,7 @@ impl PostOffice {
                 queued: self.now,
                 email: None,
                 envelope_from: None,
+                held: false,
             });
         }
     }

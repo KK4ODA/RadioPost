@@ -23,6 +23,7 @@ fn office(state: State) -> PostOffice {
         applications_open: false,
         device_grants: true,
         automatic_approval: false,
+        mail_server: true,
         compress: false,
     };
     let mut n = 0u8;

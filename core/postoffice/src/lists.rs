@@ -479,6 +479,7 @@ impl PostOffice {
                 queued: self.now(),
                 email: Some(base64url::encode(&copy)),
                 envelope_from: Some(format!("postmaster@{}", crate::office::domain_of(list))),
+                held: false,
             });
         }
     }

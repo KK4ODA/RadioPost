@@ -67,6 +67,7 @@ fn post_office(dir: &Path) -> Arc<Running> {
         lookups: radiopost_postoffice::lookups::LookupSettings::default(),
         mailboxes: radiopost_postoffice::mailboxes::MailboxSettings::default(),
         health: radiopost_postoffice::serve::HealthSettings::default(),
+        mail_server: true,
         compress: true,
     };
     files
@@ -347,6 +348,7 @@ fn email_comes_in_at_the_door_and_goes_out_by_smtp() {
         queued: serve::now(),
         email: None,
         envelope_from: None,
+        held: false,
     });
     let took = Arc::new(Mutex::new(Vec::new()));
     let smtp = smtp_server(took.clone());
@@ -1507,4 +1509,138 @@ fn mail_programs_show_what_the_radio_did() {
         Vec::<radiopost_postoffice::office::MailboxTask>::new()
     );
     let _ = std::fs::remove_dir_all(dir);
+}
+
+/// What waits in Mail out (resilience Phase 4, design 13 §2): an Internet cut of twelve hours
+/// gives nothing up and sends nothing twice once it ends; an operator's hold keeps a message
+/// from being tried, a retry sends it with its three days counted afresh, a drop takes it away;
+/// the status says the oldest tried entry and how many are held.
+#[test]
+#[allow(clippy::too_many_lines, reason = "one story, told in order")]
+fn mail_out_rides_out_a_cut_and_takes_the_operators_hand() {
+    let dir = scratch("mail-out");
+    let running = post_office(&dir);
+    let message = |subject: &str| {
+        Message::from_map(&Value::int_map(vec![
+            (key::V, Value::Uint(1)),
+            (key::FROM, Value::text("facundo@test.example")),
+            (
+                key::TO,
+                Value::Array(vec![Value::text("maria@example.com")]),
+            ),
+            (key::DATE, Value::Uint(1_794_235_000)),
+            (key::SUBJECT, Value::text(subject)),
+            (key::BODY, Value::text("We are fine.\n")),
+        ]))
+        .expect("a message")
+    };
+    let queue = |m: &Message, queued: u64| {
+        running.office().state.outgoing.push(Outgoing {
+            id: m.content_id().text(),
+            air: base64url::encode(&m.air_form(Compression::None)),
+            to: vec!["maria@example.com".into()],
+            route: None,
+            queued,
+            email: None,
+            envelope_from: None,
+            held: false,
+        });
+        m.content_id().text()
+    };
+    let now = serve::now();
+    let first = queue(&message("Twelve hours ago"), now - 12 * 3600);
+    let second = queue(&message("Just now"), now);
+    let stale = queue(&message("Four days ago"), now - 4 * 86_400);
+    let admin = |method: &str, path: &str, body: &Json| -> (u16, Json) {
+        let (status, text) = running.admin(method, path, body.to_string().as_bytes());
+        (status, serde_json::from_str(&text).unwrap_or(Json::Null))
+    };
+
+    // the cut: every try fails for now; twelve hours old is kept, four days old is given up
+    let cut = |_: &str, _: &[String], _: &[u8]| -> Result<(), (bool, String)> {
+        Err((false, "connection refused".into()))
+    };
+    for _ in 0..3 {
+        running.send_waiting(&cut);
+    }
+    let ids: Vec<String> = running
+        .office()
+        .state
+        .outgoing
+        .iter()
+        .map(|o| o.id.clone())
+        .collect();
+    assert_eq!(ids, [first.clone(), second.clone()], "{stale} given up");
+
+    // the operator holds the oldest
+    let (status, held) = admin("POST", "/outgoing", &json!({"id": first, "action": "hold"}));
+    assert_eq!(
+        (status, held["to"].clone()),
+        (200, json!(["maria@example.com"]))
+    );
+    let (_, status_now) = admin("GET", "/status", &Json::Null);
+    assert_eq!(status_now["outgoing_held"], 1);
+    assert_eq!(status_now["outgoing_oldest"], now);
+
+    // the cut ends: what is not held goes, once
+    let sent: Arc<Mutex<Vec<String>>> = Arc::default();
+    let keep = sent.clone();
+    let back = move |_: &str, _: &[String], email: &[u8]| -> Result<(), (bool, String)> {
+        let text = String::from_utf8_lossy(email);
+        let subject = text
+            .lines()
+            .find_map(|l| l.strip_prefix("Subject: "))
+            .unwrap_or("")
+            .to_owned();
+        keep.lock().expect("lock").push(subject);
+        Ok(())
+    };
+    running.send_waiting(&back);
+    running.send_waiting(&back);
+    assert_eq!(*sent.lock().expect("lock"), ["Just now"]);
+    assert_eq!(running.office().state.outgoing.len(), 1);
+
+    // a retry sends it, its three days counted from now
+    let (status, _) = admin(
+        "POST",
+        "/outgoing",
+        &json!({"id": first, "action": "retry"}),
+    );
+    assert_eq!(status, 200);
+    assert!(running.office().state.outgoing[0].queued >= now);
+    running.send_waiting(&back);
+    running.send_waiting(&back);
+    assert_eq!(
+        *sent.lock().expect("lock"),
+        ["Just now", "Twelve hours ago"]
+    );
+    assert!(running.office().state.outgoing.is_empty());
+
+    // a drop takes one away; an unknown ID or action is refused
+    let dropped = queue(&message("Not wanted"), now);
+    assert_eq!(
+        admin(
+            "POST",
+            "/outgoing",
+            &json!({"id": dropped, "action": "drop"})
+        )
+        .0,
+        200
+    );
+    assert!(running.office().state.outgoing.is_empty());
+    assert_eq!(
+        admin(
+            "POST",
+            "/outgoing",
+            &json!({"id": dropped, "action": "drop"})
+        )
+        .0,
+        400
+    );
+    let kept = queue(&message("Kept"), now);
+    assert_eq!(
+        admin("POST", "/outgoing", &json!({"id": kept, "action": "burn"})).0,
+        400
+    );
+    assert_eq!(running.office().state.outgoing.len(), 1);
 }

@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.129.0 |
+| **Version** | 1.130.0 |
 | **Updated** | 2026-12-25 |
 | **Describes** | RadioPost 0.1.0-beta.82 |
 | **Licence** | CC BY 4.0 |
@@ -3808,11 +3808,26 @@ for a new device of an existing account makes no mailbox.
 ## 29. Mail out
 
 **Mail out** lists mail your users sent by radio that waits to go out as ordinary email: the
-message's ID, whom it is for, and since when. Normally it is empty: mail leaves within a minute.
+message's ID, whom it is for, how long it has waited (the date is in its tooltip), and whether it
+is still tried. Normally it is empty: mail leaves within a minute. The summary at the top of the
+desk says how many wait, how long the oldest has waited, and how many you hold.
 
 Mail that stays here means the mail server is not taking it. Look at [Health](#31-health), and
 run the **mail-log** job on the [Server](#32-the-server-jobs-and-a-terminal) tab to read the mail
-server's log.
+server's log. The post office tries every message again every 20 seconds, so mail that waited
+through a short outage leaves within a minute of the mail server taking mail again. A message
+still refused after three days is given up, and its sender gets a *Not delivered* message.
+
+Each row has two buttons:
+
+- **Hold** stops trying the message, for example while you find out why it is refused. A held
+  message is never given up. **Retry** tries it again at once and counts its three days afresh.
+- **Drop** takes the message out for good: it never goes, and its sender is not told. Click it
+  twice.
+
+A station with no Internet ([section 21](#a-station-with-no-internet)) has no mail server:
+mail for its own users is not listed here, since they read it by radio, and mail for other
+domains waits until you drop it.
 
 ## 30. Other post offices
 
@@ -4527,5 +4542,6 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.125.0 | 2026-12-24 | Section 21: a station's gateway answers its local link on the station's Wi-Fi (port 8623), and a laptop there calls it with no radio. Section 5.7 points to it. |
 | 1.126.0 | 2026-12-24 | Section 21, *Users reading their mail at the station's computer*: Setup's **Share this computer**, *Who is using RadioPost?* with a passcode for each account, **Sign out**, **Add a user here**, and what a passcode protects. |
 | 1.127.0 | 2026-12-25 | Section 37, *unknown-post-office*: RadioPost learns its post office's new key by itself and drops one no longer listed; a key added with `radiopost trust` stays. |
-| 1.128.0 | 2026-12-25 | Section 5.4: after the post office revokes a stolen key, RadioPost renews the credential within the hour with no code. |
-| 1.129.0 | 2026-12-25 | Section 5.4 and section 19: a credential that ran out while the Internet was down still renews, with no code, for 30 days. |
+| 1.128.0 | 2026-12-25 | §29: Mail out shows how long each message has waited and whether it is held; **Hold**, **Retry** and **Drop**; a station with no Internet lists no mail for its own users. |
+| 1.129.0 | 2026-12-25 | Section 5.4: after the post office revokes a stolen key, RadioPost renews the credential within the hour with no code. |
+| 1.130.0 | 2026-12-25 | Section 5.4 and section 19: a credential that ran out while the Internet was down still renews, with no code, for 30 days. |

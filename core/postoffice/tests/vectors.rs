@@ -124,6 +124,7 @@ fn post_office(w: &World, next_serial: u64) -> PostOffice {
         applications_open: false,
         device_grants: true,
         automatic_approval: false,
+        mail_server: true,
         // the vectors' air forms are uncompressed, so they replay byte for byte (RP-5 §5.3 asks
         // only SHOULD)
         compress: false,
@@ -703,6 +704,7 @@ fn station_to_station_sessions_are_reported_as_rp5_6_6_says() {
         applications_open: false,
         device_grants: true,
         automatic_approval: false,
+        mail_server: true,
         // the vectors' air forms are uncompressed, so they replay byte for byte (RP-5 §5.3 asks
         // only SHOULD)
         compress: false,
@@ -1139,6 +1141,47 @@ fn lists_made_kept_written_to_and_told_as_rp5_says() {
             |_, _| {},
         );
     }
+}
+
+/// A station with no Internet (design 13 §3): with no mail server, a user here has no mailbox to
+/// copy a message to, so only the other domains' recipients wait in Mail out.
+#[test]
+fn a_post_office_with_no_mail_server_queues_no_copies_for_its_own_users() {
+    let w = world();
+    let file = vectors("lists.json");
+    let mut office = lists_office(&w, &file["context"]);
+    office.config.mail_server = false;
+    replay(
+        &mut office,
+        file["story"].as_array().expect("story"),
+        "lists story",
+        |_, _| {},
+    );
+    let id = w.messages["shelter3-to-ares"].content_id().text();
+    let went: Vec<&Vec<String>> = office
+        .state
+        .outgoing
+        .iter()
+        .filter(|o| o.id == id)
+        .map(|o| &o.to)
+        .collect();
+    assert_eq!(
+        went,
+        [&vec![
+            "ana@hampost.org".to_owned(),
+            "maria@example.com".to_owned()
+        ]]
+    );
+    assert!(
+        office
+            .state
+            .outgoing
+            .iter()
+            .flat_map(|o| &o.to)
+            .all(|r| !r.ends_with("@radiopost.org")),
+        "{:?}",
+        office.state.outgoing
+    );
 }
 
 /// Logs in with `credential` (base64url) for `device` at `at`: the status, and the answer.
