@@ -657,7 +657,8 @@ propagation prediction and, later, what the network has measured from the user's
 * Gateways ranked by propagation prediction.
 * A phone version.
 
-Mail is stored as standard `.eml` files, so any mail program can read it. The client runs on
+The client exports mail as standard `.eml` files and reads them back, so any mail program can
+read it. The client runs on
 Windows, Linux and macOS, and could share the Aether app's shell.
 
 ---

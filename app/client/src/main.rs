@@ -77,6 +77,11 @@ usage: radiopost [--home DIR] [--as CALLSIGN] COMMAND ...
             [--remove-sender A]... [--add-owner A]... [--remove-owner A]...
             [--add-gateway CALL]... [--remove-gateway CALL]...
                            change a list you own, over the Internet
+  roles                    the role mailboxes you keep as a trustee (RP-5 §6.13): their
+                           volunteers' devices and unused codes, over the Internet
+  roles code ADDRESS CALL  a code for a volunteer of the role mailbox, good for a week
+  roles revoke ADDRESS CALL
+                           remove a volunteer: every credential under CALL revoked
   compose --to ADDR [--to ADDR] [--group NAME] [--cc ADDR] [--subject TEXT] [--priority 0|1|2]
           [--attach FILE]... [--full-size] [--body FILE] [--form NAME --field N=VALUE...]
           [--reply ID | --reply-all ID | --forward ID]
@@ -97,6 +102,8 @@ usage: radiopost [--home DIR] [--as CALLSIGN] COMMAND ...
                            fetch a form's template from your post office, then the sender's
   forms hand-in            hand the forms kept in to your post office (RP-5 §6.8)
   import FILE              put a message, in its canonical encoding (RP-2), in the outbox
+  eml export DIR           write the Inbox, Sent and Outbox as .eml files (RP-6 §3.1), a folder each
+  eml import FILE...       read .eml files in: your own to Sent, the rest to the inbox
   outbox | inbox | sent | trash
                            list a folder
   show ID                  show a message (ID: the start of its content ID)
@@ -414,6 +421,74 @@ fn show(m: &Message, templates: &[radiopost::forms::Template]) -> String {
     // a form shows as its text, made from the template this client holds (RP-2 §8.4)
     out.push_str(&compose::text_of(m, templates));
     out
+}
+
+/// `roles [code|revoke ADDRESS CALL]`: a trustee's role mailboxes and volunteers (RP-5 §6.13).
+fn roles_command(store: &Store, args: &Args) -> Result<(), Error> {
+    let target = || -> Result<(&String, &String), Error> {
+        match (args.rest.get(1), args.rest.get(2)) {
+            (Some(role), Some(call)) => Ok((role, call)),
+            _ => Err("roles code|revoke ADDRESS CALL".into()),
+        }
+    };
+    match args.rest.first().map(String::as_str) {
+        Some("code") => {
+            let (role, call) = target()?;
+            let code = online::role_code(store, role, call)?;
+            println!(
+                "{} for {} as {}, good until {}",
+                code["code"].as_str().unwrap_or(""),
+                code["address"].as_str().unwrap_or(""),
+                code["operator"].as_str().unwrap_or(""),
+                utc(code["expires"].as_u64().unwrap_or(0))
+            );
+        }
+        Some("revoke") => {
+            let (role, call) = target()?;
+            let revoked = online::role_revoke(store, role, call)?;
+            if revoked.is_empty() {
+                println!("no credential under that callsign; its unused codes are gone");
+            }
+            for s in revoked {
+                println!("credential {s} revoked");
+            }
+        }
+        Some(other) => return Err(format!("no roles command {other}")),
+        None => {
+            let roles = online::roles(store)?;
+            if roles.is_empty() {
+                println!("you are no role mailbox's trustee");
+            }
+            for r in roles {
+                println!(
+                    "{}  {}",
+                    r["address"].as_str().unwrap_or(""),
+                    r["name"].as_str().unwrap_or("")
+                );
+                for c in r["credentials"].as_array().into_iter().flatten() {
+                    let revoked = if c["revoked"] == true {
+                        ", revoked"
+                    } else {
+                        ""
+                    };
+                    println!(
+                        "  {:<12} credential {}, until {}{revoked}",
+                        c["operator"].as_str().unwrap_or(""),
+                        c["serial"],
+                        utc(c["expires"].as_u64().unwrap_or(0))
+                    );
+                }
+                for c in r["codes"].as_array().into_iter().flatten() {
+                    println!(
+                        "  {:<12} code not yet used, until {}",
+                        c["operator"].as_str().unwrap_or(""),
+                        utc(c["expires"].as_u64().unwrap_or(0))
+                    );
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 /// `forms import|export|remove|fetch|hand-in`: the templates kept here (RP-2 §8.3).
@@ -1035,6 +1110,48 @@ fn run(words: &[String]) -> Result<(), Error> {
             })?;
             println!("{}", store.queue(&m)?.text());
         }
+        #[cfg(feature = "eml")]
+        "eml" => {
+            // wishlist W5: mail as .eml files (RP-6 §3.1)
+            let templates = radiopost_client::templates::held(store.home());
+            match args.rest.first().map(String::as_str) {
+                Some("export") => {
+                    let dir = args.rest.get(1).ok_or("eml export DIR")?;
+                    let dir = std::path::Path::new(dir);
+                    let n = radiopost_client::eml::export_all(&store, &templates, dir)?;
+                    println!(
+                        "{n} message{} written to {}",
+                        if n == 1 { "" } else { "s" },
+                        dir.display()
+                    );
+                }
+                Some("import") if args.rest.len() > 1 => {
+                    let me = store.me()?.address;
+                    let paths = &args.rest[1..];
+                    let raws = paths
+                        .iter()
+                        .map(|path| std::fs::read(path).map_err(|e| format!("{path}: {e}")))
+                        .collect::<Result<Vec<_>, _>>()?;
+                    let outcomes = radiopost_client::eml::import_all(&mut store, &raws, &me, now());
+                    for (path, outcome) in paths.iter().zip(outcomes) {
+                        let said = match outcome {
+                            Ok(radiopost_client::eml::Imported::Inbox(id)) => {
+                                format!("{} in the inbox", id.text())
+                            }
+                            Ok(radiopost_client::eml::Imported::Sent(id)) => {
+                                format!("{} in Sent", id.text())
+                            }
+                            Ok(radiopost_client::eml::Imported::AlreadyHere(id)) => {
+                                format!("{} already here", id.text())
+                            }
+                            Err(e) => format!("not read: {e}"),
+                        };
+                        println!("{path}: {said}");
+                    }
+                }
+                _ => return Err("eml export DIR | eml import FILE...".into()),
+            }
+        }
         "outbox" => {
             let at = now();
             for w in &store.outbox {
@@ -1235,6 +1352,7 @@ fn run(words: &[String]) -> Result<(), Error> {
         }
         "backups" => backups_command(&base, &args)?,
         "lists" => lists_command(&mut store, &args)?,
+        "roles" => roles_command(&store, &args)?,
         "accept" => {
             for entry in online::accept_list(&store, &args.all("--add"), &args.all("--remove"))? {
                 println!("{entry}");

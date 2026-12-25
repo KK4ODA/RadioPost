@@ -5,9 +5,9 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.138.0 |
+| **Version** | 1.140.0 |
 | **Updated** | 2026-12-25 |
-| **Describes** | RadioPost 0.1.0-beta.85 |
+| **Describes** | RadioPost 0.1.0-beta.86 |
 | **Licence** | CC BY 4.0 |
 
 This manual shows you how to send and receive email by radio with RadioPost, how to run a
@@ -1332,6 +1332,8 @@ Click a message in the **Inbox** to read it.
   So its **Subject**, **Date** and **Time** stay the original's (sent as a form again, they would
   be your message's own), and the station it reaches shows it as text, not as a form. The labels
   go on the air too, so it takes a little longer than the form did.
+- **Save as email** saves it in your **Downloads** folder as an email file (`.eml`), for any mail
+  program to open ([Mail as files](#mail-as-files)).
 - **Print** prints it. To make a PDF, choose *Save as PDF* (on Windows, *Microsoft Print to
   PDF*) as the printer. A message prints as it shows, without the buttons. An ICS form prints as
   FEMA's paper form (ICS 202, 204, 205, 205A, 206, 208, 210, 211, 213, 213 RR and 214), its
@@ -2216,6 +2218,24 @@ their labels, and gives the form to any station that asks for it.
 
 *Figure 45. Forms kept here.*
 
+### Mail as files
+
+Your mail as email files (`.eml`), which any mail program opens: Thunderbird, Outlook, Apple Mail.
+Each message is written as the email your post office would make of it, with its files and the
+line RadioPost puts at the end of every email. A form is written as its text. RadioPost keeps its
+own copy of every message; these files are copies, for reading elsewhere and for backups.
+
+- **Export all mail** writes every message in your **Inbox**, **Sent** and **Outbox** to a new
+  folder in **Downloads**, named *RadioPost mail* and the date, with a folder for each. Each file
+  is named by the message's date and subject.
+- **Import email files…** reads `.eml` files in. Mail you sent goes to **Sent**, the rest to the
+  **Inbox**. A message RadioPost already holds is not read in twice: exported and imported again
+  on this computer, nothing changes. A reply still answers the message it answered when that
+  message is here, or is read in with it. A form comes back as its text, and the line at the end
+  of every email is taken off.
+
+To save one message, open it and click **Save as email** ([section 9](#9-reading-your-mail)).
+
 ### This device's key, Credential, Post offices trusted
 
 These three boxes are for tests and special cases. You do not need them with a normal account:
@@ -2355,6 +2375,34 @@ and Yahoo do), or you signed in to your post office as that address. Otherwise t
 back, refused, with the words *is a list: only its senders may write to it, each from their own
 address*. An email to a list reaches the members as a message by radio does. **Who has it** shows
 it too.
+
+### Role mailboxes you keep
+
+A role mailbox is an account several licensed operators share, such as a shelter's or a club's.
+Each operator's computer has its own credential for it, under that operator's callsign. Your post
+office's operator can name you a **trustee** of one. A trustee adds and removes the role mailbox's
+volunteers without asking the operator.
+
+**Role mailboxes**, under Lists, shows each role mailbox you keep, as your post office last gave it.
+It appears only to a trustee. Click **Refresh** to ask again, over the Internet. Each line is a
+volunteer's callsign:
+
+- *credential 7, until 2027-03-25*: a computer enrolled under that callsign. **Remove**, then again
+  to confirm, revokes every credential of that callsign for the mailbox. That computer can no
+  longer log in or call a gateway, at once.
+- *code not yet used, until 2027-01-01*: a code you made that nobody has used. **Withdraw** takes it
+  back.
+
+To add a volunteer, type their callsign under **Make a code** and click it. The code appears once,
+with **Copy**. Give it to the volunteer off the air, by phone or in person. They enroll with it as
+any new account does ([section 5.1](#51-with-a-code-from-the-operator)), with the role mailbox's address and their
+own callsign. A code lasts a week.
+
+A trustee cannot make a code for, or remove, a callsign that operates the post office: only the
+operator does that. The operator can also name or remove trustees at any time.
+
+The same from the command line: `radiopost roles` lists them, `radiopost roles code ADDRESS CALL`
+makes a code, and `radiopost roles revoke ADDRESS CALL` removes a volunteer.
 
 Members who read their mail by email get the list's copy, from the list's address: *Maria
 Alvarez via DeKalb ARES*. **Reply** answers the sender. **Reply all** in an ordinary mail program
@@ -3769,6 +3817,11 @@ Every account, one a row:
 - **Address**, the account.
 - **Name**, the name on the email the account sends. **Rename** (or **Name it**) changes it:
   type the name and click **Save**.
+  Under it, *Trustees:* names who keeps a role mailbox's volunteers. **Trustees** (or **Change
+  trustees**) names them: type their addresses at your post office, commas between, and click
+  **Save**. Leave it empty to name none. A trustee gives volunteers codes and removes them
+  ([Role mailboxes you keep](#role-mailboxes-you-keep)), but never one whose callsign operates the
+  post office.
 - **Devices**: each computer enrolled for the account, and each gateway registered from it, one
   line a device key, with its callsign and until when its newest credential runs. *this computer*
   marks the one you are using. A revoked one is crossed out. A key that holds more than one
@@ -4724,4 +4777,6 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.135.0 | 2026-12-25 | Section 12, *Copy of recent mail* (new Figure 40): a user chooses to have another post office keep their last seven days of mail, sealed to their devices. Section 14, *When your post office is down* (new Figure 48; later figures renumbered): the **Held at** folder, read with the existing credential, gone when the post office answers again. |
 | 1.136.0 | 2026-12-25 | Section 7: a photo attached is made a JPEG 640 pixels on its long side (**Send photos full size** keeps it as it is), and the composer and the outbox say how long they take on the air (wishlist W3). |
 | 1.137.0 | 2026-12-25 | Section 9: a reply the post office trimmed shows the message it answers, when this computer holds it (wishlist W4). |
-| 1.138.0 | 2026-12-25 | Section 34, *Radio links* (new): a post office carries mail to another post office by radio when the Internet does not; the link is set from the other operator's card, and mail still waiting after 15 minutes also goes to your gateway, while email goes on trying. Section 29: such a recipient gets a second row, *by radio*. Figure 65 retaken. |
+| 1.138.0 | 2026-12-25 | Setup, Mail as files, and the reader's Save as email: mail written as and read from `.eml` files (wishlist W5). |
+| 1.139.0 | 2026-12-25 | Section 13, *Role mailboxes you keep* (new), and section 27, *Accounts*: the post office's operator names trustees of a role mailbox, and a trustee makes codes for its volunteers and removes them (wishlist W11). |
+| 1.140.0 | 2026-12-25 | Section 34, *Radio links* (new): a post office carries mail to another post office by radio when the Internet does not; the link is set from the other operator's card, and mail still waiting after 15 minutes also goes to your gateway, while email goes on trying. Section 29: such a recipient gets a second row, *by radio*. Figure 65 retaken. |

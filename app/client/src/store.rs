@@ -964,6 +964,21 @@ impl Store {
         self.save()
     }
 
+    /// A message this account sent, read back in from a file (wishlist W5): kept, and put in
+    /// Sent.
+    ///
+    /// # Errors
+    ///
+    /// It cannot be kept.
+    pub fn imported_sent(&mut self, message: &Message) -> Result<ContentId, Error> {
+        let id = self.keep(message)?;
+        if !self.sent.contains(&id) {
+            self.sent.push(id);
+        }
+        self.save()?;
+        Ok(id)
+    }
+
     // -- the trash --------------------------------------------------------------------------------
 
     /// Moves a message from a folder to the trash, at `now`. It is deleted here only: the post

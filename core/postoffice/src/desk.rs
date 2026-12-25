@@ -749,7 +749,7 @@ impl Running {
         }
     }
 
-    /// A radio link set or removed at the desk (*Settings, Radio links*; RP-5 §7.9).
+    /// A radio link set or removed at the desk (*Settings, Radio links*; RP-5 §7.10).
     fn radio_link(&self, method: &str, who: &str, body: &Json) -> Answer {
         if method != "POST" {
             return ok(&self.office().radio_links_view());

@@ -955,7 +955,7 @@ impl Running {
                     office.state.outgoing[i].to.clone_from(&left);
                 }
             }
-            // RP-5 §7.9: a recipient the Internet road has done with leaves the radio road too
+            // RP-5 §7.10: a recipient the Internet road has done with leaves the radio road too
             let done: Vec<String> = item
                 .to
                 .iter()

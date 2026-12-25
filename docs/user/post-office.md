@@ -5,9 +5,9 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.25.0 |
+| **Version** | 1.26.0 |
 | **Updated** | 2026-12-25 |
-| **Describes** | RadioPost 0.1.0-beta.85 |
+| **Describes** | RadioPost 0.1.0-beta.86 |
 | **Licence** | CC BY 4.0 |
 
 This guide shows a club or a group how to run its own RadioPost post office: rent a server, set it
@@ -229,7 +229,7 @@ moment; it says so and waits.
 1. **Download the RadioPost tools** onto the server:
 
    ```
-   curl -LO https://github.com/KK4ODA/RadioPost/releases/download/v0.1.0-beta.85/radiopost-tools-linux-x64.zip
+   curl -LO https://github.com/KK4ODA/RadioPost/releases/download/v0.1.0-beta.86/radiopost-tools-linux-x64.zip
    apt-get install -y unzip
    unzip radiopost-tools-linux-x64.zip
    ```
@@ -645,10 +645,27 @@ list's address (`From: Maria Alvarez via DeKalb ARES <ares@radiopost.org>`), the
 mailbox. Members here get the copy in their Stalwart mailbox the same way. Section 5.2's setting 7 (**Must
 Match Sender**) already lets the `radiopost` account send it.
 
+**Trustees of a role mailbox** (RP-5 §6.13). A role mailbox, such as a shelter's, is shared by
+several volunteers, each enrolled under their own callsign. Name one or more of its regular users
+its **trustees**, and they add and remove its volunteers from their RadioPost without asking you
+([manual, Role mailboxes you keep](../manual/manual.md#role-mailboxes-you-keep)): a trustee makes a
+volunteer's code and revokes a volunteer's credentials. A trustee is an account at one of this post
+office's domains, never the mailbox itself, and at most 20 a mailbox. A trustee cannot make a code
+for a callsign that operates the post office, nor revoke one. On the desk's **Accounts** tab click
+**Trustees** under the mailbox's name, or on the server:
+
+```
+radiopost-po --dir /var/lib/radiopost trustees shelter3@radiopost.org --set jose@radiopost.org
+radiopost-po --dir /var/lib/radiopost trustees shelter3@radiopost.org
+radiopost-po --dir /var/lib/radiopost trustees shelter3@radiopost.org --set ""
+```
+
+The second says who keeps it; the third names none.
+
 **From the server**, the same: `applications --open` or `--close`, `applications`, `approve ID`,
 `decline ID --text TEXT`, `postcard ID`, `licences --on`, `qrz --username U --password P`,
 `lookup CALL --name NAME`, `mailboxes --stalwart URL --key KEY --check`, `mailbox --address A`,
-`gateways`, `unregister --callsign CALL`, `lists`, `list --make`, `list --remove`
+`gateways`, `unregister --callsign CALL`, `lists`, `list --make`, `list --remove`, `trustees`
 ([chapter 21](#21-commands)).
 
 ## 10. Updating
@@ -1547,7 +1564,7 @@ errors.
 
 ```
 apt install -y unzip
-curl -LO https://github.com/KK4ODA/RadioPost/releases/download/v0.1.0-beta.85/radiopost-tools-linux-x64.zip
+curl -LO https://github.com/KK4ODA/RadioPost/releases/download/v0.1.0-beta.86/radiopost-tools-linux-x64.zip
 unzip radiopost-tools-linux-x64.zip
 install -m 0755 radiopost-tools-linux-x64/radiopost-po /usr/local/bin/
 useradd --system --home-dir /var/lib/radiopost --create-home --shell /usr/sbin/nologin radiopost
@@ -1654,6 +1671,7 @@ All are `radiopost-po --dir /var/lib/radiopost COMMAND`, but `install` and `upda
 | `radio-link --domain D --gateway CALL --partner CALL --dial HZ --every S --at S --length S`, `radio-link --remove D`, `radio-links` | Radio links to other post offices (13.3). |
 | `route --via CALL --users-at CALL,…`, `routes` | Routes for a cut-off area (chapter 14). |
 | `lists`, `list --make ADDR --name NAME --owner ADDR,…`, `list --remove ADDR` | The lists: each one's name, owners, senders, members and gateways; make one with its first owners, or remove one (chapter 9). |
+| `trustees ADDR [--set ADDR,…]` | A role mailbox's trustees, said or named; `--set ""` names none (chapter 9). |
 | `jobs [--install]` | The runner for the desk's jobs; `--install` puts it in place once (with sudo). |
 | `backup --to FILE [--passphrase-file F]`, `restore FILE [--force] [--passphrase-file F] [--without-mail]`, `mail-backup` | Backups (chapter 11). |
 | `backup-mx [--add NAME \| --remove NAME]` | The backup mail servers: make one's token, list them, or take one away (chapter 16). |
@@ -1773,5 +1791,6 @@ drawn by `tools/figures/server.py`; its screenshots of the desk are the user's m
 | 1.21.0 | 2026-12-25 | 17.5: the desk's **Standby** box; the standby checks in every 5 minutes and takes **Upgrade** and **Restart** for its own jobs runner, nothing else; 17.1 says so; chapter 21 adds `standby --job`. |
 | 1.22.0 | 2026-12-25 | 13.1: a post office with no Internet known by the fingerprint of its key (`know --fingerprint`); DNS, once reached, confirms its keys or stops it. Chapter 21 says so. |
 | 1.23.0 | 2026-12-25 | 13.2: copies of recent mail kept at another post office, sealed to each user's devices (`held-copies --holder`, `hold-for --add`, RP-5 1.15.0 §6.12); chapter 21: both commands. |
-| 1.24.0 | 2026-12-25 | 13.3 (new): radio links to other post offices (`radio-link`, `radio-links`): mail for a linked domain goes by email first and also to your gateway after 15 minutes. Chapter 21 says so. |
-| 1.25.0 | 2026-12-25 | 13.3: what your post office checks in mail from a linked post office (the sender's proof, your own accounts only) and that mail arriving by both email and radio is filed once. |
+| 1.24.0 | 2026-12-25 | Chapter 9: trustees of a role mailbox, who make its volunteers' codes and revoke their credentials (`radiopost-po trustees`, the Accounts tab's **Trustees**); chapter 21 adds `trustees`. |
+| 1.25.0 | 2026-12-25 | 13.3 (new): radio links to other post offices (`radio-link`, `radio-links`): mail for a linked domain goes by email first and also to your gateway after 15 minutes. Chapter 21 says so. |
+| 1.26.0 | 2026-12-25 | 13.3: what your post office checks in mail from a linked post office (the sender's proof, your own accounts only) and that mail arriving by both email and radio is filed once. |

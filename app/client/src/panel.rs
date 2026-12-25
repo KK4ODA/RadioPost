@@ -120,7 +120,7 @@ fn lists_view(store: &Store) -> Value {
 const CALLED_KEPT: usize = 10;
 
 /// The panel's requests that reach the post office over the Internet (RP-5 §6).
-const ONLINE: [&str; 10] = [
+const ONLINE: [&str; 11] = [
     "/api/enroll",
     "/api/settings",
     "/api/post-office",
@@ -131,6 +131,7 @@ const ONLINE: [&str; 10] = [
     "/api/application",
     "/api/application-forget",
     "/api/lists",
+    "/api/roles",
 ];
 
 /// What the station is doing, for the panel.
@@ -1776,6 +1777,12 @@ impl Panel {
             (Method::Get, "/api/air-rate") => Ok(json!({"rate": self.typical_rate(None)})),
             (Method::Post, "/api/held") => self.ask_for_held(body),
             (Method::Post, "/api/save") => self.save_file(body),
+            #[cfg(feature = "eml")]
+            (Method::Post, "/api/eml/save") => self.save_eml(body),
+            #[cfg(feature = "eml")]
+            (Method::Post, "/api/eml/export") => self.export_eml(),
+            #[cfg(feature = "eml")]
+            (Method::Post, "/api/eml/import") => self.import_eml(body),
             (_, "/api/addresses") => self.addresses(method, body),
             (Method::Get, "/api/lists") => Ok(lists_view(&Store::open(&self.home())?)),
             (Method::Post, "/api/delete" | "/api/restore" | "/api/purge" | "/api/empty-trash") => {
@@ -2138,6 +2145,24 @@ impl Panel {
         }
     }
 
+    /// RP-5 §6.13: a trustee's role mailboxes (`{}`), a volunteer's code (`{action: "code",
+    /// address, operator}`) or a volunteer removed (`action: "revoke"`), with the role
+    /// mailboxes as they stand after.
+    fn roles_online(&self, body: &Value) -> Result<Value, Error> {
+        let store = Store::open(&self.home())?;
+        let text = |k: &str| body[k].as_str().unwrap_or("").to_owned();
+        let (role, operator) = (text("address"), text("operator"));
+        match body["action"].as_str().unwrap_or("") {
+            "code" => Ok(json!({"code": online::role_code(&store, &role, &operator)?,
+                                "roles": online::roles(&store)?})),
+            "revoke" => Ok(json!({
+                "revoked": online::role_revoke(&store, &role, &operator)?,
+                "roles": online::roles(&store)?,
+            })),
+            _ => Ok(json!({"roles": online::roles(&store)?})),
+        }
+    }
+
     /// RP-5 §6.9: the lists fetched again, an owner's change (`address`, `list`), or who has a
     /// list's mail (`who`), over the Internet.
     fn lists_online(&self, body: &Value) -> Result<Value, Error> {
@@ -2244,6 +2269,7 @@ impl Panel {
                 online::check_application(&mut store)
             }
             "/api/lists" => self.lists_online(body),
+            "/api/roles" => self.roles_online(body),
             "/api/application-forget" => {
                 self.busy()?;
                 let mut store = Store::open(&self.home())?;
@@ -2314,6 +2340,76 @@ impl Panel {
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
         Ok(json!({"path": path.display().to_string(), "name": name}))
+    }
+
+    /// One message saved to the Downloads folder as an `.eml` file (wishlist W5): `{id}`.
+    #[cfg(feature = "eml")]
+    fn save_eml(&self, body: &Value) -> Result<Value, Error> {
+        let store = Store::open(&self.home())?;
+        let id = store.find(body["id"].as_str().unwrap_or(""))?;
+        let templates = crate::templates::held(&self.home());
+        let (name, bytes) = crate::eml::email_of(&store, &store.message(&id)?, &templates);
+        let path = crate::downloads::write_new(&self.downloads, &name, &bytes)?;
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        Ok(json!({"path": path.display().to_string(), "name": name}))
+    }
+
+    /// Every message in the Inbox, Sent and Outbox written as `.eml` files to a new folder in
+    /// the Downloads folder, `RadioPost mail` and the date, a folder a box (wishlist W5).
+    #[cfg(feature = "eml")]
+    fn export_eml(&self) -> Result<Value, Error> {
+        let store = Store::open(&self.home())?;
+        let templates = crate::templates::held(&self.home());
+        let base = format!("RadioPost mail {}", crate::eml::day(now()));
+        let dir = (1..=999)
+            .map(|i| match i {
+                1 => self.downloads.join(&base),
+                _ => self.downloads.join(format!("{base} ({i})")),
+            })
+            .find(|d| !d.exists())
+            .ok_or("no free folder name in Downloads")?;
+        let written = crate::eml::export_all(&store, &templates, &dir)?;
+        Ok(json!({"path": dir.display().to_string(), "written": written}))
+    }
+
+    /// `.eml` files the page read (`{files: [{name, data}]}`, each its bytes in base64url) read
+    /// in (wishlist W5): each answers where it went, or why not.
+    #[cfg(feature = "eml")]
+    fn import_eml(&self, body: &Value) -> Result<Value, Error> {
+        let files = body["files"].as_array().ok_or("files: the files read")?;
+        let _between = self.between_sessions()?;
+        let mut store = Store::open(&self.home())?;
+        let me = store.me()?.address;
+        let read: Vec<Option<Vec<u8>>> = files
+            .iter()
+            .map(|f| f["data"].as_str().and_then(radiopost::base64url::decode))
+            .collect();
+        let raws: Vec<Vec<u8>> = read.iter().flatten().cloned().collect();
+        let mut outcomes = crate::eml::import_all(&mut store, &raws, &me, now()).into_iter();
+        let mut answers = Vec::new();
+        for (f, raw) in files.iter().zip(&read) {
+            let name = f["name"].as_str().unwrap_or("").to_owned();
+            let went = match raw {
+                Some(_) => outcomes.next().unwrap_or_else(|| Err("not read".into())),
+                None => Err("not read".to_owned()),
+            };
+            answers.push(match went {
+                Ok(crate::eml::Imported::Inbox(id)) => {
+                    json!({"name": name, "to": "inbox", "id": id.text()})
+                }
+                Ok(crate::eml::Imported::Sent(id)) => {
+                    json!({"name": name, "to": "sent", "id": id.text()})
+                }
+                Ok(crate::eml::Imported::AlreadyHere(id)) => {
+                    json!({"name": name, "to": null, "id": id.text(), "already": true})
+                }
+                Err(e) => json!({"name": name, "error": e}),
+            });
+        }
+        Ok(json!({"files": answers}))
     }
 
     /// A template from a file the page read (`{data}`, its bytes in base64url): its JSON or its

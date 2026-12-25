@@ -4235,6 +4235,77 @@ async function openAddresses() {
   await loadLists();
   renderAddresses();
   show("addresses-view");
+  loadRoles(false);
+}
+
+// ── role mailboxes (RP-5 §6.13) ──────────────────────────────────────────────────────────────
+// A shared account whose trustees, named by the operator, add and remove its volunteers. Asked
+// for over the Internet when Addresses opens; the section shows only for a trustee.
+
+async function loadRoles(said) {
+  try {
+    drawRoles((await api("roles", {})).roles || []);
+  } catch (e) {
+    if (said) toast(e.message, true);
+  }
+}
+
+function drawRoles(roles, made) {
+  $("roles-section").hidden = !roles.length;
+  $("role-rows").replaceChildren(...roles.map((r) => {
+    const day = (t) => new Date(t * 1000).toLocaleDateString();
+    const byCall = new Map();
+    for (const c of r.credentials || []) {
+      if (!byCall.has(c.operator)) byCall.set(c.operator, []);
+      byCall.get(c.operator).push(c);
+    }
+    const rows = [...byCall].map(([call, creds]) => {
+      const live = creds.filter((c) => !c.revoked);
+      const last = Math.max(...creds.map((c) => c.expires));
+      return el("tr", {}, el("td", {class: "mono", text: call}),
+        el("td", {text: live.length
+          ? `${live.length} device${live.length === 1 ? "" : "s"}, until ${day(last)}` : "removed"}),
+        el("td", {class: "acts"}, live.length ? el("button", {class: "quiet danger", type: "button",
+          text: "Remove", title: `Revoke every credential under ${call}: their devices stop working at once`,
+          onclick: (e) => armed(e.currentTarget, "Click again to remove",
+            () => roleAct("revoke", r.address, call))}) : null));
+    });
+    for (const c of r.codes || []) {
+      // a callsign with devices too is withdrawn by its Remove, which takes both
+      const alone = !(byCall.get(c.operator) || []).some((x) => !x.revoked);
+      rows.push(el("tr", {}, el("td", {class: "mono", text: c.operator}),
+        el("td", {text: `code not yet used, until ${day(c.expires)}`}),
+        el("td", {class: "acts"}, alone ? el("button", {class: "quiet", type: "button", text: "Withdraw",
+          title: "Drop the unused code", onclick: () => roleAct("revoke", r.address, c.operator)}) : null)));
+    }
+    const call = el("input", {placeholder: "N6CALL", spellcheck: "false", autocapitalize: "characters",
+      title: "The volunteer's callsign", class: "mono"});
+    const make = el("button", {type: "button", text: "Make a code",
+      title: "A code for this volunteer, good for a week; they enroll with it as this account",
+      onclick: () => roleAct("code", r.address, call.value)});
+    const shown = made && made.address === r.address
+      ? el("p", {class: "note"}, `Code for ${made.operator}: `, el("span", {class: "mono", text: made.code}),
+        ` (good until ${day(made.expires)}). They enroll with it as ${r.address}.`) : null;
+    return el("div", {class: "role"},
+      el("h3", {}, r.name ? `${r.name} ` : "", el("span", {class: "mono", text: r.address})),
+      el("p", {class: "note", text: `Trustees: ${(r.trustees || []).join(", ")}`}),
+      rows.length ? el("table", {class: "list", "aria-label": `Volunteers of ${r.address}`},
+        el("tbody", {}, ...rows)) : el("p", {class: "empty", text: "No volunteers yet."}),
+      el("div", {class: "row"}, call, make), shown);
+  }));
+}
+
+async function roleAct(action, address, operator) {
+  try {
+    const r = await api("roles", {action, address, operator});
+    drawRoles(r.roles || [], r.code);
+    if (action === "revoke") {
+      toast(r.revoked.length ? `${operator} removed: ${r.revoked.length} credential${r.revoked.length === 1 ? "" : "s"} revoked.`
+                             : `${operator} had no device; any unused code is gone.`);
+    }
+  } catch (e) {
+    toast(e.message, true);
+  }
 }
 
 function renderAddresses() {
@@ -4449,6 +4520,51 @@ function showKeptForms() {
 }
 
 // a form's file, its JSON or CBOR, kept and handed in to the post office
+// wishlist W5: mail as .eml files, written as the post office writes email (RP-6 §3.1)
+async function saveEml() {
+  try {
+    const s = await api("eml/save", {id: reading.id});
+    toast(`Saved as ${s.name} in ${s.path.slice(0, s.path.length - s.name.length - 1)}`);
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+
+async function exportEml() {
+  try {
+    const s = await api("eml/export", {});
+    $("eml-said").textContent = `${s.written} message${s.written === 1 ? "" : "s"} written to ${s.path}`;
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+
+async function importEml(list) {
+  const files = [];
+  for (const file of list) {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    let binary = "";
+    for (const b of bytes) binary += String.fromCharCode(b);
+    files.push({name: file.name,
+      data: btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")});
+  }
+  if (!files.length) return;
+  try {
+    const r = await api("eml/import", {files});
+    const n = (f) => r.files.filter(f).length;
+    const said = [];
+    if (n((f) => f.to === "inbox")) said.push(`${n((f) => f.to === "inbox")} to the Inbox`);
+    if (n((f) => f.to === "sent")) said.push(`${n((f) => f.to === "sent")} to Sent`);
+    if (n((f) => f.already)) said.push(`${n((f) => f.already)} already here`);
+    const refused = r.files.filter((f) => f.error);
+    if (refused.length) said.push(`${refused.length} not read (${refused.map((f) => `${f.name}: ${f.error}`).join("; ")})`);
+    $("eml-said").textContent = `Read in: ${said.join(", ")}.`;
+    await refresh();
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+
 async function importForm(file) {
   if (!file) return;
   const bytes = new Uint8Array(await file.arrayBuffer());
@@ -6257,6 +6373,13 @@ function drawAccounts() {
     const name = el("td", {}, el("span", {text: a.name || ""}),
       el("button", {class: "link", type: "button", text: a.name ? "Rename" : "Name it",
         title: "The name on the email this account sends", onclick: () => rename(a, name)}));
+    const kept = el("div", {class: "trustees"},
+      a.trustees?.length ? el("span", {class: "note", text: `Trustees: ${a.trustees.join(", ")}`,
+        title: "These accounts add and remove this account's volunteers themselves (RP-5 §6.13)"}) : null,
+      el("button", {class: "link", type: "button", text: a.trustees?.length ? "Change trustees" : "Trustees",
+        title: "Name the accounts here that may give this shared account's volunteers codes and remove them, without you. A trustee cannot make an operator",
+        onclick: () => editTrustees(a, kept)}));
+    name.append(kept);
     const devices = el("td", {}, ...byDevice(a.credentials).map((d) => {
       const mine = d.device === myDevice;
       const gateway = d.shown.some((c) => c.flags & GATEWAY_FLAG);
@@ -6373,6 +6496,22 @@ async function newPassword(a, cell) {
   } catch (e) {
     toast(e.message, true);
   }
+}
+
+// RP-5 §7.9: the accounts here that keep a role mailbox's volunteers; none names none
+function editTrustees(a, cell) {
+  const input = el("input", {value: (a.trustees || []).join(", "), placeholder: "jose@radiopost.org",
+    spellcheck: "false", autocapitalize: "none",
+    title: "Accounts at this post office, with commas between them; empty names none"});
+  const save = el("button", {type: "button", text: "Save", onclick: async () => {
+    const trustees = input.value.split(/[,\s]+/).map((t) => t.trim()).filter(Boolean);
+    try {
+      await desk("PUT", `/office/trustees/${encodeURIComponent(a.address)}`, {trustees});
+      await renderAccounts();
+    } catch (e) { toast(e.message, true); }
+  }});
+  cell.replaceChildren(el("div", {class: "row"}, input, save));
+  input.focus();
 }
 
 function rename(a, cell) {
@@ -8269,6 +8408,13 @@ function wire() {
     }
   };
   $("address-add").addEventListener("click", addAddress);
+  $("eml-export").addEventListener("click", exportEml);
+  $("eml-import").addEventListener("click", () => $("eml-file").click());
+  $("eml-file").addEventListener("change", async (e) => {
+    await importEml([...e.target.files]);
+    e.target.value = "";
+  });
+  $("r-eml").addEventListener("click", saveEml);
   $("forms-import").addEventListener("click", () => $("forms-file").click());
   $("forms-file").addEventListener("change", async (e) => {
     await importForm(e.target.files[0]);
@@ -8284,6 +8430,7 @@ function wire() {
   $("list-form").addEventListener("submit", saveList);
   $("list-cancel").addEventListener("click", () => editList(null));
   $("lists-refresh").addEventListener("click", refreshLists);
+  $("roles-refresh").addEventListener("click", () => loadRoles(true));
   $("list-who-close").addEventListener("click", () => { $("list-who").hidden = true; });
   $("o-list-form").addEventListener("submit", makeOfficeList);
   $("group-cancel").addEventListener("click", () => editGroup(null));

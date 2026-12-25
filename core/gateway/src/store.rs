@@ -335,7 +335,7 @@ pub struct Store {
     /// them out (RP-5 §4.4) until a scan of them runs again.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub scan_left: Vec<u64>,
-    /// Its post office's radio links to other post offices, by domain (RP-5 §7.9): the partner
+    /// Its post office's radio links to other post offices, by domain (RP-5 §7.10): the partner
     /// to call and its window, from the last `link` item.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub office_links: BTreeMap<String, crate::office_link::OfficeLink>,
@@ -577,7 +577,7 @@ impl Store {
         (kept, dropped)
     }
 
-    /// A radio link's items (RP-5 §5.8, §7.9): a `link` is the last item for its domain, one with
+    /// A radio link's items (RP-5 §5.8, §7.10): a `link` is the last item for its domain, one with
     /// no window removing it; a `relay` is held once for each `id` and `to`. True when a relay
     /// was kept.
     fn office_item(&mut self, kind: &str, item: &Json, by: &str) -> bool {

@@ -298,7 +298,7 @@ when the record arrives.
 ### 4.5 Between post offices
 
 Two post offices cut off from the Internet may still pass mail by radio, when each runs a gateway
-and their operators have set a **radio link** between them (RP-5 §7.9): mail for the other's
+and their operators have set a **radio link** between them (RP-5 §7.10): mail for the other's
 users goes to the gateway, and the gateway calls the other post office's gateway in its windows
 (§5). Each post office knows the other by the fingerprint of its key (RP-1 §7.6). The mail goes one
 hop, and only between RadioPost users: a message whose sender did not send it by radio, through a
@@ -320,7 +320,7 @@ A **post office link** is a forwarding session (§2) with these differences:
   domains. It takes a record once its post office has answered `accepted` or `duplicate` for each of
   its messages (RP-5 §5.10), and only then lists them `complete` and the record in `records`. Its
   post office delivers each message to its own users alone: the sender's post office keeps the
-  others (RP-5 §7.9). The partner does not report or forward the record (§3.4).
+  others (RP-5 §7.10). The partner does not report or forward the record (§3.4).
 * **Inward.** The partner lists the messages its post office placed at it for the caller's post
   office in `WELCOME` `waiting`, numbered with forwarding serials (§4.3), and sends them under the
   caller's `auto` or when asked. Each `MSG` that carries one has, in place of key 6, a key 7:
@@ -337,7 +337,7 @@ A **post office link** is a forwarding session (§2) with these differences:
   office (RP-5 §5.10) and lists it `complete` once that answered `accepted` or `duplicate`.
 * **Letting go.** Each gateway tells its post office which of the messages placed at it the other
   side listed `complete` (RP-5 §5.8), and the post office takes those recipients out of its
-  outgoing mail (RP-5 §7.9).
+  outgoing mail (RP-5 §7.10).
 
 A message may reach the other post office by both roads, the Internet and the radio: it has one
 content ID, and the post office that gets it twice files it once (RP-5 §5.10, RP-6 §4).

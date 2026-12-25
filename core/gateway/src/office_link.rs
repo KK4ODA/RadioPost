@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! A radio link between post offices, the gateway's side (RP-5 §7.9, RP-7 §4.5): its post office
+//! A radio link between post offices, the gateway's side (RP-5 §7.10, RP-7 §4.5): its post office
 //! names it as the gateway that calls another post office's partner gateway, and places a `link`
 //! item for each link. The gateway calls in every one of the partner's windows, even with nothing
 //! to send, since the partner may hold mail for this post office (decision D5 of the design).

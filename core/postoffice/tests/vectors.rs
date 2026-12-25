@@ -1143,6 +1143,52 @@ fn lists_made_kept_written_to_and_told_as_rp5_says() {
     }
 }
 
+/// `roles.json`'s radiopost.org: KK4ODA operates it, Shelter 3 is an account with a name.
+fn roles_office(w: &World, context: &Json) -> PostOffice {
+    let mut office = office_post_office(w, &["KK4ODA"], false);
+    for a in context["accounts"].as_array().expect("accounts") {
+        office
+            .state
+            .accounts
+            .insert(a.as_str().expect("an address").to_owned());
+    }
+    for (address, name) in context["names"].as_object().expect("names") {
+        let name = name.as_str().expect("a name").to_owned();
+        office.state.names.insert(address.clone(), name);
+    }
+    office
+}
+
+#[test]
+fn role_mailboxes_kept_by_their_trustees_as_rp5_says() {
+    let w = world();
+    let file = vectors("roles.json");
+    let context = &file["context"];
+    let mut office = roles_office(&w, context);
+    replay(
+        &mut office,
+        file["story"].as_array().expect("story"),
+        "roles story",
+        |_, _| {},
+    );
+    assert!(
+        office.state.trustees.is_empty(),
+        "no trustees named at the end"
+    );
+    let cases = file["cases"].as_array().expect("cases");
+    assert_eq!(cases.len(), 16);
+    for case in cases {
+        let what = case["what"].as_str().expect("what");
+        let mut office = roles_office(&w, context);
+        replay(
+            &mut office,
+            case["exchanges"].as_array().expect("exchanges"),
+            what,
+            |_, _| {},
+        );
+    }
+}
+
 /// A station with no Internet (design 13 §3): with no mail server, a user here has no mailbox to
 /// copy a message to, so only the other domains' recipients wait in Mail out.
 #[test]

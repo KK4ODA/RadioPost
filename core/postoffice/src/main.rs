@@ -102,6 +102,10 @@ usage: radiopost-po --dir DIR COMMAND
   list --make ADDR --name NAME --owner ADDR[,ADDR…] | --remove ADDR
                      make a list, its first owners named (they keep it from their clients), or
                      remove one; mail it delivered stays in the mailboxes
+  trustees ADDR [--set ADDR[,ADDR…]]
+                     name the accounts here that keep a role mailbox's volunteers (RP-5 §6.13):
+                     they give codes and revoke them by callsign, never an operator's; an empty
+                     --set names none. Without --set, says who they are
   approve ID [--role] | decline ID --text TEXT | postcard ID
                      decide an application: its credential issued, refused with a reason, or a
                      code made to send by post to the address on the licence
@@ -111,7 +115,7 @@ usage: radiopost-po --dir DIR COMMAND
                      gateway to collect by radio; --users-at empty removes the route
   routes             the radio routes
   radio-link --domain D --partner CALL --gateway CALL --dial HZ --every S --at S --length S
-                     a radio link to another post office (RP-5 §7.9), known first: mail for D
+                     a radio link to another post office (RP-5 §7.10), known first: mail for D
                      still in Mail out after 15 minutes goes to --gateway, registered here,
                      which calls --partner, D's gateway, in its window (--dial in hertz; the
                      window opens --at seconds into each --every seconds, for --length seconds)
@@ -1195,6 +1199,16 @@ fn hold_for_command(files: &Files, a: &Args) -> Result<(), String> {
     Ok(())
 }
 
+/// `dns`: the records its zone needs, one a line.
+fn dns(dir: &std::path::Path, files: &Files) -> Result<(), String> {
+    let running = Running::load(dir, serve::system_draw())?;
+    let info = files.settings()?.info;
+    for r in running.office().dns_records(&info, serve::now()) {
+        println!("{r}");
+    }
+    Ok(())
+}
+
 fn run(a: &Args, command: &str) -> Result<(), String> {
     if command == "update" {
         return update();
@@ -1215,14 +1229,7 @@ fn run(a: &Args, command: &str) -> Result<(), String> {
             put_back_recent(&dir, &files, 1);
             Ok(())
         }
-        "dns" => {
-            let running = Running::load(&dir, serve::system_draw())?;
-            let info = files.settings()?.info;
-            for r in running.office().dns_records(&info, serve::now()) {
-                println!("{r}");
-            }
-            Ok(())
-        }
+        "dns" => dns(&dir, &files),
         "key" => key_command(&files, a),
         "know" => know(&files, a),
         "post-offices" => post_offices(&files, a),
@@ -1290,6 +1297,7 @@ fn run(a: &Args, command: &str) -> Result<(), String> {
         "route" | "routes" => routes(&files, a, command),
         "radio-link" | "radio-links" => radio_links(&files, a, command),
         "lists" | "list" => lists(&files, a, command),
+        "trustees" => trustees(&files, a),
         "backup-mx" => backup_mx(&files, a),
         "backup-door" => backup_door(&dir, a),
         "outgoing" | "status" => outgoing_or_status(&files, a, command),
@@ -1419,7 +1427,7 @@ fn routes(files: &Files, a: &Args, command: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// `radio-link` and `radio-links`: the radio links to other post offices (RP-5 §7.9), set and
+/// `radio-link` and `radio-links`: the radio links to other post offices (RP-5 §7.10), set and
 /// listed on the operator's port.
 fn radio_links(files: &Files, a: &Args, command: &str) -> Result<(), String> {
     let answer = if command == "radio-links" {
@@ -1462,6 +1470,55 @@ fn radio_links(files: &Files, a: &Args, command: &str) -> Result<(), String> {
 }
 
 /// The lists (RP-5 §6.9, §7.8): shown, made with their first owners, or removed.
+/// `trustees ADDR [--set ADDR,…]`: a role mailbox's trustees, said or named (RP-5 §7.10).
+fn trustees(files: &Files, a: &Args) -> Result<(), String> {
+    let address = a
+        .words
+        .iter()
+        .skip_while(|w| w.as_str() != "trustees")
+        .nth(1)
+        .filter(|w| !w.starts_with("--"))
+        .cloned()
+        .ok_or("trustees ADDR [--set ADDR[,ADDR…]]")?;
+    let Some(set) = a.one("--set") else {
+        let answer = admin(files, "GET", "/trustees", &Json::Null)?;
+        let role = radiopost::address::lowercase(&address);
+        match answer["trustees"][&role].as_array() {
+            Some(t) if !t.is_empty() => {
+                let t: Vec<&str> = t.iter().filter_map(Json::as_str).collect();
+                println!("{address}: kept by {}", t.join(", "));
+            }
+            _ => println!("{address}: no trustees"),
+        }
+        return Ok(());
+    };
+    let named: Vec<String> = set
+        .split(',')
+        .map(|t| t.trim().to_owned())
+        .filter(|t| !t.is_empty())
+        .collect();
+    let body = json!({"address": address, "trustees": named});
+    let kept = admin(files, "PUT", "/trustees", &body)?;
+    let t: Vec<&str> = kept["trustees"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Json::as_str)
+        .collect();
+    match t.as_slice() {
+        [] => println!(
+            "{}: no trustees",
+            kept["address"].as_str().unwrap_or_default()
+        ),
+        t => println!(
+            "{}: kept by {}",
+            kept["address"].as_str().unwrap_or_default(),
+            t.join(", ")
+        ),
+    }
+    Ok(())
+}
+
 fn lists(files: &Files, a: &Args, command: &str) -> Result<(), String> {
     if command == "list" {
         if let Some(address) = a.one("--remove") {
