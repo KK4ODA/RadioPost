@@ -766,9 +766,14 @@ fn the_open_window_renews_the_credential_in_its_last_month() {
     let same = |b: &radiopost::credential::Body| (b.address.clone(), b.operator.clone(), b.device);
     assert_eq!(same(&after), same(&before));
     assert!(after.expires >= before.expires, "{after:?}");
-    let lines = panel_log(at);
+    // the panel saves the credential before it logs the renewal: wait for the line too
     let renewed = "renewed the credential over the Internet: credential";
-    assert!(lines.iter().any(|l| l.starts_with(renewed)), "{lines:?}");
+    let mut lines = panel_log(at);
+    while !lines.iter().any(|l| l.starts_with(renewed)) {
+        assert!(std::time::Instant::now() < until, "{lines:?}");
+        thread::sleep(Duration::from_millis(50));
+        lines = panel_log(at);
+    }
     assert_eq!(panel_get(at, "/api/state")["activity"]["state"], "idle");
 
     // with its post office out of reach, a window trying every 50 ms says why once

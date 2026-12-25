@@ -1183,3 +1183,111 @@ fn a_post_office_with_no_mail_server_queues_no_copies_for_its_own_users() {
         office.state.outgoing
     );
 }
+
+/// Logs in with `credential` (base64url) for `device` at `at`: the status, and the answer.
+fn login_raw(
+    office: &mut PostOffice,
+    at: u64,
+    credential: &str,
+    device: &SigningKey,
+) -> (u16, Json) {
+    let challenge = office.handle(at, &request("POST", "/auth/challenge", None, None));
+    let nonce = challenge.body.as_ref().expect("a body")["nonce"]
+        .as_str()
+        .expect("a nonce")
+        .to_owned();
+    let mut signed = base64url::decode(&nonce).expect("base64url");
+    signed.extend_from_slice(PO_RADIOPOST.as_bytes());
+    let signature = crypto::sign(crypto::context::API_LOGIN, &signed, device);
+    let body = json!({"credential": credential, "nonce": nonce,
+                      "signature": base64url::encode(&signature)});
+    let answer = office.handle(at, &request("POST", "/auth/token", None, Some(body)));
+    (answer.status, answer.body.unwrap_or(Json::Null))
+}
+
+/// Design 13 §4, RP-5 1.14.0 §3.2: a credential its holder could not renew in time (a cut of the
+/// Internet over its last month) still renews, and only renews, for 30 days after it expired;
+/// one the post office never issued, one revoked, and one expired longer ago are refused.
+#[test]
+fn a_lapsed_credential_renews_for_thirty_days() {
+    let w = world();
+    let mut office = post_office(&w, 1050);
+    let device = SigningKey::from_bytes(&[7; 32]);
+    let code = "7Q4F-AZ9K";
+    let mut signed = code.as_bytes().to_vec();
+    signed.extend_from_slice(PO_RADIOPOST.as_bytes());
+    let body = json!({"address": "facundo@radiopost.org", "operator": "KK4ODA", "code": code,
+        "device": base64url::encode(&device.verifying_key().to_bytes()),
+        "signature": base64url::encode(&crypto::sign(crypto::context::API_ENROLL, &signed, &device))});
+    let enrolled = office.handle(T_ISSUED, &request("POST", "/enroll", None, Some(body)));
+    assert_eq!(enrolled.status, 200, "{:?}", enrolled.body);
+    let credential = enrolled.body.expect("a body")["credential"]
+        .as_str()
+        .expect("a credential")
+        .to_owned();
+    let expires = T_ISSUED + 90 * 86_400;
+    let lapsed = expires + 12 * 86_400; // a cut of the Internet over the credential's last month
+
+    let (status, answer) = login_raw(&mut office, lapsed, &credential, &device);
+    assert_eq!(status, 200, "{answer}");
+    assert_eq!(answer["renew_only"], json!(true), "for renewal alone");
+    assert!(
+        answer["expires"].as_u64().expect("expires") > lapsed,
+        "a token that lasts"
+    );
+    let token = answer["token"].as_str().expect("a token").to_owned();
+    let settings = office.handle(lapsed, &request("GET", "/settings", Some(&token), None));
+    assert_eq!(settings.status, 422, "nothing but renewal");
+    let renewed = office.handle(
+        lapsed,
+        &request("POST", "/credentials", Some(&token), Some(json!({}))),
+    );
+    assert_eq!(renewed.status, 200, "{:?}", renewed.body);
+    let fresh = renewed.body.expect("a body")["credential"]
+        .as_str()
+        .expect("a credential")
+        .to_owned();
+    let (status, answer) = login_raw(&mut office, lapsed + 60, &fresh, &device);
+    assert_eq!(
+        (status, answer.get("renew_only")),
+        (200, None),
+        "the new one is whole"
+    );
+
+    // another device's key: the login signature is checked as for any credential
+    let other = SigningKey::from_bytes(&[8; 32]);
+    assert_eq!(login_raw(&mut office, lapsed, &credential, &other).0, 422);
+
+    // one the post office never issued, though signed with its key: in no record
+    let c =
+        radiopost::credential::Credential::decode(&base64url::decode(&credential).expect("b64"))
+            .expect("a credential");
+    let serial = c.body.serial;
+    let mut body = c.body;
+    body.serial = 9_999;
+    let po = SigningKey::from_bytes(&w.seeds["po:radiopost.org"]);
+    let forged = base64url::encode(&radiopost::credential::Credential::issue(&body, &po).encode());
+    let (status, answer) = login_raw(&mut office, lapsed, &forged, &device);
+    assert_eq!(
+        (status, answer["name"].as_str()),
+        (422, Some("credential-expired")),
+        "{answer}"
+    );
+
+    // expired longer ago: the device enrolls again
+    let (status, answer) = login_raw(
+        &mut office,
+        expires + radiopost::credential::LAPSE_GRACE_S + 1,
+        &credential,
+        &device,
+    );
+    assert_eq!(
+        (status, answer["name"].as_str()),
+        (422, Some("credential-expired")),
+        "{answer}"
+    );
+
+    // revoked by its serial: refused whatever its age
+    office.state.revoked.push(serial);
+    assert_eq!(login_raw(&mut office, lapsed, &credential, &device).0, 422);
+}

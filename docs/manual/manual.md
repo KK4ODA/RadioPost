@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.129.0 |
+| **Version** | 1.130.0 |
 | **Updated** | 2026-12-25 |
 | **Describes** | RadioPost 0.1.0-beta.82 |
 | **Licence** | CC BY 4.0 |
@@ -576,8 +576,10 @@ If your post office's key is ever stolen, its operators replace it and revoke th
 RadioPost then renews your credential within the hour, under the new key, with no code to type.
 It needs the Internet once for that: until then, a gateway refuses your calls.
 
-If it ever runs out, Setup says so in red. Ask your operator for a new code and click **Enroll
-again with a new code**.
+If it runs out while you have no Internet and reach no gateway (a storm, an attack on the network),
+Setup says so in red, and RadioPost still renews it over the Internet at your first chance in the
+30 days after, with no code to type. After 30 days ask your operator for a new code and click
+**Enroll again with a new code**.
 
 ### 5.5 Adding another of your devices
 
@@ -2480,9 +2482,9 @@ List only channels the gateway listens on: the ones it scans, or the one its rad
 caller on any other channel is never answered.
 
 Your post office lists the gateway for its users and gives it a credential for 90 days. The
-gateway renews it by itself in its last month, while it answers. If renewing keeps failing, the
-log says why, and the **Registration** box turns red two weeks before it runs out: register again
-the same way.
+gateway renews it by itself in its last month, while it answers, and in the 30 days after it runs
+out, should the Internet have been down. If renewing keeps failing, the log says why, and the
+**Registration** box turns red two weeks before it runs out: register again the same way.
 
 Once registered, the top of step 2 says where: *KK4ODA-1 is registered with radiopost.org's post
 office (https://po.radiopost.org/rp/v1), from KK4ODA · facundo@radiopost.org.* The form keeps the
@@ -4542,3 +4544,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.127.0 | 2026-12-25 | Section 37, *unknown-post-office*: RadioPost learns its post office's new key by itself and drops one no longer listed; a key added with `radiopost trust` stays. |
 | 1.128.0 | 2026-12-25 | §29: Mail out shows how long each message has waited and whether it is held; **Hold**, **Retry** and **Drop**; a station with no Internet lists no mail for its own users. |
 | 1.129.0 | 2026-12-25 | Section 5.4: after the post office revokes a stolen key, RadioPost renews the credential within the hour with no code. |
+| 1.130.0 | 2026-12-25 | Section 5.4 and section 19: a credential that ran out while the Internet was down still renews, with no code, for 30 days. |

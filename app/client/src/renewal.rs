@@ -21,7 +21,7 @@ pub const WITHIN: u64 = radiopost::credential::RENEW_WITHIN;
 pub const EVERY: Duration = Duration::from_secs(3600);
 
 /// Whether a credential that runs out at `expires` is to be renewed at `now`, renewing in the last
-/// `within` seconds: from then until it runs out, and not after (it can no longer log in).
+/// `within` seconds and for 30 days after it ran out (RP-5 §3.2); past that it can no longer log in.
 #[must_use]
 pub fn due(expires: u64, now: u64, within: u64) -> bool {
     radiopost::credential::renewal_due(expires, now, within)
@@ -84,7 +84,7 @@ mod tests {
     use super::{WITHIN, days_left, due};
 
     #[test]
-    fn a_credential_is_renewed_in_its_last_month_and_not_after() {
+    fn a_credential_is_renewed_in_its_last_month_and_its_first_month_lapsed() {
         let expires = 1_000_000_000;
         assert!(!due(expires, expires - WITHIN - 1, WITHIN), "too early");
         assert!(
@@ -93,10 +93,29 @@ mod tests {
         );
         assert!(due(expires, expires - 1, WITHIN), "its last second");
         assert!(
-            !due(expires, expires, WITHIN),
-            "run out: it cannot log in to be renewed"
+            due(expires, expires, WITHIN),
+            "run out: renewed in its grace"
         );
-        assert!(!due(expires, expires + 86_400, WITHIN), "long run out");
+        assert!(
+            due(expires, expires + 86_400, WITHIN),
+            "lapsed a day: still renews"
+        );
+        assert!(
+            due(
+                expires,
+                expires + radiopost::credential::LAPSE_GRACE_S,
+                WITHIN
+            ),
+            "the grace's last second"
+        );
+        assert!(
+            !due(
+                expires,
+                expires + radiopost::credential::LAPSE_GRACE_S + 1,
+                WITHIN
+            ),
+            "long run out"
+        );
         assert_eq!(days_left(expires, expires - WITHIN), 30);
         assert_eq!(days_left(expires, expires + 5), 0);
     }

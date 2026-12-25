@@ -107,7 +107,7 @@ nobody else gets one:
 (`state.credentials`, RP-5 §7.4). At `POST /auth/token`, a credential refused as revoked because its
 key is in the post office's own `kids` is checked again without that key revoked, and taken when
 the record of its serial names the same address, callsign, device key, flags and expiry
-(`PostOffice::renewable_after_revocation`). The device's login signature is checked as for any
+(`PostOffice::renewable`). The device's login signature is checked as for any
 login. The token carries `renew_only`, and every request but `POST /credentials` is answered
 `credential-revoked`. The client (`renewal::key_withdrawn`) renews when its post office no longer
 lists the key that signed its credential among the keys it follows, or its revocation list names

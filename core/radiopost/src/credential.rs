@@ -30,12 +30,20 @@ pub const FUTURE_ISSUE_S: u64 = 600;
 /// a month leaves weeks of chances.
 pub const RENEW_WITHIN: u64 = 30 * 86_400;
 
+/// How long after it runs out a credential its holder could not renew in time (no Internet, no
+/// gateway: a storm, an attack) still renews at its own post office (RP-5 §3.2, design 13 §4).
+pub const LAPSE_GRACE_S: u64 = 30 * 86_400;
+
 /// Whether a credential that runs out at `expires` is to be renewed at `now`, renewing in its last
-/// `within` seconds: from then until it runs out, and not after, since a credential that has run
-/// out cannot log in to be renewed (RP-5 §6.2).
+/// `within` seconds and for [`LAPSE_GRACE_S`] after it ran out (RP-5 §3.2, §6.2). Past that it
+/// cannot log in to be renewed: its holder enrolls again.
 #[must_use]
 pub fn renewal_due(expires: u64, now: u64, within: u64) -> bool {
-    now < expires && expires - now <= within
+    if now < expires {
+        expires - now <= within
+    } else {
+        now - expires <= LAPSE_GRACE_S
+    }
 }
 
 /// RP-1 §4.1: a credential's body.

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Stable |
-| **Version** | 1.13.0 |
+| **Version** | 1.14.0 |
 | **Updated** | 2026-12-25 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
@@ -141,6 +141,13 @@ the token serves `POST /credentials` (§6.2) alone: any other request with it is
 `credential-revoked`. A post office whose key was stolen so renews its users' credentials under
 its new key with no code (§8). A credential its revoked key signed that it never issued is in no
 record, and is refused as before.
+
+A credential that RP-1 §5 refuses as `credential-expired` logs in the same way, for renewal alone,
+for 30 days after its expiry: one this post office issued, which RP-1 §5 would accept in the last
+second before it expired, and which its record names as above with neither its serial nor its device
+key revoked. Its token lasts one hour. A holder who could reach neither the Internet nor a gateway
+in its credential's last month (a storm, an attack on the network) so renews when it can, with no
+code. Past the 30 days the device enrolls again (§6.1).
 
 ---
 
@@ -762,8 +769,9 @@ key.
   them all (RP-1 §8).
 * A credential that is expired or revoked cannot log in (§3.2), so it cannot be renewed: the device
   enrolls again (§6.1), with a new code or a grant from another of the account's devices. A new
-  device enrolls too. The one exception is a credential revoked only because the post office
-  revoked the key that signed it, which logs in for renewal alone (§3.2): a client that finds its
+  device enrolls too. The exceptions log in for renewal alone (§3.2): a credential expired less
+  than 30 days ago, which its holder SHOULD renew at its first contact, and a credential revoked
+  only because the post office revoked the key that signed it: a client that finds its
   credential's key withdrawn (no longer among the keys it follows, RP-1 §7.3, or named in the
   revocation list's `kids`) SHOULD renew at once, not wait for the credential's last month.
 * By radio, a client asks with `renew` in `HELLO`'s caps (RP-3 §5.1), the gateway passes `renew` on
@@ -1482,3 +1490,4 @@ read from the home's and every post office it knows) and `vectors/api.json` (the
 | 1.11.0 | 2026-12-14 | Device grants (§6.10, §6.1; design D57): an enrolled device signs a one-time grant, good for an hour, and a new device of the account enrolls with it, with no operator; the post office's checks in their order; `device_grants` in the info document (§4.1); `granted_by` in the operators' accounts (§7.4). Automatic approval (§6.7): a test post office approves every application as it arrives (`approval` `automatic`), published nowhere. From RadioPostKit's author: a client made for a test, or a second device, waited for an operator each time. Security considerations, test vectors. MINOR, announced (RP-0 §8.4): a post office that offers neither answers as before. |
 | 1.12.0 | 2026-12-24 | §6.11: applications by radio. A gateway passes an applicant's `APPLY` (RP-3 1.2.0 §5.11) on with `POST /radio-applications`; the signature is over the gateway's callsign, there is no contact, and a tag that proves an enrollment code approves at once and uses the code at its first sight. §7.3: such an entry shows `by_radio` and `as`. Design `09-enrolling-by-radio.md`. Test vectors: `applications-radio.json`. MINOR, announced (RP-0 §8.4): a post office that does not take them refuses the request as it refuses any gateway request it does not know, and the gateway passes the refusal to the applicant. |
 | 1.13.0 | 2026-12-25 | §3.2, §6.2, §8: a credential revoked only because the post office revoked the key that signed it ([design 11](../docs/design/11-key-rotation.md) K3) logs in for renewal alone (`renew_only`), when the post office's record of what it issued names it and neither its serial nor its device is revoked; a client that finds its credential's key withdrawn renews at once. A stolen key so costs no user a new code. An implementation that ignores it refuses such a credential, as before. |
+| 1.14.0 | 2026-12-25 | §3.2, §6.2: a credential expired less than 30 days ago logs in for renewal alone (`renew_only`), when the post office issued it and its record names it with neither serial nor device revoked ([design 13](../docs/design/13-intermittent-internet.md) §4). A holder cut off in its credential's last month (no Internet, no gateway) so renews with no code. An implementation that ignores it refuses such a credential, as before. |
