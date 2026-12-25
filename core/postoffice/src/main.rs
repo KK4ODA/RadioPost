@@ -1199,6 +1199,16 @@ fn hold_for_command(files: &Files, a: &Args) -> Result<(), String> {
     Ok(())
 }
 
+/// `dns`: the records its zone needs, one a line.
+fn dns(dir: &std::path::Path, files: &Files) -> Result<(), String> {
+    let running = Running::load(dir, serve::system_draw())?;
+    let info = files.settings()?.info;
+    for r in running.office().dns_records(&info, serve::now()) {
+        println!("{r}");
+    }
+    Ok(())
+}
+
 fn run(a: &Args, command: &str) -> Result<(), String> {
     if command == "update" {
         return update();
@@ -1219,14 +1229,7 @@ fn run(a: &Args, command: &str) -> Result<(), String> {
             put_back_recent(&dir, &files, 1);
             Ok(())
         }
-        "dns" => {
-            let running = Running::load(&dir, serve::system_draw())?;
-            let info = files.settings()?.info;
-            for r in running.office().dns_records(&info, serve::now()) {
-                println!("{r}");
-            }
-            Ok(())
-        }
+        "dns" => dns(&dir, &files),
         "key" => key_command(&files, a),
         "know" => know(&files, a),
         "post-offices" => post_offices(&files, a),
