@@ -240,27 +240,6 @@ pub fn anchored_keys(credential: &[u8], info: &str) -> Vec<PostOfficeKey> {
     let Some(Credential { sign1, .. }) = Credential::decode(credential) else {
         return Vec::new();
     };
-    let listed = |document: &serde_json::Value| -> Vec<PostOfficeKey> {
-        document["keys"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|k| {
-                let public: [u8; 32] = crate::base64url::decode(k["public"].as_str()?)?
-                    .try_into()
-                    .ok()?;
-                let kid = k["kid"].as_str().map(str::to_lowercase);
-                if kid.is_some_and(|kid| kid != cbor::hex(&crypto::kid(&public))) {
-                    return None;
-                }
-                Some(PostOfficeKey {
-                    public,
-                    not_before: k["not_before"].as_u64().unwrap_or(0),
-                    not_after: k["not_after"].as_u64().unwrap_or(u64::MAX),
-                })
-            })
-            .collect()
-    };
     // the document's keys, read unchecked only to find the anchor
     let unchecked = info
         .split('.')
@@ -270,16 +249,90 @@ pub fn anchored_keys(credential: &[u8], info: &str) -> Vec<PostOfficeKey> {
     let Some(unchecked) = unchecked else {
         return Vec::new();
     };
-    let Some(anchor) = listed(&unchecked).into_iter().find(|k| {
+    let Some(anchor) = info_keys(&unchecked).into_iter().find(|k| {
         crypto::kid(&k.public) == sign1.kid && sign1.verify(context::CREDENTIAL, &k.public)
     }) else {
         return Vec::new();
     };
-    let by_kid = HashMap::from([(cbor::hex(&crypto::kid(&anchor.public)), anchor.public)]);
-    match crate::jws::verify(info, &by_kid) {
-        Ok(document) => listed(&document),
-        Err(_) => Vec::new(),
+    signed_info_keys(info, &[anchor.public]).unwrap_or_default()
+}
+
+/// The keys an info document's payload lists (RP-1 §7.2), each with its validity; an entry whose
+/// `kid` is not its key's is left out.
+#[must_use]
+pub fn info_keys(document: &serde_json::Value) -> Vec<PostOfficeKey> {
+    document["keys"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|k| {
+            let public: [u8; 32] = crate::base64url::decode(k["public"].as_str()?)?
+                .try_into()
+                .ok()?;
+            let kid = k["kid"].as_str().map(str::to_lowercase);
+            if kid.is_some_and(|kid| kid != cbor::hex(&crypto::kid(&public))) {
+                return None;
+            }
+            Some(PostOfficeKey {
+                public,
+                not_before: k["not_before"].as_u64().unwrap_or(0),
+                not_after: k["not_after"].as_u64().unwrap_or(u64::MAX),
+            })
+        })
+        .collect()
+}
+
+/// The keys an info document lists, if one of `signers` signed it.
+fn signed_info_keys(info: &str, signers: &[[u8; 32]]) -> Option<Vec<PostOfficeKey>> {
+    let by_kid: HashMap<String, [u8; 32]> = signers
+        .iter()
+        .map(|p| (cbor::hex(&crypto::kid(p)), *p))
+        .collect();
+    crate::jws::verify(info, &by_kid)
+        .ok()
+        .map(|document| info_keys(&document))
+}
+
+/// The keys a client holds for its own post office after a contact (RP-1 §7.3): those in DNS
+/// (`dns`) and those an info document signed by one of them lists (RP-1 §7.2), with the
+/// document's validity where it gives one. With nothing from DNS, the keys an info document
+/// signed by a key already `held` lists. `None` when neither can be checked: the client keeps what
+/// it holds. A key no longer listed, a former key past its time or a revoked one, is dropped.
+#[must_use]
+pub fn followed_keys(
+    dns: &[[u8; 32]],
+    info: Option<&str>,
+    held: &[PostOfficeKey],
+) -> Option<Vec<PostOfficeKey>> {
+    if dns.is_empty() {
+        let signers: Vec<[u8; 32]> = held.iter().map(|k| k.public).collect();
+        return info
+            .and_then(|i| signed_info_keys(i, &signers))
+            .filter(|k| !k.is_empty());
     }
+    let listed = info
+        .and_then(|i| signed_info_keys(i, dns))
+        .unwrap_or_default();
+    let mut keys: Vec<PostOfficeKey> = dns
+        .iter()
+        .map(|public| {
+            listed
+                .iter()
+                .find(|k| k.public == *public)
+                .cloned()
+                .unwrap_or(PostOfficeKey {
+                    public: *public,
+                    not_before: 0,
+                    not_after: u64::MAX,
+                })
+        })
+        .collect();
+    for k in listed {
+        if !keys.iter().any(|held| held.public == k.public) {
+            keys.push(k);
+        }
+    }
+    Some(keys)
 }
 
 #[cfg(test)]
@@ -287,7 +340,7 @@ mod anchored {
     use ed25519_dalek::SigningKey;
     use serde_json::json;
 
-    use super::{Body, Credential, anchored_keys};
+    use super::{Body, Credential, PostOfficeKey, anchored_keys, followed_keys};
     use crate::{base64url, cbor, crypto, jws};
 
     fn key(n: u8) -> SigningKey {
@@ -350,5 +403,54 @@ mod anchored {
             &other,
         );
         assert_eq!(anchored_keys(&credential(&old), &info), Vec::new());
+    }
+
+    fn held(k: &SigningKey) -> PostOfficeKey {
+        PostOfficeKey {
+            public: k.verifying_key().to_bytes(),
+            not_before: 0,
+            not_after: u64::MAX,
+        }
+    }
+
+    fn info(keys: &[&SigningKey], by: &SigningKey) -> String {
+        let listed: Vec<_> = keys.iter().map(|k| entry(k)).collect();
+        jws::sign(json!({"keys": listed}).to_string().as_bytes(), by)
+    }
+
+    #[test]
+    fn a_client_follows_a_new_key_in_dns_and_drops_one_no_longer_listed() {
+        let (old, new) = (key(1), key(2));
+        let public = |k: &SigningKey| k.verifying_key().to_bytes();
+        // the rotation: both in DNS, the info document signed by the new one lists both
+        let both = followed_keys(
+            &[public(&new), public(&old)],
+            Some(&info(&[&new, &old], &new)),
+            &[held(&old)],
+        )
+        .expect("checked");
+        assert_eq!(both.len(), 2);
+        assert_eq!((both[1].not_before, both[1].not_after), (100, 900), "the document's dates");
+        // the old key revoked: in neither, so it goes
+        let after = followed_keys(&[public(&new)], Some(&info(&[&new], &new)), &both).expect("checked");
+        assert_eq!(after.iter().map(|k| k.public).collect::<Vec<_>>(), [public(&new)]);
+        // a key only in the info document, announced before DNS spread (RP-1 §7.2)
+        let early = followed_keys(&[public(&old)], Some(&info(&[&old, &new], &old)), &[held(&old)])
+            .expect("checked");
+        assert_eq!(early.len(), 2);
+        // a document no DNS key signed adds nothing
+        let forged = followed_keys(&[public(&old)], Some(&info(&[&new], &new)), &[held(&old)])
+            .expect("checked");
+        assert_eq!(forged.len(), 1);
+    }
+
+    #[test]
+    fn without_dns_only_a_document_a_held_key_signed_changes_anything() {
+        let (old, new, other) = (key(1), key(2), key(3));
+        let by_held = followed_keys(&[], Some(&info(&[&new, &old], &old)), &[held(&old)])
+            .expect("checked by the held key");
+        assert_eq!(by_held.len(), 2);
+        assert_eq!(followed_keys(&[], Some(&info(&[&other], &other)), &[held(&old)]), None);
+        assert_eq!(followed_keys(&[], None, &[held(&old)]), None);
     }
 }

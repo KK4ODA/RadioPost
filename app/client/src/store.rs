@@ -644,6 +644,45 @@ impl Store {
         self.add_trust_how(domain, key, Some(how))
     }
 
+    /// Whether the user chose a key for `domain` themselves (`radiopost trust`, Setup's key box):
+    /// then it alone is trusted, and the keys published are not followed.
+    #[must_use]
+    pub fn pinned(&self, domain: &str) -> bool {
+        let v: Value = fs::read_to_string(self.home.join("trust.json"))
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or_else(|| json!({}));
+        v[domain.to_ascii_lowercase()]
+            .as_array()
+            .is_some_and(|a| a.iter().any(|k| k["how"] == "pinned"))
+    }
+
+    /// Makes `keys` the only keys trusted for `domain`, as its post office publishes them now
+    /// (RP-1 §7.3): a key it no longer lists goes, and one checked by hand is no longer marked.
+    ///
+    /// # Errors
+    ///
+    /// The file cannot be read or written.
+    pub fn replace_trust(&self, domain: &str, keys: &[PostOfficeKey]) -> Result<(), Error> {
+        let path = self.home.join("trust.json");
+        let mut v: Value = fs::read_to_string(&path)
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or_else(|| json!({}));
+        let list: Vec<Value> = keys
+            .iter()
+            .map(|k| {
+                json!({"public": hex(&k.public), "not_before": k.not_before,
+                       "not_after": k.not_after})
+            })
+            .collect();
+        v.as_object_mut()
+            .ok_or("trust.json is not an object")?
+            .insert(domain.to_ascii_lowercase(), Value::Array(list));
+        let text = serde_json::to_string_pretty(&v).map_err(|e| e.to_string())?;
+        write(&path, text.as_bytes())
+    }
+
     /// The post offices one of whose keys was accepted unchecked (`how` `unchecked`): Setup says
     /// so, until the key is compared (RP-1 §7.6).
     #[must_use]

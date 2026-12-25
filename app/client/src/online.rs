@@ -80,9 +80,13 @@ pub fn office_info(domain: &str, url: Option<&str>) -> Result<Value, Error> {
 /// Where the keys of a post office were found, when [`trust_post_office`] added some.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Trusted {
-    /// The home already trusted a key for the domain: nothing fetched. A key the user added stays
-    /// the only one, as `radiopost trust` means it.
+    /// The home already trusted a key for the domain, and its own post office's keys, if it is
+    /// that, are as published. A key the user added stays the only one, as `radiopost trust`
+    /// means it.
     Already,
+    /// Its own post office's keys followed (RP-1 §7.3): a new key added or one no longer listed
+    /// dropped. How many keys it trusts now.
+    Followed(usize),
     /// From the domain's DNS records (RP-1 §7.1): how many keys.
     Dns(usize),
     /// From the info document at the post office's URL, anchored on this home's credential
@@ -98,15 +102,20 @@ pub enum Trusted {
 /// mountain's, 2026-12-14) still checks the stations of its own post office that way.
 #[must_use]
 pub fn trust_post_office(store: &Store, domain: &str) -> Trusted {
-    if store
-        .trust()
-        .is_ok_and(|t| t.keys.get(domain).is_some_and(|k| !k.is_empty()))
-    {
-        return Trusted::Already;
-    }
     let own = store.credential().ok().filter(|c| {
         radiopost::credential::Credential::decode(c).is_some_and(|c| c.body.domain() == domain)
     });
+    let held = store
+        .trust()
+        .ok()
+        .and_then(|t| t.keys.get(domain).cloned())
+        .unwrap_or_default();
+    if !held.is_empty() {
+        if own.is_none() || store.pinned(domain) {
+            return Trusted::Already;
+        }
+        return follow(store, domain, &held);
+    }
     let keys = radiopost_api::keys(RESOLVER, domain);
     for public in &keys {
         let _ = store.add_trust(
@@ -138,6 +147,29 @@ pub fn trust_post_office(store: &Store, domain: &str) -> Trusted {
     }
 }
 
+/// Its own post office's keys, as DNS and the info document give them now (RP-1 §7.3): a
+/// rotated key is followed, and a revoked one dropped. Held keys stay when neither can be read.
+fn follow(store: &Store, domain: &str, held: &[PostOfficeKey]) -> Trusted {
+    let dns = radiopost_api::keys(RESOLVER, domain);
+    let info = store
+        .post_office
+        .as_deref()
+        .and_then(|base| fetch(base, "/info").ok());
+    match radiopost::credential::followed_keys(&dns, info.as_deref(), held) {
+        Some(keys) if !keys.is_empty() && !same_keys(&keys, held) => {
+            match store.replace_trust(domain, &keys) {
+                Ok(()) => Trusted::Followed(keys.len()),
+                Err(_) => Trusted::Already,
+            }
+        }
+        _ => Trusted::Already,
+    }
+}
+
+fn same_keys(a: &[PostOfficeKey], b: &[PostOfficeKey]) -> bool {
+    a.len() == b.len() && a.iter().all(|k| b.contains(k))
+}
+
 /// What to tell the user of [`trust_post_office`]'s finding, when it found something.
 #[must_use]
 pub fn trusted_said(domain: &str, base: &str, trusted: Trusted) -> Option<String> {
@@ -146,6 +178,9 @@ pub fn trusted_said(domain: &str, base: &str, trusted: Trusted) -> Option<String
         Trusted::Info(_) => Some(format!(
             "{domain}'s key trusted from its info document at {base}, signed by the key that \
              signed this credential (DNS gave none)"
+        )),
+        Trusted::Followed(n) => Some(format!(
+            "{domain}'s keys updated from DNS and its info document ({n} trusted now)"
         )),
         Trusted::Already | Trusted::Nothing => None,
     }
