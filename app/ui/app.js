@@ -5812,7 +5812,11 @@ function officeSummary() {
   if (!$("o-ssh").value && s.domains && s.domains[0]) $("o-ssh").placeholder = `root@po.${s.domains[0]}`;
   const parts = [`${s.accounts ?? 0} accounts`, `${s.applications ?? 0} waiting`,
                  `${s.codes ?? 0} codes out`, `${s.sessions ?? 0} sessions open`];
-  if (s.outgoing) parts.push(`${s.outgoing} going out by email`);
+  if (s.outgoing) {
+    const oldest = s.outgoing_oldest ? `, oldest ${agoShort(Date.now() / 1000 - s.outgoing_oldest)}` : "";
+    const held = s.outgoing_held ? `, ${s.outgoing_held} held` : "";
+    parts.push(`${s.outgoing} going out by email${oldest}${held}`);
+  }
   if (s.version) parts.push(`radiopost-po ${s.version}`);
   if (s.update && s.update.offer) parts.push(`${s.update.offer.version} is out`);
   $("o-summary").textContent = parts.join("  ·  ");
@@ -6235,9 +6239,32 @@ async function unregisterGateway(g) {
 async function renderMail() {
   const list = (await desk("GET", "/office/outgoing")).outgoing || [];
   $("o-mail-none").hidden = list.length > 0;
-  $("o-mail-rows").replaceChildren(...list.map((m) => el("tr", {},
-    el("td", {class: "mono", text: m.id}), el("td", {class: "mono", text: (m.to || []).join(", ")}),
-    el("td", {text: m.queued ? day(m.queued) : ""}))));
+  const now = Date.now() / 1000;
+  $("o-mail-rows").replaceChildren(...list.map((m) => {
+    const act = (action, text, title, cls = "quiet") => el("button", {type: "button", class: cls, text, title,
+      onclick: (e) => action === "drop"
+        ? armed(e.currentTarget, "Click again to drop", () => mailOut(m, action))
+        : mailOut(m, action)});
+    const acts = el("td", {class: "acts"},
+      m.held ? act("retry", "Retry", "Try it again now, its three days counted afresh")
+        : act("hold", "Hold", "Stop trying it until you click Retry"),
+      act("drop", "Drop", "Take it out of Mail out: it never goes", "quiet danger"));
+    return el("tr", {},
+      el("td", {class: "mono", text: m.id}), el("td", {class: "mono", text: (m.to || []).join(", ")}),
+      el("td", {text: m.queued ? agoShort(now - m.queued) : "", title: m.queued ? day(m.queued) : ""}),
+      el("td", {text: m.held ? "held" : "trying"}), acts);
+  }));
+}
+
+async function mailOut(m, action) {
+  try {
+    await desk("POST", "/office/outgoing", {id: m.id, action});
+    toast({hold: "Held: not tried until you retry it.", retry: "It goes at the next try, within a minute.",
+      drop: "Dropped: it will not go."}[action]);
+  } catch (e) {
+    toast(e.message, true);
+  }
+  await renderMail();
 }
 
 // ── other post offices: known, seen, blocked (RP-1 §7.5) ──────────────────────────────────────

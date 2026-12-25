@@ -920,10 +920,17 @@ impl Running {
         Ok(())
     }
 
-    /// Sends what waits in `outgoing` (RP-6 §3) through `send` (envelope sender, recipients,
+    /// Sends what waits in `outgoing` (RP-6 §3), all but what an operator holds, through `send` (envelope sender, recipients,
     /// the email), and says what happened, one line each.
     pub fn send_waiting(&self, send: &Submit<'_>) -> Vec<String> {
-        let waiting: Vec<Outgoing> = self.office().state.outgoing.clone();
+        let waiting: Vec<Outgoing> = self
+            .office()
+            .state
+            .outgoing
+            .iter()
+            .filter(|o| !o.held)
+            .cloned()
+            .collect();
         let mut said = Vec::new();
         for item in waiting {
             for r in &item.to {
@@ -1167,6 +1174,52 @@ impl Running {
         }
         self.save(&office);
     }
+}
+
+/// An operator's hand on what waits in `outgoing` (the desk's **Mail out**, the operator's
+/// `POST /outgoing`), on every entry of the message `id`: `hold` keeps it from being tried,
+/// `retry` tries it at the next pass with its [`GIVE_UP_S`] counted afresh from `at`, `drop`
+/// takes it away. What was done, or the HTTP status and why not.
+///
+/// # Errors
+///
+/// `400` for another action, `404` when no entry has that ID.
+pub fn act_on_outgoing(
+    outgoing: &mut Vec<Outgoing>,
+    id: &str,
+    action: &str,
+    at: u64,
+) -> Result<Json, (u16, String)> {
+    if !matches!(action, "hold" | "retry" | "drop") {
+        return Err((400, format!("no action {action:?}: hold, retry or drop")));
+    }
+    let to: Vec<String> = outgoing
+        .iter()
+        .filter(|o| o.id == id)
+        .flat_map(|o| o.to.iter().cloned())
+        .collect();
+    if to.is_empty() {
+        return Err((404, format!("nothing waits with the ID {id}")));
+    }
+    match action {
+        "drop" => outgoing.retain(|o| o.id != id),
+        _ => {
+            for o in outgoing.iter_mut().filter(|o| o.id == id) {
+                o.held = action == "hold";
+                if action == "retry" {
+                    o.queued = at;
+                }
+            }
+        }
+    }
+    Ok(json!({"id": id, "action": action, "to": to}))
+}
+
+/// When the oldest entry of `outgoing` that is still tried was queued: none when every one is
+/// held or nothing waits.
+#[must_use]
+pub fn oldest_tried(outgoing: &[Outgoing]) -> Option<u64> {
+    outgoing.iter().filter(|o| !o.held).map(|o| o.queued).min()
 }
 
 #[cfg(test)]

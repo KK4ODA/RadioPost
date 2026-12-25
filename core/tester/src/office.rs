@@ -226,6 +226,7 @@ impl TestOffice {
             applications_open: false,
             device_grants: true,
             automatic_approval: false,
+            mail_server: true,
             // as a post office runs: compressed when smaller (RP-5 §5.3)
             compress: true,
         };
