@@ -175,7 +175,7 @@ impl Settings {
     /// holds copies or lists windows, or it runs its own post office (station mode).
     #[must_use]
     pub fn polls(&self) -> bool {
-        // a station's own post office may name it for a radio link (RP-5 §7.9)
+        // a station's own post office may name it for a radio link (RP-5 §7.10)
         self.copies.is_some() || !self.windows.is_empty() || self.station.is_some()
     }
 

@@ -471,6 +471,7 @@ const DESK_GET = {
     {address: "ana@radiopost.org", name: "Ana Lopez", waiting: 3, mailbox: true,
      credentials: [cred("N0CALL", 1204, 71, "Qm9hcmRtYW4tbGFwdG9wLWtleS1leGFtcGxl")]},
     {address: "club@radiopost.org", name: "Riverside Radio Club", waiting: 0, mailbox: true,
+     trustees: ["ana@radiopost.org"],
      credentials: [cred("N1CALL", 1220, 88, "Q2x1Yi1zdGF0aW9uLWtleS1leGFtcGxlLTEy")]},
     {address: "facundo@radiopost.org", name: "Facundo", waiting: 0, mailbox: true,
      credentials: [cred("KK4ODA", 1187, 63, MY_DEVICE),

@@ -510,12 +510,14 @@ pub struct State {
     pub list_messages: Vec<crate::lists::ListMessage>,
     /// The last `list` item placed at each gateway for each list (RP-5 §5.8).
     pub list_placed: BTreeMap<String, BTreeMap<String, crate::lists::Placed>>,
-    /// Its radio links to other post offices (RP-5 §7.9), by domain.
+    /// Its radio links to other post offices (RP-5 §7.10), by domain.
     pub radio_links: Vec<crate::links::RadioLink>,
     /// Recipients placed at a link's gateway, waiting for the session (RP-7 §4.5).
     pub relayed: Vec<crate::links::Relayed>,
     /// The last `link` item placed at each gateway for each domain (RP-5 §5.8).
     pub links_placed: BTreeMap<String, BTreeMap<String, Json>>,
+    /// Each role mailbox's trustees, in lowercase, as the operators named them (RP-5 §7.9).
+    pub trustees: BTreeMap<String, Vec<String>>,
 }
 
 impl State {
@@ -958,7 +960,7 @@ impl PostOffice {
         }
         // RP-5 §5.8: the gateways in each list's reach told who is on it
         self.place_lists();
-        // RP-5 §7.9: the links' gateways told of them, and mail waiting for a link placed
+        // RP-5 §7.10: the links' gateways told of them, and mail waiting for a link placed
         self.place_links();
         self.place_relays();
     }
@@ -1374,6 +1376,9 @@ impl PostOffice {
             }
             _ if parts[0] == "lists" => {
                 return self.lists_endpoint(&user.address, method, &parts[1..], body);
+            }
+            _ if parts[0] == "roles" => {
+                return self.roles_endpoint(&user.address, method, &parts[1..], body);
             }
             _ => {}
         }
@@ -2394,7 +2399,7 @@ impl PostOffice {
             if self.state.routes.iter().any(|r| r.via == callsign) {
                 return true;
             }
-            // a radio link names it as this post office's gateway (RP-5 §7.9)
+            // a radio link names it as this post office's gateway (RP-5 §7.10)
             if self.links_place_at(callsign) {
                 return true;
             }

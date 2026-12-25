@@ -31,6 +31,7 @@ pub mod office;
 pub mod operator;
 pub mod qrz;
 pub mod recent;
+pub mod roles;
 pub mod seen;
 pub mod serve;
 pub mod standby;

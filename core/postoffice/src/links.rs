@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
-//! Radio links between post offices (RP-5 §7.9, RP-7 §4.5): mail for another post office's
+//! Radio links between post offices (RP-5 §7.10, RP-7 §4.5): mail for another post office's
 //! domain goes over the Internet first, and by radio once it has waited [`RADIO_AFTER_S`].
 //!
 //! An operator sets a link at the desk (*Settings, Radio links*) or on the operator's port: the
