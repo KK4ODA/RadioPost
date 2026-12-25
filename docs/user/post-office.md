@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.17.0 |
+| **Version** | 1.18.0 |
 | **Updated** | 2026-12-25 |
 | **Describes** | RadioPost 0.1.0-beta.82 |
 | **Licence** | CC BY 4.0 |
@@ -857,8 +857,14 @@ Revoke a key that may have been copied. Every credential it signed then stops wo
 What it signed is refused here at once, by gateways within 6 hours (they fetch the post office's
 keys and revocation list that often), and by other post offices at their next fetch, also within 6
 hours. A gateway's own credential is refused too: each gateway's operator registers it again
-(chapter 9). Each user needs a new code (chapter 9), since their credential was signed with the
-stolen key.
+(chapter 9).
+
+Your users need no new code. A credential your post office issued with the stolen key still logs
+in here for one thing only: to be renewed under the new key. A RadioPost client that sees the key
+revoked does it by itself within the hour, while its window is open and it has Internet. A
+credential the thief made with the stolen key is in no record of what you issued, and is refused.
+A user who only calls by radio is refused at the gateway until their client has been online once.
+This is why step 1 matters: the record must be the one from before the break-in.
 
 ## 13. Other post offices
 
@@ -1510,8 +1516,8 @@ All are `radiopost-po --dir /var/lib/radiopost COMMAND`, but `install` and `upda
 
 - **Enrollment with a Logbook of the World certificate.** An application is decided by a person,
   or by the postcard.
-- **Users enrolled again after a stolen key, without a code.** Each needs a new code (section
-  12.3).
+- **A credential signed by a stolen key, renewed by radio.** Its user's client renews it over the
+  Internet (section 12.3).
 - **A user's own mail program counts as third-party mail**, as mail from the Internet does: it is
   held back from stations abroad without an arrangement.
 
@@ -1587,3 +1593,4 @@ drawn by `tools/figures/server.py`; its screenshots of the desk are the user's m
 | 1.15.1 | 2026-12-24 | Section 17.1: the standby's `/etc/hosts` names it `po2`, not the post office, which made it ask itself for copies; `standby` and `take-over` refuse while the post office's name resolves to the server itself. |
 | 1.16.0 | 2026-12-24 | Chapter 12 is *Rotating the keys*: the DKIM keys (12.1), the post office's key replaced with `key --new` (12.2), and a stolen key revoked with `key --revoke` (12.3). `check` fails while a revoked key is still in DNS. Chapter 23 names what is not built: clients learning a new key, and users enrolled again without a code. |
 | 1.17.0 | 2026-12-25 | RadioPost clients now learn a new key by themselves (12.2), so chapter 23 no longer lists it. |
+| 1.18.0 | 2026-12-25 | 12.3: after a stolen key is revoked, users need no new code: a credential the post office issued with it renews under the new key (RP-5 1.13.0 §3.2), and RadioPost clients do it within the hour. Chapter 23 lists only renewal by radio for it. |

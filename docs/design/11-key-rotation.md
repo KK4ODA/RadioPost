@@ -3,11 +3,11 @@
 | | |
 |---|---|
 | **Status** | Accepted (the author, 2026-12-24, Phase 2 of the post office resilience plan); being built |
-| **Version** | 0.3.0 |
+| **Version** | 0.4.0 |
 | **Updated** | 2026-12-25 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
-| **Follows** | [RP-1](../../spec/rp-0001-identity.md) §5, §7.2 to §7.5, §8; [RP-5](../../spec/rp-0005-post-office-api.md) §4.1, §4.2 |
+| **Follows** | [RP-1](../../spec/rp-0001-identity.md) §5, §7.2 to §7.5, §8; [RP-5](../../spec/rp-0005-post-office-api.md) §3.2, §4.1, §4.2, §6.2 |
 
 A post office replaces its signing key when someone may hold a copy, and revokes the old key when
 it was stolen. RP-1 §7.4 and §8 have said how since 1.0.0; until this work the post office could do
@@ -85,11 +85,62 @@ test post office by a plain `http://` URL, which RP-1 §7.1 ignores in DNS. G-12
 planted faults: a post office that ignores a revoked key's ID, and a gateway that keeps the key
 but not the revocation list.
 
-## 5. Still to build
+## 5. Enrolling again without a code (K3), built and awaiting the author
 
+This changes what a post office trusts, so it is on a branch of its own
+(`claude/reissue-after-revocation`) until the author decides. RP-5 1.13.0 §3.2 has the rule.
 
-* **Enrolling again without a code** (K3). This changes what the post office trusts, so it waits on
-  a branch with a recommendation for the author.
+**What it must do.** After the operators replace a stolen key and revoke it, every user whose
+credential the stolen key signed gets a credential signed by the new key without a code, and
+nobody else gets one:
+
+* **R1.** A credential the post office issued with the revoked key renews, through the device's own
+  login, once, with no operator.
+* **R2.** A credential the revoked key signed that the post office never issued (the thief's) is
+  refused, and so is one changed in any field: serial, address, callsign, device key, flags, or
+  expiry.
+* **R3.** A credential of a revoked device, or a revoked serial, is refused, whichever key signed it.
+* **R4.** The token such a login gives serves renewal alone.
+* **R5.** A client renews by itself within the hour, not in its credential's last month.
+
+**How it is built.** The post office already keeps a record of every credential it issued
+(`state.credentials`, RP-5 §7.4). At `POST /auth/token`, a credential refused as revoked because its
+key is in the post office's own `kids` is checked again without that key revoked, and taken when
+the record of its serial names the same address, callsign, device key, flags and expiry
+(`PostOffice::renewable_after_revocation`). The device's login signature is checked as for any
+login. The token carries `renew_only`, and every request but `POST /credentials` is answered
+`credential-revoked`. The client (`renewal::key_withdrawn`) renews when its post office no longer
+lists the key that signed its credential among the keys it follows, or its revocation list names
+it; the revocation list is read unchecked there, since the new key signed it and the worst a false
+one does is a renewal early. The panel's hourly round follows the keys first, then renews.
+
+**Why the record and the device's signature are enough.** A thief with the stolen key alone makes
+credentials that are in no record (R2). A thief who also took `state.json` has the records but not
+the devices' private keys, and every login is signed by the device. A server broken into is not
+trusted with its own state: the operators restore a backup made before the break-in, then replace
+and revoke the key (the server guide's *A stolen key*), so a record the intruder added is gone.
+
+**Tested.** `postoffice/tests/keys.rs`: R1, R2 (a serial not issued, another device key), R3 (the
+device revoked), R4 (`GET /settings` refused), and the renewed credential signed by the new key.
+A planted fault that skips the record check fails it. `app/client/tests/online.rs`
+`a_home_renews_at_once_when_its_post_office_revokes_the_key_that_signed_it`: R5 with no DNS (the
+revocation list names the key), the home holding only the new key after, the gateway list checked.
+A planted fault that refuses the renewal fails it.
+
+**Not done.**
+
+* **By radio.** A gateway passes a user's credential to the post office, which refuses it
+  (`credential-revoked`); the user renews once over the Internet. Renewal by radio for such a
+  credential would let a gateway's session carry a renewal-only login: left out until asked for.
+* **Test vectors.** `rpref/po.py` and `vectors/api-account.json` have no case for it yet; they are
+  owed with the merge.
+* **The tester.** G-12 checks only that such a credential is refused at a gateway; a client test
+  for R5 in conformance mode is owed with the merge.
+
+**Recommendation.** Merge it. The other way is to email a code to every account (`codes --all`,
+not built): each user types it, and a user away from email is cut off. This way costs the users
+nothing, and trusts nothing the post office did not already hold: its own record and the devices'
+signatures.
 
 ## Change log
 
@@ -98,3 +149,4 @@ but not the revocation list.
 | 0.1.0 | 2026-12-24 | First version: the criteria, and the post office's side built (`radiopost-po key`, former and revoked keys, `check`). |
 | 0.2.0 | 2026-12-25 | §3: the client follows its post office's keys (K2), RP-1 1.5.0 §7.3. |
 | 0.3.0 | 2026-12-25 | §4: the conformance case G-12 (K4). |
+| 0.4.0 | 2026-12-25 | §5: renewal after a revoked key (K3), RP-5 1.13.0 §3.2, built on a branch awaiting the author. |

@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.127.0 |
+| **Version** | 1.128.0 |
 | **Updated** | 2026-12-25 |
 | **Describes** | RadioPost 0.1.0-beta.82 |
 | **Licence** | CC BY 4.0 |
@@ -571,6 +571,10 @@ Your credential lasts 90 days. In its last month RadioPost renews it by itself: 
 while its window is open, listening for P2P calls or not, or during a call to a gateway. The log at
 the bottom says when it did, or why it could not. **Renew credential**, in Setup, renews it at
 once.
+
+If your post office's key is ever stolen, its operators replace it and revoke the old one.
+RadioPost then renews your credential within the hour, under the new key, with no code to type.
+It needs the Internet once for that: until then, a gateway refuses your calls.
 
 If it ever runs out, Setup says so in red. Ask your operator for a new code and click **Enroll
 again with a new code**.
@@ -4521,3 +4525,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.125.0 | 2026-12-24 | Section 21: a station's gateway answers its local link on the station's Wi-Fi (port 8623), and a laptop there calls it with no radio. Section 5.7 points to it. |
 | 1.126.0 | 2026-12-24 | Section 21, *Users reading their mail at the station's computer*: Setup's **Share this computer**, *Who is using RadioPost?* with a passcode for each account, **Sign out**, **Add a user here**, and what a passcode protects. |
 | 1.127.0 | 2026-12-25 | Section 37, *unknown-post-office*: RadioPost learns its post office's new key by itself and drops one no longer listed; a key added with `radiopost trust` stays. |
+| 1.128.0 | 2026-12-25 | Section 5.4: after the post office revokes a stolen key, RadioPost renews the credential within the hour with no code. |

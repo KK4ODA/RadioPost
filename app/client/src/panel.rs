@@ -1175,11 +1175,13 @@ impl Panel {
                 if accounts::locked(&c.home) {
                     continue;
                 }
-                if let Some(line) = self.renew_now(&c.home, said.entry(c.id).or_default()) {
+                // the keys first: a credential signed by a key they drop is renewed in the same
+                // hour (RP-5 §3.2, renewal::key_withdrawn)
+                if let Some(line) = trust_own_post_office(&c.home) {
                     radiopost::logfile::line(&line);
                     lock(&self.activity).log.push(line);
                 }
-                if let Some(line) = trust_own_post_office(&c.home) {
+                if let Some(line) = self.renew_now(&c.home, said.entry(c.id).or_default()) {
                     radiopost::logfile::line(&line);
                     lock(&self.activity).log.push(line);
                 }
@@ -1270,7 +1272,9 @@ impl Panel {
             return None;
         };
         let now = now();
-        if !crate::renewal::due(me.expires, now, self.renewal.within) {
+        if !crate::renewal::due(me.expires, now, self.renewal.within)
+            && !Store::open(home).is_ok_and(|s| crate::renewal::key_withdrawn(&s))
+        {
             return None;
         }
         let Ok(result) = self.renew(home) else {

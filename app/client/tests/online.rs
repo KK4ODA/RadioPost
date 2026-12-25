@@ -422,6 +422,83 @@ fn a_home_follows_its_post_offices_new_key_and_drops_the_revoked_one() {
     radiopost(&home, &["gateways", "--refresh"]).expect("still checks");
 }
 
+/// RP-5 §3.2, design 11 K3: the post office's key is stolen, so it takes a new one and revokes
+/// the old at once. The home, whose credential the old key signed, sees the key withdrawn and
+/// renews it with that credential, with no code, and then holds the new key alone.
+#[test]
+fn a_home_renews_at_once_when_its_post_office_revokes_the_key_that_signed_it() {
+    let dir = scratch("stolen-key");
+    let (running, base, old) = post_office(&dir.join("po"));
+    let (_, answer) = running.admin(
+        "POST",
+        "/code",
+        json!({"address": "wd5ema@test.example", "operator": "WD5EMA",
+               "flags": ["send", "receive"]})
+        .to_string()
+        .as_bytes(),
+    );
+    let code = serde_json::from_str::<serde_json::Value>(&answer).expect("JSON")["code"]
+        .as_str()
+        .expect("a code")
+        .to_owned();
+    let home = dir.join("home");
+    radiopost(
+        &home,
+        &[
+            "enroll",
+            "--address",
+            "wd5ema@test.example",
+            "--operator",
+            "WD5EMA",
+            "--code",
+            &code,
+            "--post-office",
+            &base,
+        ],
+    )
+    .expect("enrolled");
+    let store = || Store::open(&home).expect("home");
+    assert!(
+        !radiopost_client::renewal::key_withdrawn(&store()),
+        "nothing withdrawn yet"
+    );
+
+    let (status, answer) = running.admin("POST", "/keys", br#"{"new": true}"#);
+    assert_eq!(status, 200, "{answer}");
+    let old_kid = radiopost::cbor::hex(&radiopost::crypto::kid(
+        &<[u8; 32]>::try_from(radiopost_client::store::unhex(&old).expect("hex"))
+            .expect("32 bytes"),
+    ));
+    let (status, answer) = running.admin(
+        "POST",
+        "/keys",
+        json!({"revoke": old_kid}).to_string().as_bytes(),
+    );
+    assert_eq!(status, 200, "{answer}");
+
+    assert!(
+        radiopost_client::renewal::key_withdrawn(&store()),
+        "the revocation list names the key"
+    );
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("a clock")
+        .as_secs();
+    let renewed = radiopost_client::renewal::renew_if_due(&store(), now, 0)
+        .expect("renewed with the revoked key's credential")
+        .expect("due though months are left");
+    assert!(renewed.contains("wd5ema@test.example"), "{renewed}");
+    let trust = store().trust().expect("trust");
+    let held: Vec<String> = trust.keys["test.example"]
+        .iter()
+        .map(|k| radiopost::cbor::hex(&k.public))
+        .collect();
+    assert_eq!(held.len(), 1, "{held:?}");
+    assert_ne!(held[0], old, "the new key alone");
+    assert!(!radiopost_client::renewal::key_withdrawn(&store()));
+    radiopost(&home, &["gateways", "--refresh"]).expect("the list checks with the new key");
+}
+
 #[test]
 fn a_device_adds_another_with_a_grant() {
     let dir = scratch("grant");
