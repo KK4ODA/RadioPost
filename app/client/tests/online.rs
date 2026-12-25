@@ -372,7 +372,7 @@ fn a_home_follows_its_post_offices_new_key_and_drops_the_revoked_one() {
         keys.sort();
         keys
     };
-    assert_eq!(held(), [old.clone()]);
+    assert_eq!(held(), std::slice::from_ref(&old));
 
     let (status, answer) = running.admin("POST", "/keys", br#"{"new": true}"#);
     assert_eq!(status, 200, "{answer}");
@@ -399,7 +399,7 @@ fn a_home_follows_its_post_offices_new_key_and_drops_the_revoked_one() {
 
     // before: the list, signed by the new key, does not check against the old key alone
     assert!(radiopost(&home, &["gateways", "--refresh"]).is_err());
-    assert_eq!(held(), [old.clone()]);
+    assert_eq!(held(), std::slice::from_ref(&old));
     // the renewal is signed with the new key, which anchors the info document listing both
     radiopost(&home, &["renew"]).expect("renewed with the old credential");
     radiopost(&home, &["gateways", "--refresh"]).expect("the list checks after the new key");
@@ -414,7 +414,11 @@ fn a_home_follows_its_post_offices_new_key_and_drops_the_revoked_one() {
     );
     assert_eq!(status, 200, "{answer}");
     radiopost(&home, &["renew"]).expect("renewed with the new key");
-    assert_eq!(held(), [new.clone()], "the revoked key dropped");
+    assert_eq!(
+        held(),
+        std::slice::from_ref(&new),
+        "the revoked key dropped"
+    );
     radiopost(&home, &["gateways", "--refresh"]).expect("still checks");
 }
 

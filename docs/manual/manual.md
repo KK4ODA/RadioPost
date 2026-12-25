@@ -5,8 +5,8 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.126.0 |
-| **Updated** | 2026-12-24 |
+| **Version** | 1.127.0 |
+| **Updated** | 2026-12-25 |
 | **Describes** | RadioPost 0.1.0-beta.82 |
 | **Licence** | CC BY 4.0 |
 
@@ -4145,7 +4145,7 @@ These notes follow the US rules (Part 97). Check your own country's.
 | *the other station sent ERROR …* | The other station refused something. The text says what. |
 | *Set the radio to … MHz USB by hand: your modem cannot change the frequency* | Aether keys this radio without CAT and cannot set its dial. Turn the radio to that dial. To let Aether set it, key the radio by CAT in Aether's Setup, step 2. |
 | *Set the radio to … MHz FM by hand: your modem cannot change the frequency* | The same, on an FM channel (Aether FM, VARA FM). |
-| *refused the other station: unknown-post-office (this computer trusts no key for its post office; …)* | The station you called, or that called you, has a credential from a post office this computer has no key for, usually because its DNS lookups fail. For your own post office RadioPost fetches the key from the post office's address you enrolled at, when you enroll and every hour while it runs; the log says *…'s key trusted from its info document*. For another post office, or if that fails, run `radiopost trust DOMAIN KEY` with the key the post office's DNS record gives, then call again. |
+| *refused the other station: unknown-post-office (this computer trusts no key for its post office; …)* | The station you called, or that called you, has a credential from a post office this computer has no key for, usually because its DNS lookups fail. For your own post office RadioPost fetches the key from the post office's address you enrolled at, when you enroll and every hour while it runs; the log says *…'s key trusted from its info document*. When your post office takes a new key, RadioPost learns it at its next renewal check and drops a key the post office no longer lists; the log says *…'s keys updated from DNS and its info document*. For another post office, or if that fails, run `radiopost trust DOMAIN KEY` with the key the post office's DNS record gives, then call again. A key added that way stays until you remove it. |
 | *Could not tune the radio to … MHz: … busy …* | A session is up on the station, yours or another program's. Pick the channel again when it has ended. |
 | **Tuner tone** refused | Aether keys no tone while the channel is in use, or while its rules forbid it there. Wait, or check the dial. |
 | *… is a gateway: it takes gateway calls, not P2P calls. For P2P, call the station's own callsign, …* | You chose **P2P (another client's station)** and typed a listed gateway's callsign. Click the message's **Call** button, or type the operator's own callsign ([section 10](#10-station-to-station)). |
@@ -4520,3 +4520,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.124.0 | 2026-12-24 | Section 5.7: **A station near me** in Getting started. Section 21: a station is named `radiopost-station.local` unless the operator types another, and announces itself on its networks. Figure 4 retaken. |
 | 1.125.0 | 2026-12-24 | Section 21: a station's gateway answers its local link on the station's Wi-Fi (port 8623), and a laptop there calls it with no radio. Section 5.7 points to it. |
 | 1.126.0 | 2026-12-24 | Section 21, *Users reading their mail at the station's computer*: Setup's **Share this computer**, *Who is using RadioPost?* with a passcode for each account, **Sign out**, **Add a user here**, and what a passcode protects. |
+| 1.127.0 | 2026-12-25 | Section 37, *unknown-post-office*: RadioPost learns its post office's new key by itself and drops one no longer listed; a key added with `radiopost trust` stays. |
