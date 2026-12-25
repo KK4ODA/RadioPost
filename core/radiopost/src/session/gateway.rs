@@ -93,6 +93,11 @@ pub trait Upstream {
     fn placement(&mut self, _serial: u64) -> Option<Vec<u8>> {
         None
     }
+    /// In a post office link (RP-7 §4.5): the session record of the message with this serial,
+    /// which goes in its `MSG` key 7; without one the message is not sent.
+    fn link_proof(&mut self, _serial: u64) -> Option<Proof> {
+        None
+    }
     /// In a forwarding session: the post office keys and revocation lists the partner holds, which
     /// each `PROOF`'s credential is checked with (RP-7 §3.3).
     fn trust(&mut self) -> Trust {
@@ -403,6 +408,11 @@ struct Forwarding {
     refused: Vec<(Vec<ContentId>, ErrorCode)>,
     /// Credentials that verified in this session's `PROOF`s, found by hash after.
     credentials: Vec<Vec<u8>>,
+    /// A post office link (RP-7 §4.5, `HELLO` role 2): the caller is another post office's
+    /// gateway, whose messages must name a recipient at one of `domains`.
+    link: bool,
+    /// The domains of the post office behind this gateway, from its store's answer.
+    domains: Vec<String>,
 }
 
 /// The gateway's side of one session.
@@ -411,8 +421,11 @@ pub struct Gateway {
     upstreams: Upstreams,
     partners: Option<Partners>,
     applications: Option<Applications>,
-    /// A forwarding session (RP-7 §2): the caller is a gateway, `HELLO` role 1.
+    /// A forwarding session (RP-7 §2): the caller is a gateway, `HELLO` role 1; or a post office
+    /// link (RP-7 §4.5), role 2.
     forwarding: Option<Forwarding>,
+    /// The store a post office link is answered from, by the caller's callsign (RP-7 §4.5).
+    links: Option<Partners>,
     third_party: ThirdParty,
     upstream: Option<Box<dyn Upstream + Send>>,
     stream: Deframer,
@@ -467,6 +480,21 @@ fn entry_of(e: &Json) -> Option<(WaitingEntry, bool)> {
     ))
 }
 
+/// The caller's post office keys from `HELLO` keys 16 and 17, for the store to keep by
+/// fingerprint (RP-3 §5.1).
+fn offered_keys(hello: &Value, request: &mut Json) {
+    let keys: Vec<Json> = hello
+        .get(16)
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_bytes)
+        .map(|k| Json::String(base64url::encode(k)))
+        .collect();
+    request["keys"] = Json::Array(keys);
+    request["keys_held"] = Json::Bool(hello.get(17) == Some(&Value::Bool(true)));
+}
+
 impl Gateway {
     /// A gateway ready for a caller's `HELLO`. `upstreams` finds a domain's post office;
     /// `third_party` says whether a callsign may be offered third-party mail (RP-6 §5.1).
@@ -476,6 +504,7 @@ impl Gateway {
             cfg,
             upstreams,
             partners: None,
+            links: None,
             applications: None,
             forwarding: None,
             third_party,
@@ -501,6 +530,17 @@ impl Gateway {
     #[must_use]
     pub fn with_partner(mut self, partners: Partners) -> Gateway {
         self.partners = Some(partners);
+        self
+    }
+
+    /// The same gateway answering post office links too (RP-7 §4.5): `links` gives the store of
+    /// its own post office's links, by the calling gateway's callsign. That store checks the
+    /// caller's credential with the keys it keeps by fingerprint (RP-1 §7.6), answers `keys`,
+    /// `keys_held` and `domains`, and takes the records whole as its post office's `POST
+    /// /relayed` (RP-5 §5.10).
+    #[must_use]
+    pub fn with_office_links(mut self, links: Partners) -> Gateway {
+        self.links = Some(links);
         self
     }
 
@@ -768,6 +808,13 @@ impl Gateway {
             Some(0) => {}
             // a forwarding session (RP-7 §2), answered by a gateway with partners
             Some(1) if self.partners.is_some() => self.forwarding = Some(Forwarding::default()),
+            // a post office link (RP-7 §4.5), answered by a gateway with links
+            Some(2) if self.links.is_some() => {
+                self.forwarding = Some(Forwarding {
+                    link: true,
+                    ..Forwarding::default()
+                });
+            }
             _ => return self.fail(ErrorCode::RefusedByPolicy),
         }
         // the operator's refusals, by what the statement says (RP-3 §5.1 keys 3 and 4)
@@ -817,6 +864,39 @@ impl Gateway {
             return self.challenge();
         }
         self.open(signature.as_deref(), None);
+    }
+
+    /// RP-5 §5.2's request to open the session, with a link's offered keys (RP-3 §5.1).
+    fn open_request(
+        &self,
+        hello: &Value,
+        stmt: &Statement,
+        signature: Option<&[u8]>,
+        cred: &[u8],
+        link: bool,
+    ) -> Json {
+        let partials: Vec<Json> = listed_pairs(hello.get(11))
+            .iter()
+            .map(|(id, offset)| json!({"id": id.text(), "offset": offset}))
+            .collect();
+        let mut request = json!({
+            "statement": base64url::encode(&stmt.encode()),
+            "signature": base64url::encode(signature.unwrap_or_default()),
+            "credential": base64url::encode(cred),
+            "started": self.cfg.time,
+            "gateway_session": crate::cbor::hex(&self.cfg.session_id),
+            "cursor": hello.get(9).and_then(Value::as_u64).unwrap_or(0),
+        });
+        if !partials.is_empty() {
+            request["partials"] = Json::Array(partials);
+        }
+        if self.caller_caps.renew {
+            request["renew"] = Json::Bool(true);
+        }
+        if link {
+            offered_keys(hello, &mut request);
+        }
+        request
     }
 
     /// RP-5 §5.2: the session opened at the user's post office, which checks the credential and
@@ -877,27 +957,16 @@ impl Gateway {
             messages: offers.clone(),
             form,
         };
-        let partials: Vec<Json> = listed_pairs(hello.get(11))
-            .iter()
-            .map(|(id, offset)| json!({"id": id.text(), "offset": offset}))
-            .collect();
-        let mut request = json!({
-            "statement": base64url::encode(&stmt.encode()),
-            "signature": base64url::encode(signature.unwrap_or_default()),
-            "credential": base64url::encode(&cred),
-            "started": self.cfg.time,
-            "gateway_session": crate::cbor::hex(&self.cfg.session_id),
-            "cursor": hello.get(9).and_then(Value::as_u64).unwrap_or(0),
-        });
-        if !partials.is_empty() {
-            request["partials"] = Json::Array(partials);
-        }
-        if self.caller_caps.renew {
-            request["renew"] = Json::Bool(true);
-        }
+        let link = self.forwarding.as_ref().is_some_and(|f| f.link);
+        let request = self.open_request(&hello, &stmt, signature, &cred, link);
         let domain = body.domain();
         // a forwarding session is answered from the partner's own store (RP-7 §2)
-        let found = match (self.forwarding.as_mut(), self.partners.as_mut()) {
+        let partners = if link {
+            self.links.as_mut()
+        } else {
+            self.partners.as_mut()
+        };
+        let found = match (self.forwarding.as_mut(), partners) {
             (Some(f), Some(partners)) => {
                 f.caller.clone_from(&body.operator);
                 f.offered.clone_from(&offers);
@@ -1046,6 +1115,20 @@ impl Gateway {
             (11, Value::Bool(online)),
             (12, Value::Bool(true)),
         ]);
+        let welcome = match self.forwarding.as_mut() {
+            Some(f) if f.link => {
+                f.domains = answer
+                    .get("domains")
+                    .and_then(Json::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Json::as_str)
+                    .map(str::to_owned)
+                    .collect();
+                link_keys(&welcome, answer)
+            }
+            _ => welcome,
+        };
         let mut pdus = vec![welcome];
         if let Some(renewed) = answer
             .get("credential")
@@ -1113,14 +1196,22 @@ impl Gateway {
         let Ok(message) = Message::from_air(&air) else {
             return Vec::new();
         };
-        // a forward item goes with its placement, or not at all (RP-7 §4.3)
-        let placement = if self.forwarding.is_some() {
-            let Some(p) = up.placement(listed.serial) else {
-                return Vec::new();
-            };
-            Some(p)
-        } else {
-            None
+        // a forward item goes with its placement, or not at all (RP-7 §4.3); a message in a
+        // post office link with its session record (RP-7 §4.5)
+        let extra = match &self.forwarding {
+            Some(f) if f.link => {
+                let Some(record) = up.link_proof(listed.serial) else {
+                    return Vec::new();
+                };
+                Some((7, forwarding::link_proof_value(&record)))
+            }
+            Some(_) => {
+                let Some(p) = up.placement(listed.serial) else {
+                    return Vec::new();
+                };
+                Some((6, Value::Bytes(p)))
+            }
+            None => None,
         };
         // the post office's air form, as it made it once (RP-5 §5.3)
         let out = Outgoing { message, air };
@@ -1132,10 +1223,10 @@ impl Gateway {
             piece,
             (!listed.local).then_some(listed.serial),
         );
-        match placement {
-            Some(p) => pdus
+        match extra {
+            Some((key, value)) => pdus
                 .into_iter()
-                .map(|m| with_key(&m, 6, Value::Bytes(p.clone())))
+                .map(|m| with_key(&m, key, value.clone()))
                 .collect(),
             None => pdus,
         }
@@ -1157,7 +1248,12 @@ impl Gateway {
             .chain(&f.credentials)
             .cloned()
             .collect();
-        match forwarding::check_proof(pdu, &f.caller, &self.cfg.callsign, &held, &trust) {
+        let checked = if f.link {
+            forwarding::check_link_proof(pdu, &f.caller, &self.cfg.callsign, &trust, false)
+        } else {
+            forwarding::check_proof(pdu, &f.caller, &self.cfg.callsign, &held, &trust)
+        };
+        match checked {
             Ok(checked) => {
                 // kept, so that a later PROOF may send its hash (RP-7 §3.2)
                 if !held.contains(&checked.credential) {
@@ -1191,10 +1287,15 @@ impl Gateway {
         };
         let id = message.content_id();
         let from = message.from().unwrap_or_default();
-        if f.taken.iter().any(|r| {
+        if let Some(r) = f.taken.iter().find(|r| {
             r.statement.messages.contains(&id) && address::same(&r.statement.address, from)
         }) {
-            return Ok(());
+            // a post office link carries mail for this post office's users only (RP-7 §4.5)
+            return if f.link {
+                forwarding::check_link_message(message, &r.statement, &f.domains)
+            } else {
+                Ok(())
+            };
         }
         Err(f
             .refused
@@ -1450,6 +1551,25 @@ fn with_key(pdu: &Value, key: i64, value: Value) -> Value {
     let mut entries = pdu.as_map().map(<[_]>::to_vec).unwrap_or_default();
     entries.push((Value::int(key), value));
     Value::Map(entries)
+}
+
+/// A post office link's `WELCOME` with the keys of this gateway's post office (RP-3 §5.2 keys 16
+/// and 17), as its store answered them.
+fn link_keys(welcome: &Value, answer: &Json) -> Value {
+    let keys: Vec<Value> = answer
+        .get("keys")
+        .and_then(Json::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|k| base64url::decode(k.as_str()?))
+        .map(Value::Bytes)
+        .collect();
+    let held = answer.get("keys_held").and_then(Json::as_bool) == Some(true);
+    with_key(
+        &with_key(welcome, 16, Value::Array(keys)),
+        17,
+        Value::Bool(held),
+    )
 }
 
 /// `HELLO` with the full credential in place of its hash.

@@ -237,6 +237,24 @@ pub enum Event {
     /// The partner took these session records (RP-7 §3.3, `RECEIPT` key 4): the caller lets them
     /// go (RP-7 §3.5).
     Records(Vec<[u8; 12]>),
+    /// A post office link's `WELCOME` (RP-3 §5.2 keys 16 and 17, RP-7 §4.5): the partner's post
+    /// office keys kept because their fingerprints were typed (RP-1 §7.6), and whether the
+    /// partner now holds this post office's keys, so that the next call may leave them out.
+    LinkKeys {
+        /// The keys kept, to add to those held for the partner's domain.
+        kept: Vec<[u8; 32]>,
+        /// The partner holds this post office's keys.
+        held: bool,
+    },
+    /// A message from the partner's post office in a post office link, its record checked (RP-7
+    /// §4.5) and delivered into this post office by [`client::OfficeLink`]'s `deliver`: it is in
+    /// the next `RECEIPT`.
+    Relayed {
+        /// The message.
+        message: Message,
+        /// Its air form as it arrived.
+        air: Vec<u8>,
+    },
     /// A whole message arrived and checked (RP-2 §3), with its serial when it had one. It is in
     /// the next `RECEIPT`: the program stores it durably before that is sent (RP-3 §5.4).
     Received {

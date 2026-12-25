@@ -132,6 +132,7 @@ impl Running {
                 office.config.key = key;
             }
             office.config.trust = crate::serve::trust_of(&settings, &office.config.key);
+            office.know_fingerprints(crate::serve::fingerprints_of(&settings));
             drop(office);
             self.set_settings(settings);
         }

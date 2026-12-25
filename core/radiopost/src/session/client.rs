@@ -69,6 +69,39 @@ pub struct Forwarding {
     pub trust: Trust,
 }
 
+/// What a gateway brings to a post office link besides a forwarding session's (RP-7 §4.5): the
+/// partner's post office, the keys it is known by, its own post office's keys to offer, and where
+/// the partner's messages go.
+pub struct OfficeLink {
+    /// The partner's post office domain, under which kept keys are held.
+    pub partner_domain: String,
+    /// The fingerprints of the partner's post office keys its operator typed (RP-1 §7.6).
+    pub typed: Vec<String>,
+    /// Its own post office's keys, sent in `HELLO` key 16 until the partner holds them.
+    pub offer: Vec<[u8; 32]>,
+    /// It holds the partner's post office keys (`HELLO` key 17).
+    pub keys_held: bool,
+    /// Its own post office's domains: a message from the partner names a recipient at one.
+    pub domains: Vec<String>,
+    /// Delivers a message from the partner, its record checked, into its own post office (RP-5
+    /// §5.10). The message is listed `complete` only when this answers `Ok` (taken or already
+    /// held); its error code fails it otherwise.
+    pub deliver: Deliver,
+}
+
+/// [`OfficeLink`]'s delivery into the gateway's own post office: the record checked, the message,
+/// its air form, and the partner's post office keys the session holds (those it came with and
+/// those kept from `WELCOME`), which the post office checks the record with too.
+pub type Deliver = Box<
+    dyn FnMut(
+            &forwarding::Checked,
+            &crate::message::Message,
+            &[u8],
+            &[[u8; 32]],
+        ) -> Result<(), ErrorCode>
+        + Send,
+>;
+
 /// Which waiting messages to ask for, from those that will not come unasked, by content ID: a
 /// local message has no serial (RP-7 §4.4). The client cannot stop to ask its user mid-turn, so
 /// this is the user's standing choice (for example: everything up to some size, or what the user
@@ -109,6 +142,8 @@ enum FilesAsked {
 pub struct Client {
     /// A forwarding session (RP-7 §2): the records to send and the keys to check placements.
     forwarding: Option<Forwarding>,
+    /// A post office link (RP-7 §4.5), with [`Client::office_link`].
+    link: Option<OfficeLink>,
     /// The offers the other station declined in `WELCOME`, with their codes.
     declined: Vec<(ContentId, u64)>,
     hello_proof: Option<Proof>,
@@ -153,6 +188,7 @@ impl Client {
         let inbound = Inbound::resume(&cfg.partials);
         Ok(Client {
             forwarding: None,
+            link: None,
             declined: Vec::new(),
             hello_proof: None,
             challenged: None,
@@ -189,6 +225,16 @@ impl Client {
         self
     }
 
+    /// The same, as a post office link (RP-7 §4.5, `HELLO` role 2): `forwarding` holds the
+    /// records to send (without pickups) and the keys held, to which the partner's keys kept by
+    /// fingerprint are added for the session.
+    #[must_use]
+    pub fn office_link(mut self, forwarding: Forwarding, link: OfficeLink) -> Self {
+        self.forwarding = Some(forwarding);
+        self.link = Some(link);
+        self
+    }
+
     fn statement(&self, form: Form) -> Statement {
         Statement {
             address: self.me.address.clone(),
@@ -217,7 +263,7 @@ impl Client {
                 1,
                 Value::Array(vec![Value::Uint(VERSION), Value::Uint(VERSION)]),
             ),
-            (2, Value::Uint(u64::from(self.forwarding.is_some()))),
+            (2, Value::Uint(self.role())),
             (3, Value::text(&self.me.address)),
             (4, Value::text(&self.me.operator)),
             (5, Value::text(&self.cfg.called)),
@@ -241,6 +287,11 @@ impl Client {
             });
             entries.push((11, Value::Array(partials.collect())));
         }
+        if let Some(link) = &self.link {
+            let keys = link.offer.iter().map(|k| Value::bytes(k)).collect();
+            entries.push((16, Value::Array(keys)));
+            entries.push((17, Value::Bool(link.keys_held)));
+        }
         if self.cfg.credential_cached {
             entries.push((14, Value::bytes(&credential::hash(&self.cfg.credential))));
         } else {
@@ -249,6 +300,15 @@ impl Client {
         self.state = State::Welcome;
         self.waiting_reply = true;
         transmission(&[Value::int_map(entries)])
+    }
+
+    /// RP-3 §5.1 `role`: 0 a client, 1 a forwarding session, 2 a post office link.
+    fn role(&self) -> u64 {
+        match (&self.link, &self.forwarding) {
+            (Some(_), _) => 2,
+            (None, Some(_)) => 1,
+            (None, None) => 0,
+        }
     }
 
     /// Bytes the link delivered. Returns what happened.
@@ -346,6 +406,9 @@ impl Client {
         match pdu.get(0).and_then(Value::as_u64) {
             Some(kind::WELCOME) if self.state == State::Welcome => self.welcome(pdu),
             Some(kind::MSG) if self.state == State::Exchange => match self.take_msg(pdu) {
+                Some(Ok((_, message, air))) if self.link.is_some() => {
+                    self.relayed(pdu, message, air);
+                }
                 Some(Ok((serial, message, air))) if self.forwarding.is_some() => {
                     self.placed(pdu, serial, message, air);
                 }
@@ -476,6 +539,24 @@ impl Client {
             .filter_map(WaitingEntry::from_value)
             .collect();
         let mut peer_account = None;
+        if let Some(link) = &self.link {
+            // the partner's post office keys, kept by the fingerprints typed (RP-1 §7.6)
+            let offered: Vec<[u8; 32]> = pdu
+                .get(16)
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|k| k.as_bytes()?.try_into().ok())
+                .collect();
+            let kept = forwarding::keep_keys(&offered, &link.typed, &[]);
+            if let Some(f) = self.forwarding.as_mut() {
+                f.trust = forwarding::trust_with(&f.trust, &link.partner_domain, &kept);
+            }
+            self.events.push(Event::LinkKeys {
+                kept,
+                held: pdu.get(17) == Some(&Value::Bool(true)),
+            });
+        }
         if let Some(trust) = &self.cfg.station {
             // RP-3 §5.2: keys 13 and 15 are absent from a gateway's WELCOME, and only from it
             if pdu.get(13).is_none() && pdu.get(15).is_none() {
@@ -608,6 +689,52 @@ impl Client {
             credential: cred.to_vec(),
         };
         Ok((body, (time, proof)))
+    }
+
+    /// A message from the partner's post office (RP-7 §4.5): its record in `MSG` key 7 checked with
+    /// the partner in the caller's place, its recipients against this post office's domains, then
+    /// delivered into this post office; `complete` only once that took it.
+    fn relayed(&mut self, pdu: &Value, message: crate::message::Message, air: Vec<u8>) {
+        let id = message.content_id();
+        let result = match (&mut self.link, &self.forwarding) {
+            (Some(link), Some(f)) => pdu
+                .get(7)
+                .ok_or(ErrorCode::Malformed)
+                .and_then(|record| {
+                    forwarding::check_link_proof(
+                        record,
+                        &self.cfg.called,
+                        &self.me.operator,
+                        &f.trust,
+                        true,
+                    )
+                })
+                .and_then(|checked| {
+                    forwarding::check_link_message(&message, &checked.statement, &link.domains)?;
+                    let held: Vec<[u8; 32]> = f
+                        .trust
+                        .keys
+                        .get(&link.partner_domain.to_ascii_lowercase())
+                        .into_iter()
+                        .flatten()
+                        .map(|k| k.public)
+                        .collect();
+                    (link.deliver)(&checked, &message, &air, &held)
+                }),
+            _ => Err(ErrorCode::Internal),
+        };
+        match result {
+            Ok(()) => {
+                self.progress.received(id, true);
+                self.receipts.complete.push(id);
+                self.events.push(Event::Relayed { message, air });
+            }
+            Err(code) => {
+                self.progress.received(id, false);
+                self.receipts.failed.push((id, code));
+                self.events.push(Event::Failed { id, code });
+            }
+        }
     }
 
     /// A forward item, whole: held when its placement checks (RP-7 §4.3), failed otherwise.

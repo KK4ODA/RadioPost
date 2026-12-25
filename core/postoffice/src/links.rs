@@ -14,7 +14,12 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Value as Json, json};
 
-use crate::office::PostOffice;
+use radiopost::cbor::Value;
+use radiopost::forwarding;
+use radiopost::message::{Message, key};
+use radiopost::{ErrorCode, base64url};
+
+use crate::office::{PostOffice, Response, problem, refused};
 
 /// How long mail for a linked domain waits for the Internet before it goes by radio: 15 minutes
 /// (decision D4 of the design; the same as RP-7 §4.1's cut-off).
@@ -197,9 +202,26 @@ impl PostOffice {
     /// any more is told each link it held is gone (a `link` item with no window).
     pub(crate) fn place_links(&mut self) {
         let mut wanted: Vec<(String, String, Json)> = Vec::new();
+        let trust = self.trust();
+        let own: Vec<String> = vec![base64url::encode(
+            &self.config.key.verifying_key().to_bytes(),
+        )];
         for l in &self.state.radio_links {
+            // what the gateway needs on the air (RP-3 §5.1, §5.2 keys 16 and 17): the keys this
+            // post office holds for the other, the fingerprints its operator typed to check
+            // offered ones with, its own key to offer, and its own domains
+            let held: Vec<String> = trust
+                .keys
+                .get(&l.domain)
+                .into_iter()
+                .flatten()
+                .map(|k| base64url::encode(&k.public))
+                .collect();
             let item = json!({"kind": "link", "domain": l.domain, "partner": l.partner,
-                              "window": l.window.json()});
+                              "window": l.window.json(),
+                              "fingerprints": self.fingerprints_of(&l.domain),
+                              "partner_keys": held, "keys": own,
+                              "domains": self.config.domains});
             wanted.push((l.gateway.clone(), l.domain.clone(), item));
         }
         let mut gone: Vec<(String, String)> = Vec::new();
@@ -313,6 +335,217 @@ impl PostOffice {
         }
     }
 
+    /// RP-5 §5.10, `POST /relayed`: messages another post office's users sent, each with its
+    /// sender's session record, handed in by this post office's gateway from a post office link
+    /// (RP-7 §4.5). Each is checked as RP-7 §3.3 and §4.5 say, then filed for this post
+    /// office's accounts that it names, once: a content ID filed before, by either road, is
+    /// `duplicate`.
+    pub(crate) fn relayed(&mut self, body: &Json) -> Response {
+        self.relayed_from(body, None)
+    }
+
+    /// RP-5 §5.10 over the Internet: `POST /relayed` with `Authorization: RadioPost-JWS <jws>`,
+    /// a JWS over the body's SHA-256 (hex) and the time, signed by a key this post office holds
+    /// for the sending post office (RP-1 §7.5). `raw` is the body as it came. Each message's
+    /// credential must be the signer's: a post office hands on only its own users' mail.
+    pub fn relayed_signed(&mut self, now: u64, jws: &str, raw: &[u8]) -> Response {
+        self.at(now);
+        self.sweep();
+        let Some((signer, payload)) = self.signed_by(jws) else {
+            return problem(ErrorCode::NotAuthorized, Some(401));
+        };
+        let digest = radiopost::cbor::hex(&radiopost::crypto::sha256(raw));
+        if payload.get("sha256").and_then(Json::as_str) != Some(digest.as_str()) {
+            return problem(ErrorCode::NotAuthorized, Some(401));
+        }
+        let Some(time) = payload.get("time").and_then(Json::as_u64) else {
+            return problem(ErrorCode::Malformed, None);
+        };
+        if time.abs_diff(now) > radiopost::statement::TIME_WINDOW_S {
+            return problem(ErrorCode::TimeSkew, None);
+        }
+        let Ok(body) = serde_json::from_slice::<Json>(raw) else {
+            return problem(ErrorCode::Malformed, None);
+        };
+        self.relayed_from(&body, Some(&signer))
+    }
+
+    /// The known post office whose key signed `jws`, and its payload. Its own domains are not
+    /// among them.
+    fn signed_by(&self, jws: &str) -> Option<(String, Json)> {
+        let trust = self.trust();
+        for (domain, keys) in &trust.keys {
+            if self.config.domains.contains(domain) {
+                continue;
+            }
+            let by_kid: std::collections::HashMap<String, [u8; 32]> = keys
+                .iter()
+                .filter(|k| k.not_before <= self.now() && self.now() <= k.not_after)
+                .map(|k| {
+                    (
+                        radiopost::cbor::hex(&radiopost::crypto::kid(&k.public)),
+                        k.public,
+                    )
+                })
+                .collect();
+            if let Ok(payload) = radiopost::jws::verify(jws, &by_kid) {
+                return Some((domain.clone(), payload));
+            }
+        }
+        None
+    }
+
+    fn relayed_from(&mut self, body: &Json, signer: Option<&str>) -> Response {
+        let trust = self.trust();
+        let domains = self.config.domains.clone();
+        let mut results = Vec::new();
+        for item in body
+            .get("messages")
+            .and_then(Json::as_array)
+            .into_iter()
+            .flatten()
+        {
+            let air = item
+                .get("air")
+                .and_then(Json::as_str)
+                .and_then(base64url::decode)
+                .unwrap_or_default();
+            let message = Message::from_air(&air).ok();
+            let id = message
+                .as_ref()
+                .map(|m| m.content_id().text())
+                .unwrap_or_default();
+            let Some(proof) = relayed_proof(item.get("proof")) else {
+                results.push(refused(&id, ErrorCode::Malformed, "no proof of its sender"));
+                continue;
+            };
+            let sender = proof_sender(&proof);
+            let verdict = forwarding::check_link_proof(&proof, &sender, "", &trust, true).and_then(
+                |checked| {
+                    if signer.is_some_and(|d| !checked.body.domain().eq_ignore_ascii_case(d)) {
+                        return Err(ErrorCode::NotAuthorized);
+                    }
+                    let message = message.as_ref().ok_or(ErrorCode::Malformed)?;
+                    forwarding::check_link_message(message, &checked.statement, &domains)
+                },
+            );
+            if let Err(code) = verdict {
+                results.push(refused(
+                    &id,
+                    code,
+                    "its sender's proof does not cover it here",
+                ));
+                continue;
+            }
+            let Some(message) = message else { continue };
+            match self.file_relayed(&message) {
+                Some(status) => results.push(json!({"id": id, "status": status})),
+                None => results.push(refused(
+                    &id,
+                    ErrorCode::RefusedByPolicy,
+                    "for no account here",
+                )),
+            }
+        }
+        let mut answer = json!({"results": results});
+        // its gateway's road: the keys it now holds for the other post office, which the gateway
+        // checks that post office's gateway's credential with (RP-7 §4.5)
+        if signer.is_none()
+            && let Some(domain) = body.get("domain").and_then(Json::as_str)
+        {
+            let domain = domain.to_ascii_lowercase();
+            let held: Vec<String> = trust
+                .keys
+                .get(&domain)
+                .into_iter()
+                .flatten()
+                .map(|k| base64url::encode(&k.public))
+                .collect();
+            answer["partner_keys"] = json!(held);
+        }
+        Response::ok(200, answer)
+    }
+
+    /// Filed for each account here that `message` names and whose mailbox does not hold it yet:
+    /// `duplicate` when every one does, as when it came by email first (RP-6 §4); None when it
+    /// names none.
+    fn file_relayed(&mut self, message: &Message) -> Option<&'static str> {
+        let id = message.content_id().text();
+        let mut own: Vec<String> = Vec::new();
+        // its accounts are all at its own domains: a Gmail address is no account here
+        for address in message.recipients() {
+            let address = radiopost::address::lowercase(address);
+            if !own.contains(&address) && self.is_account(&address) {
+                own.push(address);
+            }
+        }
+        if own.is_empty() {
+            return None;
+        }
+        let fresh: Vec<String> = own.into_iter().filter(|a| !self.holds(a, &id)).collect();
+        if fresh.is_empty() {
+            return Some("duplicate");
+        }
+        let air = crate::air_form(message, self.config.compress);
+        let field = |k| message.map().get(k);
+        let subject = field(key::SUBJECT)
+            .and_then(Value::as_text)
+            .unwrap_or("")
+            .to_owned();
+        let priority = field(key::PRIORITY).and_then(Value::as_u64).unwrap_or(0);
+        let from = message.from().unwrap_or("").to_owned();
+        for address in fresh {
+            let serial = self.next_mailbox_serial(&address);
+            // a RadioPost user's own mail: its sender is licensed (RP-6 §5.1)
+            self.deliver(&address, serial, &air, &from, &subject, priority, false);
+        }
+        Some("accepted")
+    }
+
+    /// RP-5 §5.8, `POST /copies/relayed`: the `relay` items the other post office's gateway took
+    /// in a post office link, for these recipients, handed back by the gateway they were placed
+    /// at. Each recipient is out of *Mail out* and of what it relays; one it does not relay
+    /// through that gateway is passed over.
+    pub(crate) fn copies_relayed(&mut self, gateway: &str, body: &Json) -> Response {
+        for d in body
+            .get("delivered")
+            .and_then(Json::as_array)
+            .into_iter()
+            .flatten()
+        {
+            let id = d.get("id").and_then(Json::as_str).unwrap_or("");
+            let to: Vec<String> = d
+                .get("to")
+                .and_then(Json::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(Json::as_str)
+                .filter(|t| {
+                    self.state.relayed.iter().any(|r| {
+                        r.id == id
+                            && r.gateway == gateway
+                            && r.to.iter().any(|a| radiopost::address::same(a, t))
+                    })
+                })
+                .map(str::to_owned)
+                .collect();
+            if !to.is_empty() {
+                self.relayed_delivered(id, &to);
+            }
+        }
+        Response::empty()
+    }
+
+    /// Whether an account's mailbox holds message `id` (its content ID's text) already.
+    #[must_use]
+    pub fn holds(&self, address: &str, id: &str) -> bool {
+        let address = radiopost::address::lowercase(address);
+        self.state
+            .mailboxes
+            .get(&address)
+            .is_some_and(|b| b.iter().any(|w| w.id == id))
+    }
+
     /// Recipients of message `id` delivered by either road: out of *Mail out* and out of
     /// [`State::relayed`](crate::office::State). Others stay.
     pub fn relayed_delivered(&mut self, id: &str, to: &[String]) {
@@ -326,6 +559,40 @@ impl PostOffice {
         }
         self.state.relayed.retain(|r| !r.to.is_empty());
     }
+}
+
+/// A relayed message's `proof` (RP-5 §5.10) as RP-7 §3.2's keys 1 to 6, the form `MSG` key 7
+/// carries (RP-3 §5.5). None when a member is missing or of the wrong type.
+fn relayed_proof(given: Option<&Json>) -> Option<Value> {
+    let given = given?.as_object()?;
+    let bytes = |k: &str| base64url::decode(given.get(k).and_then(Json::as_str).unwrap_or(""));
+    let started = given.get("started")?.as_u64()?;
+    let session = crate::known::unhex(given.get("session")?.as_str()?)?;
+    let path: Vec<Value> = given
+        .get("path")?
+        .as_array()?
+        .iter()
+        .map(|c| c.as_str().map(Value::text))
+        .collect::<Option<_>>()?;
+    Some(Value::int_map(vec![
+        (1, Value::bytes(&bytes("credential")?)),
+        (2, Value::bytes(&bytes("statement")?)),
+        (3, Value::bytes(&bytes("signature")?)),
+        (4, Value::Uint(started)),
+        (5, Value::bytes(&session)),
+        (6, Value::Array(path)),
+    ]))
+}
+
+/// The last callsign of a proof's path: who handed the record on (RP-7 §3.3 step 3).
+fn proof_sender(proof: &Value) -> String {
+    proof
+        .get(6)
+        .and_then(Value::as_array)
+        .and_then(|p| p.last())
+        .and_then(Value::as_text)
+        .unwrap_or("")
+        .to_owned()
 }
 
 #[cfg(test)]

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Draft |
-| **Version** | 0.14.0 |
+| **Version** | 0.15.0 |
 | **Updated** | 2026-12-25 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
@@ -295,6 +295,53 @@ office at once and comes back as a copy. The user trusts a local message as a co
 serves offline: the gateway checked its sender (RP-1 §5, §6.3), and the post office checks it again
 when the record arrives.
 
+### 4.5 Between post offices
+
+Two post offices cut off from the Internet may still pass mail by radio, when each runs a gateway
+and their operators have set a **radio link** between them (RP-5 §7.10): mail for the other's
+users goes to the gateway, and the gateway calls the other post office's gateway in its windows
+(§5). Each post office knows the other by the fingerprint of its key (RP-1 §7.6). The mail goes one
+hop, and only between RadioPost users: a message whose sender did not send it by radio, through a
+gateway that kept the sender's session record, does not go.
+
+A **post office link** is a forwarding session (§2) with these differences:
+
+* `HELLO` `role` is 2. The caller's credential is its gateway credential from its own post office,
+  which the partner checks with the keys of that post office.
+* **Keys.** The caller sends its post office's keys in `HELLO` `keys`, and the partner its own in
+  `WELCOME` `keys`, each until the other has said `keys_held` true once (RP-3 §5.1, §5.2). Each
+  keeps a key only as RP-1 §7.6 says for a post office known by fingerprint. A partner that holds no
+  key of the caller's post office answers `ERROR` `unknown-post-office`.
+* **Outward.** The caller offers the messages its post office placed at it for the partner's post
+  office (RP-5 §5.8, `relay`), and sends with them their senders' session records as `PROOF`s
+  (§3.2), with no `pickups` and no `local`. The partner checks them as §3.3 says, and also refuses
+  a record with `pickups` or `local`, `refused-by-policy`, and lists failed with
+  `refused-by-policy` a message whose `to` and `cc` name no address at its own post office's
+  domains. It takes a record once its post office has answered `accepted` or `duplicate` for each of
+  its messages (RP-5 §5.10), and only then lists them `complete` and the record in `records`. Its
+  post office delivers each message to its own users alone: the sender's post office keeps the
+  others (RP-5 §7.10). The partner does not report or forward the record (§3.4).
+* **Inward.** The partner lists the messages its post office placed at it for the caller's post
+  office in `WELCOME` `waiting`, numbered with forwarding serials (§4.3), and sends them under the
+  caller's `auto` or when asked. Each `MSG` that carries one has, in place of key 6, a key 7:
+
+  | Key | Name | Type | Meaning |
+  |---|---|---|---|
+  | 7 | `proof` | map | The sender's session record: `PROOF` keys 1 to 6 (§3.2), the credential whole, `path` ending with the partner. |
+
+  The caller checks it as the partner checks a `PROOF` (§3.3, steps 1 to 3, with the partner in the
+  caller's place, and a `proof` with keys 7, 8 or 9 `malformed`), then that the message's content
+  ID is in the statement and its `from` is the statement's address (`not-authorized`), and that its
+  `to` or `cc` names an address at its own post office's domains (`refused-by-policy`). It lists the
+  message failed with the code at the first failure. Otherwise it hands the message to its own post
+  office (RP-5 §5.10) and lists it `complete` once that answered `accepted` or `duplicate`.
+* **Letting go.** Each gateway tells its post office which of the messages placed at it the other
+  side listed `complete` (RP-5 §5.8), and the post office takes those recipients out of its
+  outgoing mail (RP-5 §7.10).
+
+A message may reach the other post office by both roads, the Internet and the radio: it has one
+content ID, and the post office that gets it twice files it once (RP-5 §5.10, RP-6 §4).
+
 ---
 
 ## 5. Windows
@@ -495,6 +542,11 @@ hampost.org. `placing` is §4.1's count: N2CALL-5, answered `placing` false and 
 not cut off; once it has polled while radiopost.org places items at it, it is, and the copy it
 never acknowledged goes to N1CALL-10 while the one it did does not.
 
+`vectors/session-06.json` is a post office link byte for byte (§4.5): N2CALL-5, radiopost.org's
+gateway, calls N1CALL-10, hampost.org's, with radiopost.org's keys; Shelter 3's message to Ana goes
+out with its record, and Ana's message to Shelter 3 comes in with hers. `vectors/office-link.json`
+has the checks of both sides, a case for each refusal.
+
 `vectors/queued.json` has the sender's side (§3.6): when a client offers a queued message again,
 how a cut-off gateway answers, and what the client shows, and Shelter 3's session with N1CALL-10,
 online, which declines the message `already-have` because the post office already holds it.
@@ -522,4 +574,5 @@ online, which declines the message `already-have` because the post office alread
 | 0.11.0 | 2026-11-15 | Found writing the post office's side: the messages waiting when a gateway is first counted cut off are forwarded only when the gateway never acknowledged their copies, and those it did acknowledge, which it holds, are not; mail that arrived in the 15 minutes before the post office could tell is no longer left behind (§4.1). Test vectors: `forwarding.json`'s `placing` story acknowledges #501 and shows #502, which arrived five minutes after the last poll, forwarded. |
 | 0.12.0 | 2026-11-24 | §3.3: a forwarded message's `from` is its record's address as RP-0 §6.2 compares them, whatever the case of its ASCII letters (RP-0 1.5.0: addresses are written in lowercase, credentials issued earlier may hold capitals). |
 | 0.13.0 | 2026-11-30 | §4.4: lists (RP-5 1.9.0 §6.9, [lists, for instructions to a group](../docs/design/08-lists.md)). A cut-off gateway keeps the `list` items its post offices place at it, keeps a list sender's message for every local member of the list, and refuses, `not-authorized`, a message from anyone else that names a list it holds. Test vectors: `lists.json`'s `local`. |
-| 0.14.0 | 2026-12-25 | §5.1: a gateway reads its segments from its country's rules file, which Aether HF shares ([country rules](../docs/design/14-country-rules.md)); a country with no file is in safe mode, where the text had said its operator would enter segments, which no program asked for. A United Kingdom draft table, Region 1. The US table is unchanged. |
+| 0.14.0 | 2026-12-25 | §4.5: a post office link, between two post offices cut off from the Internet that know each other by fingerprint (RP-1 1.6.0 §7.6): `HELLO` `role` 2, each side's keys until the other holds them (RP-3 1.3.0), records outward checked as §3.3 and handed to the partner's own post office (RP-5 §5.10), and mail inward with its sender's record in `MSG` key 7. Test vectors: `session-06.json`, `office-link.json`. |
+| 0.15.0 | 2026-12-25 | §5.1: a gateway reads its segments from its country's rules file, which Aether HF shares ([country rules](../docs/design/14-country-rules.md)); a country with no file is in safe mode, where the text had said its operator would enter segments, which no program asked for. A United Kingdom draft table, Region 1. The US table is unchanged. |

@@ -1488,8 +1488,12 @@ fn apply(
             tell(say, "a renewed credential, kept for the next session");
         }
         SessionEvent::End => stats.ended = true,
-        // only a gateway calling a partner hears `Placed` and `Records` (RP-7 §2), never a client
-        SessionEvent::Placed { .. } | SessionEvent::Records(_) => {}
+        // only a gateway calling a partner hears `Placed` and `Records` (RP-7 §2), and only one
+        // calling for its post office hears `LinkKeys` and `Relayed` (RP-7 §4.5); never a client
+        SessionEvent::Placed { .. }
+        | SessionEvent::Records(_)
+        | SessionEvent::LinkKeys { .. }
+        | SessionEvent::Relayed { .. } => {}
     }
     Ok(())
 }

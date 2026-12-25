@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.26.0 |
+| **Version** | 1.28.0 |
 | **Updated** | 2026-12-25 |
 | **Describes** | RadioPost 0.1.0-beta.86 |
 | **Licence** | CC BY 4.0 |
@@ -1041,8 +1041,21 @@ stays in the outgoing mail: whichever road delivers it first takes it off both. 
 users sent by radio goes this way. `outgoing` lists what was handed over under `relayed`. Your gateway calls the
 partner in each of its windows, even with nothing to send.
 
-The session itself (the two gateways exchanging the mail) is being built: until it is, mail
-handed to the gateway waits there.
+Mail from the other post office reaches yours through your gateway, or over the Internet signed
+with the other post office's key. Your post office files it only after it checks the sender's signed
+proof, as it checks a user's at a gateway, and only for your own accounts: a recipient elsewhere
+(a Gmail address, say) is left to the other post office. A message that arrives by both roads, by
+email and by radio, is filed once.
+
+Your gateway calls the partner in its window: up to three tries a window, a minute apart, never on
+a busy channel, and no more once one goes through. One session carries the mail both ways. Your
+gateway offers your post office's key on the air and checks the partner's against the
+fingerprints you typed (13.1); your post office keeps a key that matches. The gateway hands what it
+received to your post office (`POST /relayed`) and tells it what the partner took (`POST
+/copies/relayed`), which takes those recipients off the outgoing mail. Its log says, for example,
+`link with hampost.org through N0CALL-5: 2 messages passed on, 1 received`. A session cut short
+(a restart, a fade) is tried again in the same window; a message already filed is answered as a
+duplicate and filed once.
 
 ## 14. Routes for a cut-off area
 
@@ -1828,4 +1841,6 @@ drawn by `tools/figures/server.py`; its screenshots of the desk are the user's m
 | 1.23.0 | 2026-12-25 | 13.2: copies of recent mail kept at another post office, sealed to each user's devices (`held-copies --holder`, `hold-for --add`, RP-5 1.15.0 §6.12); chapter 21: both commands. |
 | 1.24.0 | 2026-12-25 | Chapter 9: trustees of a role mailbox, who make its volunteers' codes and revoke their credentials (`radiopost-po trustees`, the Accounts tab's **Trustees**); chapter 21 adds `trustees`. |
 | 1.25.0 | 2026-12-25 | 13.3 (new): radio links to other post offices (`radio-link`, `radio-links`): mail for a linked domain goes by email first and also to your gateway after 15 minutes. Chapter 21 says so. |
-| 1.26.0 | 2026-12-25 | Chapter 3: outside the United States, the questions to settle with the regulator before Internet mail goes to radio, each with where the country's rules file answers it; in the European Union or the United Kingdom, a note on personal data under the GDPR. |
+| 1.26.0 | 2026-12-25 | 13.3: what your post office checks in mail from a linked post office (the sender's proof, your own accounts only) and that mail arriving by both email and radio is filed once. |
+| 1.27.0 | 2026-12-25 | 13.3: the gateways now call each other in the partner's window and one session carries the mail both ways; the log line; a session cut short is tried again and files nothing twice. |
+| 1.28.0 | 2026-12-25 | Chapter 3: outside the United States, the questions to settle with the regulator before Internet mail goes to radio, each with where the country's rules file answers it; in the European Union or the United Kingdom, a note on personal data under the GDPR. |

@@ -84,4 +84,4 @@ The server guide gains two short sections for a post office outside the United S
 | Version | Date | Changes |
 |---|---|---|
 | 0.1.0 | 2026-12-25 | Proposed: the tables from the rules files, safe mode, Setup's box, the server guide's two sections. |
-| 0.2.0 | 2026-12-25 | Built: the functions keep their country code and read the rules inside; Setup's Country stays two letters, the countries with a file offered as the operator types. RP-6 1.7.0, RP-7 0.14.0. |
+| 0.2.0 | 2026-12-25 | Built: the functions keep their country code and read the rules inside; Setup's Country stays two letters, the countries with a file offered as the operator types. RP-6 1.8.0, RP-7 0.15.0. |

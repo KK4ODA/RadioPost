@@ -239,6 +239,53 @@ def local_kept(
     return out
 
 
+# -- §4.5: between post offices ------------------------------------------------------------------
+
+
+def keep_keys(offered: list[bytes], typed: list[str], held: list[bytes]) -> list[bytes]:
+    """RP-1 §7.6 step 2, for a post office link (RP-3 §5.1 key 16): the keys offered that a
+    post office keeps, those whose fingerprint was typed, added to those it held."""
+    kept = list(held)
+    for key in offered:
+        if rp.fingerprint(key) in typed and key not in kept:
+            kept.append(key)
+    return kept
+
+
+def check_link_proof(
+    pdu: dict[int, Any],
+    sender: str,
+    me: str,
+    post_offices: dict[str, list[dict[str, Any]]],
+    revoked: dict[str, dict[str, list[Any]]],
+    *,
+    inward: bool = False,
+    held: dict[bytes, bytes] | None = None,
+) -> tuple[str, dict[int, Any]]:
+    """RP-7 §4.5: a `PROOF` from the caller (outward), or a `MSG` key 7 from the partner
+    (inward, the credential whole), checked as §3.3 with `sender` in the caller's place."""
+    if not isinstance(pdu, dict):
+        return "malformed", {}
+    if inward and (1 not in pdu or 7 in pdu or 8 in pdu or 9 in pdu):
+        return "malformed", {}
+    verdict, stmt = check_proof(pdu, sender, me, post_offices, revoked, held=held)
+    if verdict == "ok" and (pdu.get(7) or pdu.get(8)):
+        return "refused-by-policy", stmt
+    return verdict, stmt
+
+
+def check_link_message(canonical: bytes, stmt: dict[int, Any], domains: list[str]) -> str:
+    """RP-7 §4.5: a message carried in a post office link is in its record, from its address,
+    and names in `to` or `cc` an address at one of the receiver's domains."""
+    if check_forwarded(canonical, [stmt]) != "ok":
+        return "not-authorized"
+    message = cbor.decode(canonical)
+    named = [a.rpartition("@")[2].lower() for a in message.get(3, []) + message.get(4, [])]
+    if not any(d.lower() in named for d in domains):
+        return "refused-by-policy"
+    return "ok"
+
+
 # -- §5, §6.2: windows and partners --------------------------------------------------------------
 
 

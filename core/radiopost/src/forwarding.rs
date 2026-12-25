@@ -259,6 +259,122 @@ pub fn check_proof(
     })
 }
 
+/// RP-1 §7.6 step 2, for a post office link (RP-3 §5.1 key 16): the keys `offered` that a post
+/// office keeps, those whose fingerprint (RP-1 §7.6) is among those its operator `typed`, added
+/// to those it `held`, each once.
+#[must_use]
+pub fn keep_keys(offered: &[[u8; 32]], typed: &[String], held: &[[u8; 32]]) -> Vec<[u8; 32]> {
+    let mut kept = held.to_vec();
+    for key in offered {
+        if typed.contains(&crypto::fingerprint(key)) && !kept.contains(key) {
+            kept.push(*key);
+        }
+    }
+    kept
+}
+
+/// `trust` with `keys` added for `domain`, valid at any time: a post office kept by the
+/// fingerprint its operator typed (RP-1 §7.6) names no validity.
+#[must_use]
+pub fn trust_with(trust: &Trust, domain: &str, keys: &[[u8; 32]]) -> Trust {
+    let mut out = trust.clone();
+    let held = out.keys.entry(domain.to_ascii_lowercase()).or_default();
+    for key in keys {
+        if !held.iter().any(|k| k.public == *key) {
+            held.push(credential::PostOfficeKey {
+                public: *key,
+                not_before: 0,
+                not_after: u64::MAX,
+            });
+        }
+    }
+    out
+}
+
+/// The record a post office link's `MSG` carries in key 7 (RP-3 §5.5, RP-7 §4.5): a `PROOF`'s
+/// keys 1 to 6, the credential whole.
+#[must_use]
+pub fn link_proof_value(proof: &Proof) -> Value {
+    let mut entries = Vec::new();
+    if let Some(c) = &proof.credential {
+        entries.push((1, Value::bytes(c)));
+    }
+    entries.push((2, Value::bytes(&proof.statement)));
+    entries.push((3, Value::bytes(&proof.signature)));
+    entries.push((4, Value::Uint(proof.started)));
+    entries.push((5, Value::bytes(&proof.session)));
+    entries.push((
+        6,
+        Value::Array(proof.path.iter().map(|c| Value::text(c)).collect()),
+    ));
+    Value::int_map(entries)
+}
+
+/// RP-7 §4.5: a record in a post office link, checked as §3.3 with `sender` in the caller's
+/// place: outward, a `PROOF` from the caller (no credential found by its hash); inward, `MSG`
+/// key 7 from the partner, which carries the credential whole and none of keys 7, 8 and 9.
+/// A record with pickups or local pickups is refused: the link carries messages only.
+///
+/// # Errors
+///
+/// As [`check_proof`]; `malformed` for an inward record without its credential or with keys 7,
+/// 8 or 9; `refused-by-policy` for one with pickups.
+pub fn check_link_proof(
+    pdu: &Value,
+    sender: &str,
+    me: &str,
+    trust: &Trust,
+    inward: bool,
+) -> Result<Checked, ErrorCode> {
+    let pdu = if inward {
+        let entries = pdu.as_map().ok_or(ErrorCode::Malformed)?;
+        let has = |k: i64| entries.iter().any(|(key, _)| *key == Value::int(k));
+        // without key 9, check_proof's step 1 needs key 1: the credential whole
+        if has(7) || has(8) || has(9) {
+            return Err(ErrorCode::Malformed);
+        }
+        let mut with_kind = vec![(Value::int(0), Value::Uint(kind::PROOF))];
+        with_kind.extend(entries.iter().filter(|(k, _)| *k != Value::int(0)).cloned());
+        Value::Map(with_kind)
+    } else {
+        pdu.clone()
+    };
+    let checked = check_proof(&pdu, sender, me, &[], trust)?;
+    if !checked.proof.pickups.is_empty() || !checked.proof.local.is_empty() {
+        return Err(ErrorCode::RefusedByPolicy);
+    }
+    Ok(checked)
+}
+
+/// RP-7 §4.5: a message carried in a post office link is in its record, from the record's
+/// address (`not-authorized` otherwise), and names in `to` or `cc` an address at one of the
+/// receiver's `domains` (`refused-by-policy` otherwise).
+///
+/// # Errors
+///
+/// `not-authorized` or `refused-by-policy`, as above.
+pub fn check_link_message(
+    message: &crate::message::Message,
+    statement: &Statement,
+    domains: &[String],
+) -> Result<(), ErrorCode> {
+    let from = message.from().unwrap_or_default();
+    if !statement.messages.contains(&message.content_id())
+        || !crate::address::same(&statement.address, from)
+    {
+        return Err(ErrorCode::NotAuthorized);
+    }
+    let at_home = message.recipients().iter().any(|a| {
+        let domain = a.rsplit_once('@').map_or("", |(_, d)| d);
+        domains.iter().any(|d| d.eq_ignore_ascii_case(domain))
+    });
+    if at_home {
+        Ok(())
+    } else {
+        Err(ErrorCode::RefusedByPolicy)
+    }
+}
+
 /// A placement's body (RP-7 §4.2): which copy placed ahead the post office means a forward item
 /// to be, for which user and which cut-off gateway.
 #[derive(Clone, Debug, PartialEq, Eq)]

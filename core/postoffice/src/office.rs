@@ -180,7 +180,7 @@ pub fn problem(code: ErrorCode, status: Option<u16>) -> Response {
     )
 }
 
-fn refused(id: &str, code: ErrorCode, text: &str) -> Json {
+pub(crate) fn refused(id: &str, code: ErrorCode, text: &str) -> Json {
     json!({"id": id, "status": "refused", "code": code.code(), "name": code.to_string(),
            "text": text})
 }
@@ -626,6 +626,9 @@ pub struct PostOffice {
     /// Domains of credentials it was shown and could not check: post offices it does not know
     /// (RP-1 §7.5), for the service to look up.
     met: RefCell<Vec<String>>,
+    /// The fingerprints its operators typed for each post office known by fingerprint (RP-1
+    /// §7.6): a radio link's gateway checks that post office's keys on the air with them.
+    fingerprints: BTreeMap<String, Vec<String>>,
 }
 
 pub(crate) fn hex(bytes: &[u8]) -> String {
@@ -684,7 +687,20 @@ impl PostOffice {
             max_air_bytes: 65_536,
             now: 0,
             met: RefCell::new(Vec::new()),
+            fingerprints: BTreeMap::new(),
         }
+    }
+
+    /// The fingerprints typed for each post office known by fingerprint (RP-1 §7.6), from its
+    /// settings: a radio link's `link` item carries them to its gateway (RP-5 §5.8).
+    pub fn know_fingerprints(&mut self, fingerprints: BTreeMap<String, Vec<String>>) {
+        self.fingerprints = fingerprints;
+    }
+
+    /// The fingerprints typed for `domain`.
+    #[must_use]
+    pub fn fingerprints_of(&self, domain: &str) -> Vec<String> {
+        self.fingerprints.get(domain).cloned().unwrap_or_default()
     }
 
     /// Where it finds the attachments it held (RP-6 §2.5), and its `max_air_bytes` (RP-5 §4.1).
@@ -1172,7 +1188,9 @@ impl PostOffice {
     }
 
     /// A message made from an email (RP-6 §2.4, §3.3, §4) arrives for an account: it gets the
-    /// next serial, and the email's `Message-ID` is kept. Returns the serial.
+    /// next serial, and the email's `Message-ID` is kept. Returns the serial. A message the
+    /// account's mailbox holds already, as when it came by a radio link first (RP-5 §5.10), is
+    /// filed once: its serial is the one it has.
     pub fn email_arrived(
         &mut self,
         address: &str,
@@ -1180,6 +1198,15 @@ impl PostOffice {
         third_party: bool,
         message_id: Option<&str>,
     ) -> u64 {
+        let id = message.content_id().text();
+        if let Some(held) = self
+            .state
+            .mailboxes
+            .get(&address::lowercase(address))
+            .and_then(|b| b.iter().find(|w| w.id == id))
+        {
+            return held.serial;
+        }
         let air = crate::air_form(message, self.config.compress);
         let field = |k| message.map().get(k);
         let subject = field(key::SUBJECT)
@@ -1333,7 +1360,7 @@ impl PostOffice {
         }
         let gateway_route = matches!(
             parts[0],
-            "sessions" | "reports" | "copies" | "status" | "radio-applications"
+            "sessions" | "reports" | "copies" | "status" | "radio-applications" | "relayed"
         );
         if route != "/credentials" && gateway_route != user.gateway() {
             return problem(ErrorCode::NotAuthorized, None);
@@ -1345,8 +1372,10 @@ impl PostOffice {
                 return self.apply_by_radio(&gateway, body);
             }
             ("POST", "/reports") => return self.reports(&user, body),
+            ("POST", "/relayed") => return self.relayed(body),
             ("GET", "/copies") => return self.poll(&user, query),
             ("POST", "/copies/ack") => return self.ack(&user, body),
+            ("POST", "/copies/relayed") => return self.copies_relayed(&user.operator, body),
             (m @ ("PUT" | "DELETE"), "/status") => return self.status_report(&user, m, body),
             ("PUT", "/settings") => {
                 self.state

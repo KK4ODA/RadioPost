@@ -7,6 +7,7 @@
 //! itself (RP-5 §4), passes everything else to [`PostOffice::handle`], and saves the state after
 //! each request that may change it, so a restart loses nothing a client was told.
 
+use std::collections::BTreeMap;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
@@ -247,6 +248,20 @@ pub fn system_draw() -> Draw {
     })
 }
 
+/// The fingerprints typed for each post office known by fingerprint (RP-1 §7.6), by domain.
+#[must_use]
+pub fn fingerprints_of(settings: &Settings) -> BTreeMap<String, Vec<String>> {
+    settings
+        .known
+        .iter()
+        .filter_map(|e| {
+            let domain = e["domain"].as_str()?.to_lowercase();
+            let typed = crate::known::entry_fingerprints(e);
+            (!typed.is_empty()).then_some((domain, typed))
+        })
+        .collect()
+}
+
 /// The post offices a post office knows: itself and those its operators accepted and did not
 /// block (RP-1 §7.5), with the keys typed for them. Those fetched are laid over these by
 /// [`PostOffice::trust`](crate::office::PostOffice::trust).
@@ -368,6 +383,7 @@ impl Running {
             compress: settings.compress,
         };
         let mut office = PostOffice::new(config, files.state()?, draw);
+        office.know_fingerprints(fingerprints_of(&settings));
         // RP-6 §2.5: the door keeps held attachments as `held/<ref in hex>`
         let held_dir = dir.join("held");
         office.keep_held(
@@ -648,6 +664,27 @@ impl Running {
         (200, "application/json", answer.to_string())
     }
 
+    /// RP-5 §5.10: keys another post office's gateway offered on the air (RP-3 §5.1, §5.2 key
+    /// 16), handed in by this post office's gateway, are kept only when a fingerprint its
+    /// operator typed matches one (RP-1 §7.6), before the messages are checked with them.
+    fn keep_relayed_keys(&self, method: &str, path: &str, body: Option<&Json>) {
+        if (method, path) == ("POST", "/relayed")
+            && let Some(b) = body
+            && let Some(domain) = b.get("domain").and_then(Json::as_str)
+        {
+            let offered: Vec<[u8; 32]> = b
+                .get("keys")
+                .and_then(Json::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|k| base64url::decode(k.as_str()?)?.try_into().ok())
+                .collect();
+            if !offered.is_empty() {
+                let _ = self.offered_keys(domain, &offered, None);
+            }
+        }
+    }
+
     /// Answers one API request: a public document, or [`PostOffice::handle`]'s answer.
     #[must_use]
     pub fn api(
@@ -715,6 +752,7 @@ impl Running {
             body,
         };
         let waits = long_poll(method, path);
+        self.keep_relayed_keys(method, path, request.body.as_ref());
         let mut office = self.office();
         // RP-5 §7.5's code for an address that is no account yet begins one: its mailbox is made
         // once the code is (`crate::aftercare`), outside the lock and the replayed answer
@@ -754,6 +792,24 @@ impl Running {
         (
             answer.status,
             kind,
+            answer.body.map(|b| b.to_string()).unwrap_or_default(),
+        )
+    }
+
+    /// RP-5 §5.10 over the Internet: another post office's `POST /relayed`, signed with its key
+    /// (`Authorization: RadioPost-JWS <jws>`), answered from the body exactly as it came.
+    pub fn api_signed(&self, method: &str, path: &str, jws: &str, body: &[u8]) -> (u16, String) {
+        let base = self.base_path();
+        let relayed = path.strip_prefix(&base) == Some("/relayed");
+        if method != "POST" || !relayed {
+            return (401, problem_text(401));
+        }
+        let mut office = self.office();
+        let answer = office.relayed_signed(now(), jws, body);
+        self.save(&office);
+        drop(office);
+        (
+            answer.status,
             answer.body.map(|b| b.to_string()).unwrap_or_default(),
         )
     }
@@ -1413,17 +1469,29 @@ pub fn serve_on(
             std::thread::spawn(move || {
                 let mut body = Vec::new();
                 let _ = request.as_reader().take(32 << 20).read_to_end(&mut body);
-                let token = request
+                let authorization = request
                     .headers()
                     .iter()
                     .find(|h| h.field.equiv("Authorization"))
-                    .and_then(|h| h.value.as_str().strip_prefix("Bearer ").map(str::to_owned));
-                let (status, kind, text) = r.api(
-                    method_of(request.method()),
-                    request.url(),
-                    token.as_deref(),
-                    &body,
-                );
+                    .map(|h| h.value.as_str().to_owned());
+                let token = authorization
+                    .as_deref()
+                    .and_then(|a| a.strip_prefix("Bearer "));
+                let signed = authorization
+                    .as_deref()
+                    .and_then(|a| a.strip_prefix("RadioPost-JWS "));
+                let (status, kind, text) = if let Some(jws) = signed {
+                    let (status, text) =
+                        r.api_signed(method_of(request.method()), request.url(), jws, &body);
+                    let kind = if status >= 400 {
+                        "application/problem+json"
+                    } else {
+                        "application/json"
+                    };
+                    (status, kind, text)
+                } else {
+                    r.api(method_of(request.method()), request.url(), token, &body)
+                };
                 let mut answer = Http::from_string(text).with_status_code(status);
                 if status != 204 {
                     answer = answer.with_header(header("Content-Type", kind));

@@ -1946,3 +1946,589 @@ fn records_go_to_a_partner_that_reaches_the_post_offices() {
         "and opens again an hour on"
     );
 }
+
+/// RP-7 §4.5, `office-link.json`: the keys a post office keeps from a link by the fingerprint its
+/// operator typed, and each record and message case answered as each side's checks say.
+#[test]
+fn a_post_office_links_keys_records_and_messages() {
+    use radiopost::forwarding::{check_link_message, check_link_proof, keep_keys};
+    use radiopost::statement::Statement;
+    let w = world();
+    let file = vectors("office-link.json");
+    let keys = |v: &serde_json::Value| -> Vec<[u8; 32]> {
+        v.as_array()
+            .expect("keys")
+            .iter()
+            .map(|h| unhex(h.as_str().expect("hex")).try_into().expect("32"))
+            .collect()
+    };
+    let strings = |v: &serde_json::Value| -> Vec<String> {
+        v.as_array()
+            .expect("list")
+            .iter()
+            .map(|s| s.as_str().expect("text").to_owned())
+            .collect()
+    };
+    let cases = file["fingerprints"].as_array().expect("cases");
+    assert_eq!(cases.len(), 5);
+    for case in cases {
+        assert_eq!(
+            keep_keys(
+                &keys(&case["offered_hex"]),
+                &strings(&case["typed"]),
+                &keys(&case["held_hex"])
+            ),
+            keys(&case["expect"]),
+            "{}",
+            case["what"]
+        );
+    }
+    let cases = file["proof_cases"].as_array().expect("cases");
+    assert_eq!(cases.len(), 9);
+    for case in cases {
+        let mut trust = w.trust.clone();
+        let named = strings(&case["post_offices"]);
+        trust.keys.retain(|d, _| named.contains(d));
+        let value = cbor::decode(&unhex(case["proof_hex"].as_str().expect("hex"))).expect("CBOR");
+        let got = check_link_proof(
+            &value,
+            case["sender"].as_str().expect("sender"),
+            case["me"].as_str().expect("me"),
+            &trust,
+            case["inward"].as_bool().expect("inward"),
+        );
+        let said = got.map_or_else(|code| code.name().to_owned(), |_| "ok".to_owned());
+        assert_eq!(
+            said,
+            case["expect"].as_str().expect("expect"),
+            "{}",
+            case["what"]
+        );
+    }
+    let cases = file["message_cases"].as_array().expect("cases");
+    assert_eq!(cases.len(), 5);
+    for case in cases {
+        let message = Message::from_canonical(&unhex(case["message_hex"].as_str().expect("hex")))
+            .expect("a message");
+        let statement = Statement::decode(&unhex(case["statement_hex"].as_str().expect("hex")))
+            .expect("a statement");
+        let got = check_link_message(&message, &statement, &strings(&case["domains"]));
+        let said = got.map_or_else(|code| code.name().to_owned(), |()| "ok".to_owned());
+        assert_eq!(
+            said,
+            case["expect"].as_str().expect("expect"),
+            "{}",
+            case["what"]
+        );
+    }
+}
+
+/// `trust` without any key of `domain`: a post office not yet known that way.
+fn trust_without(trust: &Trust, domain: &str) -> Trust {
+    let mut t = trust.clone();
+    t.keys.remove(domain);
+    t
+}
+
+fn public_of(w: &World, label: &str) -> [u8; 32] {
+    w.device(label).verifying_key().to_bytes()
+}
+
+/// Ana's session record at N1CALL-10 as session-06's `MSG` key 7 carries it (office-link.json).
+fn ana_link_record() -> radiopost::forwarding::Proof {
+    let case = vectors("office-link.json")["proof_cases"]
+        .as_array()
+        .expect("cases")
+        .iter()
+        .find(|c| c["what"] == "Ana's record, as MSG key 7 carries it")
+        .cloned()
+        .expect("Ana's record");
+    let value = cbor::decode(&unhex(case["proof_hex"].as_str().expect("hex"))).expect("CBOR");
+    let mut entries = vec![(Value::Uint(0), Value::Uint(radiopost::pdu::kind::PROOF))];
+    entries.extend(value.as_map().expect("a map").iter().cloned());
+    radiopost::forwarding::Proof::from_value(&Value::Map(entries)).expect("a record")
+}
+
+/// RP-7 §4.5: `session-06`, the caller's side byte for byte. radiopost.org's N2CALL-5 calls
+/// hampost.org's N1CALL-10 as a post office link (role 2), offering radiopost.org's key; it keeps
+/// hampost.org's key from `WELCOME` only by the fingerprint typed, checks Ana's record in `MSG`
+/// key 7 with it, delivers her message to its own post office, and lets go of Shelter 3's record.
+#[test]
+fn session_06_the_caller() {
+    use radiopost::session::client::{Forwarding, OfficeLink};
+    let w = world();
+    let file = vectors("session-06.json");
+    let first = &turns(&file)[0];
+    let ctx = &file["context"];
+    let cfg = ClientConfig {
+        credential: w.credentials["gateway-n2call-5"].clone(),
+        device: w.device("device:gateway-n2call-5"),
+        called: "N1CALL-10".into(),
+        time: ctx["caller_clock"].as_u64().expect("clock"),
+        nonce: nonce_of(first),
+        outbox: vec![w.out("shelter3-to-ana")],
+        cursor: 0,
+        auto: 65_536,
+        partials: Vec::new(),
+        caps: client_caps(),
+        credential_cached: false,
+        piece: 4096,
+        station: None,
+    };
+    let shelter = session_04_records()[0].clone();
+    let delivered_here = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let link = OfficeLink {
+        partner_domain: "hampost.org".into(),
+        typed: vec![ctx["caller_typed"].as_str().expect("typed").to_owned()],
+        offer: vec![public_of(&w, "po:radiopost.org")],
+        keys_held: false,
+        domains: vec!["radiopost.org".into()],
+        deliver: {
+            let delivered_here = delivered_here.clone();
+            let hampost = public_of(&w, "po:hampost.org");
+            Box::new(move |checked, message, _air, keys| {
+                // the key kept from WELCOME comes with the message, for the post office's check
+                assert_eq!(keys, [hampost]);
+                delivered_here
+                    .lock()
+                    .expect("log")
+                    .push((checked.proof.id(), message.content_id()));
+                Ok(())
+            })
+        },
+    };
+    let mut client = Client::new(cfg, Box::new(|_| Vec::new()))
+        .expect("a client")
+        .office_link(
+            Forwarding {
+                records: vec![shelter.clone()],
+                trust: trust_without(&w.trust, "hampost.org"),
+            },
+            link,
+        );
+    let events = replay_client(&mut client, &file, "caller");
+    assert!(client.is_over(), "it hangs up after transmission 4");
+    let kept: Vec<_> = events
+        .iter()
+        .filter_map(|e| match e {
+            Event::LinkKeys { kept, held } => Some((kept.clone(), *held)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(kept, [(vec![public_of(&w, "po:hampost.org")], true)]);
+    let ana = w.messages["ana-to-shelter3"].content_id();
+    assert_eq!(
+        *delivered_here.lock().expect("log"),
+        [(ana_link_record().id(), ana)],
+        "Ana's message, delivered with her record"
+    );
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, Event::Relayed { message, .. } if message.content_id() == ana))
+    );
+    let taken: Vec<[u8; 12]> = events
+        .iter()
+        .filter_map(|e| match e {
+            Event::Records(r) => Some(r.clone()),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    assert_eq!(taken, [shelter.id()]);
+    assert_eq!(
+        delivered(&events),
+        [w.messages["shelter3-to-ana"].content_id()]
+    );
+}
+
+/// What N1CALL-10's link store did in `session-06`.
+#[derive(Default)]
+struct LinkLog {
+    opened: Vec<String>,
+    kept: Vec<[u8; 32]>,
+    records: Vec<radiopost::forwarding::Forwarded>,
+    picked: Vec<u64>,
+}
+
+/// hampost.org's link store at N1CALL-10 for `session-06`, as a test's: it keeps the caller's
+/// post office key only by the fingerprint typed (RP-1 §7.6), checks the caller's credential with
+/// it, holds Ana's message with her record as serial 1, and keeps what it is given.
+struct LinkStore {
+    base: Trust,
+    trust: Trust,
+    typed: Vec<String>,
+    own_key: [u8; 32],
+    clock: u64,
+    ana: (Vec<u8>, radiopost::forwarding::Proof),
+    log: std::sync::Arc<std::sync::Mutex<LinkLog>>,
+}
+
+impl radiopost::session::gateway::Upstream for LinkStore {
+    fn open(&mut self, body: &Json) -> Result<Json, ErrorCode> {
+        use radiopost::credential::{self, flags};
+        use radiopost::statement::{self, Freshness};
+        let field = |k: &str| radiopost::base64url::decode(body[k].as_str().unwrap_or(""));
+        let offered: Vec<[u8; 32]> = body["keys"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|k| radiopost::base64url::decode(k.as_str()?)?.try_into().ok())
+            .collect();
+        let kept = radiopost::forwarding::keep_keys(&offered, &self.typed, &[]);
+        self.trust = radiopost::forwarding::trust_with(&self.base, "radiopost.org", &kept);
+        let (Some(raw), Some(sig), Some(cred)) =
+            (field("statement"), field("signature"), field("credential"))
+        else {
+            return Err(ErrorCode::Malformed);
+        };
+        let stmt = Statement::decode(&raw).ok_or(ErrorCode::Malformed)?;
+        let cbody =
+            credential::verify(&cred, &self.trust, self.clock, flags::GATEWAY | flags::SEND)
+                .map_err(|r| r.code)?;
+        let fresh = Freshness {
+            now: self.clock,
+            seen: &[],
+            challenge: stmt.challenge(),
+            sent_nonce: None,
+        };
+        statement::verify(
+            &stmt,
+            &sig,
+            &cbody,
+            statement::Verifier::Gateway("N1CALL-10"),
+            &fresh,
+        )?;
+        let mut log = self.log.lock().expect("log");
+        log.opened.push(cbody.operator);
+        log.kept.clone_from(&kept);
+        let ana = Message::from_air(&self.ana.0).expect("a message");
+        Ok(serde_json::json!({
+            "session": "link-1",
+            "waiting": [{
+                "serial": 1, "id": ana.content_id().text(), "from": ana.from(),
+                "subject": "Water truck", "size": self.ana.0.len(), "priority": 0,
+            }],
+            "more": 0,
+            "accept": stmt.messages.iter().map(|m| serde_json::json!({"id": m.text(), "offset": 0}))
+                .collect::<Vec<_>>(),
+            "decline": [],
+            "keys": [radiopost::base64url::encode(&self.own_key)],
+            "keys_held": !kept.is_empty(),
+            "domains": ["hampost.org"],
+        }))
+    }
+
+    fn fetch(&mut self, serial: u64) -> Result<Vec<u8>, ErrorCode> {
+        (serial == 1)
+            .then(|| self.ana.0.clone())
+            .ok_or(ErrorCode::UnknownMessage)
+    }
+
+    fn link_proof(&mut self, serial: u64) -> Option<radiopost::forwarding::Proof> {
+        (serial == 1).then(|| self.ana.1.clone())
+    }
+
+    fn trust(&mut self) -> Trust {
+        self.trust.clone()
+    }
+
+    fn take_records(
+        &mut self,
+        records: &[radiopost::forwarding::Forwarded],
+    ) -> Result<Vec<Result<(), ErrorCode>>, ErrorCode> {
+        self.log
+            .lock()
+            .expect("log")
+            .records
+            .extend(records.iter().cloned());
+        Ok(vec![Ok(()); records.len()])
+    }
+
+    fn hand_in(
+        &mut self,
+        _messages: &[(ContentId, Vec<u8>)],
+    ) -> Result<Vec<Result<(), ErrorCode>>, ErrorCode> {
+        panic!("relayed mail is not handed in in the caller's name (RP-7 §4.5)")
+    }
+
+    fn picked_up(&mut self, serials: &[u64]) -> Result<(), ErrorCode> {
+        self.log.lock().expect("log").picked.extend(serials);
+        Ok(())
+    }
+
+    fn files(&mut self, _asked: &[(u64, Vec<u8>)]) -> Result<(), ErrorCode> {
+        Ok(())
+    }
+
+    fn close(&mut self) {}
+}
+
+fn link_gateway(
+    w: &World,
+    file: &Json,
+    log: std::sync::Arc<std::sync::Mutex<LinkLog>>,
+) -> radiopost::session::gateway::Gateway {
+    use radiopost::session::gateway::{Gateway, GatewayConfig};
+    let turns = turns(file);
+    let first = &turns[1].bytes;
+    let length = usize::from(u16::from_be_bytes([first[0], first[1]]));
+    let session_id: [u8; 8] = radiopost::pdu::unframe(&first[..2 + length])
+        .expect("a WELCOME")
+        .get(2)
+        .and_then(Value::as_bytes)
+        .expect("a session ID")
+        .try_into()
+        .expect("8 bytes");
+    let clock = file["context"]["partner_clock"].as_u64().expect("clock");
+    let cfg = GatewayConfig {
+        callsign: "N1CALL-10".into(),
+        time: clock,
+        session_id,
+        challenge: [0; 16],
+        caps: Caps {
+            compression: vec![0, 1],
+            max_pdu: 4096,
+            renew: false,
+        },
+        piece: 960,
+        credentials: Vec::new(),
+        uploads: HashMap::new(),
+        refused: Vec::new(),
+    };
+    let base = trust_without(&w.trust, "radiopost.org");
+    let typed = vec![
+        file["context"]["partner_typed"]
+            .as_str()
+            .expect("typed")
+            .to_owned(),
+    ];
+    let own_key = public_of(w, "po:hampost.org");
+    let ana = (w.out("ana-to-shelter3").air, ana_link_record());
+    let links = move |caller: &str| -> Result<
+        Box<dyn radiopost::session::gateway::Upstream + Send>,
+        ErrorCode,
+    > {
+        assert_eq!(caller, "N2CALL-5");
+        Ok(Box::new(LinkStore {
+            base: base.clone(),
+            trust: Trust::default(),
+            typed: typed.clone(),
+            own_key,
+            clock,
+            ana: ana.clone(),
+            log: log.clone(),
+        }))
+    };
+    Gateway::new(
+        cfg,
+        Box::new(|_| panic!("no post office is asked in the caller's name")),
+        Box::new(|_| true),
+    )
+    .with_office_links(Box::new(links))
+}
+
+/// RP-7 §4.5: `session-06`, the partner's side byte for byte. N1CALL-10 answers N2CALL-5's
+/// role-2 call from its link store, sends hampost.org's key and Ana's message with her record in
+/// `MSG` key 7, checks Shelter 3's `PROOF` and message, and lists the record once its store took
+/// it.
+#[test]
+fn session_06_the_partner() {
+    let w = world();
+    let file = vectors("session-06.json");
+    let log = std::sync::Arc::new(std::sync::Mutex::new(LinkLog::default()));
+    let mut gateway = link_gateway(&w, &file, log.clone());
+    for (n, t) in turns(&file).iter().enumerate() {
+        if t.from == "caller" {
+            gateway.receive(&t.bytes);
+        } else {
+            let wrote = gateway.transmit().expect("a transmission due");
+            assert_eq!(
+                cbor::hex(&wrote),
+                cbor::hex(&t.bytes),
+                "transmission {}",
+                n + 1
+            );
+        }
+    }
+    assert_eq!(
+        gateway.transmit(),
+        None,
+        "nothing after the caller's last turn"
+    );
+    gateway.link_closed();
+    let log = log.lock().expect("log");
+    assert_eq!(log.opened, ["N2CALL-5"]);
+    assert_eq!(log.kept, [public_of(&w, "po:radiopost.org")]);
+    assert_eq!(log.picked, [1], "Ana's message, receipted");
+    assert_eq!(log.records.len(), 1);
+    assert_eq!(
+        log.records[0].record.proof.id(),
+        session_04_records()[0].id()
+    );
+    assert_eq!(
+        log.records[0]
+            .messages
+            .iter()
+            .map(|(id, _)| *id)
+            .collect::<Vec<_>>(),
+        [w.messages["shelter3-to-ana"].content_id()]
+    );
+}
+
+/// A gateway with no links refuses role 2 as one with no partners refuses role 1 (RP-3 §5.1).
+#[test]
+fn a_gateway_without_links_refuses_a_post_office_link() {
+    use radiopost::session::gateway::{Gateway, GatewayConfig};
+    let file = vectors("session-06.json");
+    let hello = turns(&file)[0].bytes.clone();
+    let cfg = GatewayConfig {
+        callsign: "N1CALL-10".into(),
+        time: 0,
+        session_id: [0; 8],
+        challenge: [0; 16],
+        caps: Caps {
+            compression: vec![0],
+            max_pdu: 4096,
+            renew: false,
+        },
+        piece: 960,
+        credentials: Vec::new(),
+        uploads: HashMap::new(),
+        refused: Vec::new(),
+    };
+    let mut gateway = Gateway::new(cfg, Box::new(|_| panic!("not asked")), Box::new(|_| true))
+        .with_partner(Box::new(|_| panic!("not asked")));
+    gateway.receive(&hello);
+    let said = pdus_of(&gateway.transmit().expect("an answer"));
+    assert_eq!(
+        said[0].get(0).and_then(Value::as_u64),
+        Some(radiopost::pdu::kind::ERROR)
+    );
+    assert_eq!(
+        said[0].get(1).and_then(Value::as_u64),
+        Some(u64::from(ErrorCode::RefusedByPolicy.code()))
+    );
+}
+
+/// One post office link engine to engine, the caller with `typed` for hampost.org's key and
+/// `outbox`: what each side left (the caller's events, its deliveries, the partner's log).
+fn link_session(
+    w: &World,
+    typed: &str,
+    records: Vec<radiopost::forwarding::Proof>,
+    outbox: Vec<Outgoing>,
+) -> (Vec<Event>, Vec<ContentId>, LinkLog) {
+    use radiopost::session::client::{Forwarding, OfficeLink};
+    let file = vectors("session-06.json");
+    let cfg = ClientConfig {
+        credential: w.credentials["gateway-n2call-5"].clone(),
+        device: w.device("device:gateway-n2call-5"),
+        called: "N1CALL-10".into(),
+        time: file["context"]["caller_clock"].as_u64().expect("clock"),
+        nonce: [7; 8],
+        outbox,
+        cursor: 0,
+        auto: 65_536,
+        partials: Vec::new(),
+        caps: client_caps(),
+        credential_cached: false,
+        piece: 4096,
+        station: None,
+    };
+    let here = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let link = OfficeLink {
+        partner_domain: "hampost.org".into(),
+        typed: vec![typed.to_owned()],
+        offer: vec![public_of(w, "po:radiopost.org")],
+        keys_held: false,
+        domains: vec!["radiopost.org".into()],
+        deliver: {
+            let here = here.clone();
+            Box::new(move |_, message, _, _| {
+                here.lock().expect("log").push(message.content_id());
+                Ok(())
+            })
+        },
+    };
+    let mut client = Client::new(cfg, Box::new(|_| Vec::new()))
+        .expect("a client")
+        .office_link(
+            Forwarding {
+                records,
+                trust: trust_without(&w.trust, "hampost.org"),
+            },
+            link,
+        );
+    let log = std::sync::Arc::new(std::sync::Mutex::new(LinkLog::default()));
+    let mut gateway = link_gateway(w, &file, log.clone());
+    let mut events = Vec::new();
+    let mut next = Some(client.hello());
+    while let Some(bytes) = next.take() {
+        gateway.receive(&bytes);
+        let Some(answer) = gateway.transmit() else {
+            break;
+        };
+        events.extend(client.receive(&answer));
+        next = client.transmit();
+    }
+    gateway.link_closed();
+    let delivered_here = here.lock().expect("log").clone();
+    let log = std::mem::take(&mut *log.lock().expect("log"));
+    (events, delivered_here, log)
+}
+
+/// RP-7 §4.5 engine to engine: with the right fingerprint both messages cross; with a wrong one
+/// the caller keeps no key, so Ana's record cannot be checked: her message fails
+/// `unknown-post-office`, is not delivered, and the partner is told so.
+#[test]
+fn a_post_office_link_engine_to_engine_keeps_keys_only_by_fingerprint() {
+    let w = world();
+    let file = vectors("session-06.json");
+    let typed = file["context"]["caller_typed"].as_str().expect("typed");
+    let shelter = session_04_records()[0].clone();
+    let ana = w.messages["ana-to-shelter3"].content_id();
+    let (events, here, log) = link_session(
+        &w,
+        typed,
+        vec![shelter.clone()],
+        vec![w.out("shelter3-to-ana")],
+    );
+    assert_eq!(here, [ana]);
+    assert_eq!(log.picked, [1]);
+    assert_eq!(log.records.len(), 1);
+    assert_eq!(not_taken(&events), Vec::new(), "nothing refused");
+    let (events, here, log) = link_session(
+        &w,
+        "0000 0000 0000 0000",
+        vec![shelter],
+        vec![w.out("shelter3-to-ana")],
+    );
+    assert!(here.is_empty(), "nothing delivered on a key not typed");
+    assert!(events.iter().any(|e| matches!(
+        e,
+        Event::Failed { id, code: ErrorCode::UnknownPostOffice } if *id == ana
+    )));
+    assert!(log.picked.is_empty(), "the partner keeps Ana's message");
+    assert_eq!(log.records.len(), 1, "Shelter 3's still crosses");
+}
+
+/// RP-7 §4.5, §3.3: in a post office link the partner refuses a record whose path does not end at
+/// the caller, and its message with it.
+#[test]
+fn a_post_office_link_partner_refuses_a_record_whose_path_is_not_the_callers() {
+    let w = world();
+    let file = vectors("session-06.json");
+    let typed = file["context"]["caller_typed"].as_str().expect("typed");
+    let mut shelter = session_04_records()[0].clone();
+    shelter.path = vec!["N9CALL-1".into()];
+    let (events, _, log) = link_session(&w, typed, vec![shelter], vec![w.out("shelter3-to-ana")]);
+    assert!(log.records.is_empty(), "no record taken");
+    assert_eq!(
+        not_taken(&events),
+        [(
+            w.messages["shelter3-to-ana"].content_id(),
+            ErrorCode::RefusedByPolicy
+        )]
+    );
+}
