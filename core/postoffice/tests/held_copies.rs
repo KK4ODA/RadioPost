@@ -388,9 +388,15 @@ fn a_holding_post_office_keeps_sealed_copies_for_the_users_who_opt_in() {
     }
     let ana_list = hold_dir.join("held/home.example/ana@home.example.json");
     let ana_list: Json = serde_json::from_slice(&std::fs::read(ana_list).expect("read")).expect("JSON");
-    let first = base64url::decode(ana_list[0]["sealed"].as_str().expect("sealed")).expect("b64");
     let hold_key = SigningKey::from_bytes(&[0x51; 32]);
-    assert!(open_as_device(&first, &hold_key).is_err());
+    for copy in ana_list.as_array().expect("copies") {
+        let sealed = base64url::decode(copy["sealed"].as_str().expect("sealed")).expect("b64");
+        assert!(sealed.starts_with(radiopost_api::sealing::DEVICES_MAGIC), "not sealed");
+        for word in ["Net tonight", "3.590", "Meet on"] {
+            assert!(!sealed.windows(word.len()).any(|w| w == word.as_bytes()), "{word}");
+        }
+        assert!(open_as_device(&sealed, &hold_key).is_err());
+    }
 
     // C2 and C4: ana, at the holder, with her own credential: the last seven days, byte for
     // byte, on either of her devices; the eight-day-old message is not there
