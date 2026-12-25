@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.135.0 |
+| **Version** | 1.136.0 |
 | **Updated** | 2026-12-25 |
 | **Describes** | RadioPost 0.1.0-beta.85 |
 | **Licence** | CC BY 4.0 |
@@ -766,10 +766,18 @@ You write messages at any time. They wait in the outbox until a session carries 
 4. Type a **Subject** and the **Text**.
 5. Leave **Priority** at *Routine*. *Emergency* is for emergency traffic only.
 6. To attach a file, click **Attach**. Keep files small: every byte goes on the air. A file must
-   fit on the air on its own (64 kB).
-7. Click **Put in outbox**.
+   fit on the air on its own (64 kB). A photo (JPEG, PNG or WebP) is made small as you attach
+   it: a JPEG 640 pixels on its long side, as a post office makes one, so a phone's 3 MB photo
+   becomes about 50 kB. The list under **Attach** says what each file weighs as it will travel.
+   Tick **Send photos full size** to send them as they are. RadioPost cannot read a HEIC photo:
+   it goes as it is, and says so. The photo made small carries none of the camera's details,
+   such as where it was taken.
+7. Under the files, a line says how long the message takes on the air: at the rate your last
+   sessions carried, or, before any session has measured one, a range from a good path
+   (1000 bit/s) to a weak one (50 bit/s).
+8. Click **Put in outbox**.
 
-![The New message form, with two addresses, a subject and a short text](screens/client-compose.png)
+![The New message form, with two addresses, a subject, a short text and a photo made small](screens/client-compose.png)
 
 *Figure 11. Writing a message.*
 
@@ -835,6 +843,8 @@ Setup ([Accept list](#accept-list)).
 **The outbox.** Messages wait there until a session carries them. A message a gateway took while
 it could not reach the Internet carries a tag: *queued at* that gateway
 ([When the Internet is down](#14-when-the-internet-is-down)).
+A line above the list says how many messages wait, their bytes as a session sends them, and how
+long they take on the air; point at a message to see its own.
 
 ![The Outbox with two messages, one tagged queued at N1CALL-10; the pointer on the first shows its pencil and trash can](screens/client-outbox.png)
 
@@ -4671,3 +4681,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.133.0 | 2026-12-25 | Section 11.3 (new; Take one off is now 11.4) and section 12, *SSIDs*: a computer answers P2P calls at SSIDs of its callsigns, such as `KK4ODA-2`, set in Setup's **SSIDs** box or with `radiopost callsigns ssids`. |
 | 1.134.0 | 2026-12-25 | Section 30, *A post office with no Internet*: the **Post offices** tab knows a post office by the fingerprint of its key (**Know by fingerprint**); its key is kept only when it comes on the air with that fingerprint, and **Fetched** says whether DNS confirmed it or stopped it. Figure 60 retaken. |
 | 1.135.0 | 2026-12-25 | Section 12, *Copy of recent mail* (new Figure 40): a user chooses to have another post office keep their last seven days of mail, sealed to their devices. Section 14, *When your post office is down* (new Figure 48; later figures renumbered): the **Held at** folder, read with the existing credential, gone when the post office answers again. |
+| 1.136.0 | 2026-12-25 | Section 7: a photo attached is made a JPEG 640 pixels on its long side (**Send photos full size** keeps it as it is), and the composer and the outbox say how long they take on the air (wishlist W3). |

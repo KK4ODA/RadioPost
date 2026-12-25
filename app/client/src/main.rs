@@ -78,9 +78,11 @@ usage: radiopost [--home DIR] [--as CALLSIGN] COMMAND ...
             [--add-gateway CALL]... [--remove-gateway CALL]...
                            change a list you own, over the Internet
   compose --to ADDR [--to ADDR] [--group NAME] [--cc ADDR] [--subject TEXT] [--priority 0|1|2]
-          [--attach FILE]... [--body FILE] [--form NAME --field N=VALUE...]
+          [--attach FILE]... [--full-size] [--body FILE] [--form NAME --field N=VALUE...]
           [--reply ID | --reply-all ID | --forward ID]
                            write a message into the outbox; the text from stdin without --body.
+                           A photo attached is made a JPEG 640 pixels on its long side, as a
+                           post office makes one (RP-6 §2.4); --full-size sends it as it is.
                            --form sends a form (`forms` lists them) as its values alone, each
                            field by its number; a form's --body is a note added below it
                            --reply answers a message received, to its sender, in its thread, the
@@ -154,6 +156,7 @@ struct Args {
 
 const SWITCHES: &[&str] = &[
     "--station",
+    "--full-size",
     "--plain",
     "--refresh",
     "--clear",
@@ -936,11 +939,34 @@ fn run(words: &[String]) -> Result<(), Error> {
                     .and_then(|n| n.to_str())
                     .unwrap_or("file")
                     .to_owned();
-                files.push(File {
+                let file = File {
                     media_type: media_type(&name).into(),
                     name,
                     data,
-                });
+                };
+                // a photo made small as the post office makes one (wishlist W3, RP-6 §2.4)
+                let file = if args.has("--full-size") {
+                    file
+                } else {
+                    let was = file.name.clone();
+                    match radiopost_client::photos::shrink(file) {
+                        (f, radiopost_client::photos::Outcome::Shrunk { before }) => {
+                            println!(
+                                "{was}: made small, {} kB as {} (was {} kB)",
+                                f.data.len().div_ceil(1000),
+                                f.name,
+                                before.div_ceil(1000)
+                            );
+                            f
+                        }
+                        (f, radiopost_client::photos::Outcome::Unread(why)) => {
+                            println!("{was}: sent as it is ({why})");
+                            f
+                        }
+                        (f, _) => f,
+                    }
+                };
+                files.push(file);
             }
             // what --to, --cc and --subject give replaces what a reply or forward fills in
             let start = answering

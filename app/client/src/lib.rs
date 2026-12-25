@@ -55,6 +55,7 @@ pub use radiopost_aether::tokens;
 pub mod near;
 pub mod online;
 pub mod panel;
+pub mod photos;
 pub mod portable;
 pub mod presence;
 pub mod renewal;

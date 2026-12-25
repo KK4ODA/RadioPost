@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Draft |
-| **Version** | 0.3.73 |
+| **Version** | 0.3.74 |
 | **Updated** | 2026-12-25 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
@@ -106,7 +106,7 @@ rules:
 |---|---|---|---|---|---|
 | W1 | Reply and forward | Mail | High | Fits today | Implemented |
 | W2 | An address book and groups | Mail | Medium | Fits today | Implemented |
-| W3 | Photos made small, and the time on the air shown | Mail | Medium | Fits today | In progress |
+| W3 | Photos made small, and the time on the air shown | Mail | Medium | Fits today | Implemented |
 | W4 | The full text of a trimmed message | Mail | Low | Fits today as modified; optional addition as asked | In progress |
 | W5 | Mail kept as `.eml` files | Mail | Low | Fits today | In progress |
 | W6 | Where each message is | Mail | Medium | Fits today | Implemented |
@@ -217,12 +217,12 @@ Attach a photo without thinking about its size. See, before calling, how long th
 | Requested by | The plan: concept §10, first version. Requesters: 0. |
 | Component | Client. |
 | Compatibility | **Fits today.** Files travel in `files` (RP-2 §2). The estimate uses the rate the modem reports (RP-4 §5, `quality`, `rate_bps`), and before a session the last session's rate. |
-| Existing coverage | Planned; not built. |
+| Existing coverage | **Built** (2026-12-25, client 0.1.0-beta.85): a photo attached is made a JPEG 640 pixels on its long side at quality 75, unless smaller already or **Send photos full size** is ticked (`--full-size`); the composer and the outbox show the air time at 50 and 1000 bit/s, a range taken from field sessions. |
 | Dependencies | None. |
 | Effort | Medium: an image library in the client; the estimate in the composer and the outbox. |
 | Priority | **Medium.** Saves air time for everyone who attaches a photo. |
 | Recommendation | Accept, shrinking by the post office's own rule (RP-6 §2.4, step 5: JPEG, 640 pixels on the long side), so photos look the same whichever way they travel. |
-| Status | In progress. |
+| Status | Implemented. |
 | Author decision | **Build** (2026-12-25, the sweep of what was discussed and not built): shrink a photo by the post office's rule, and show an estimated air time in the composer and the outbox. |
 | Notes | Aether runs from 36 bit/s to several kbit/s, so the estimate is a range until a session has measured the path. |
 
@@ -1393,3 +1393,4 @@ not lost. A wish is reconsidered on new evidence, not on being asked again by th
 | 0.3.71 | 2026-12-22 | The set-aside row on Winlink narrowed by D58: a RadioPost program may also be a Winlink client. |
 | 0.3.72 | 2026-12-25 | The author's decisions in the sweep of what was not built: W3, W4, W5, W11 and W45 to build; W10, W16, W19, W34 and W37 not built; W13 and W58 later; W35 left to others; W44 waits for Aether's window per radio; W39 dropped for good. |
 | 0.3.73 | 2026-12-25 | W45 implemented: the client claims the SSIDs it is given at the modem. |
+| 0.3.74 | 2026-12-25 | W3 implemented: photos made 640 px JPEGs, and the air time shown in the composer and the outbox. |

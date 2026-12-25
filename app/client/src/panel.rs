@@ -55,6 +55,7 @@ use crate::alerts::{self, Alerts, Level};
 use crate::callsigns;
 use crate::compose::{self, Answer, Draft, File, media_type};
 use crate::online;
+use crate::photos;
 use crate::presence::{Carrier, Presence};
 use crate::selection::hf::Hf;
 use crate::selection::learning::{self, Forget, Forgotten, Learning, Seen};
@@ -369,6 +370,41 @@ fn marked(mut recent: Vec<Value>, records: &[Value], forgotten: &Forgotten) -> V
         r["forgotten"] = json!(gone);
     }
     recent
+}
+
+/// The files a request attaches (`files`: `name` and base64 `data`), each photo made small
+/// unless `full_size` (wishlist W3, [`photos::shrink`]), and what became of each photo: its name
+/// as it travels, its bytes before and after, or why it travels as it was.
+fn attached_files(body: &Value) -> Result<(Vec<File>, Vec<Value>), Error> {
+    let full_size = body["full_size"].as_bool().unwrap_or(false);
+    let mut files = Vec::new();
+    let mut said = Vec::new();
+    for f in body["files"].as_array().into_iter().flatten() {
+        let name = f["name"].as_str().unwrap_or("file").to_owned();
+        let data = f["data"]
+            .as_str()
+            .and_then(rpmi::base64::decode)
+            .ok_or("an attachment's data is base64")?;
+        let file = File {
+            media_type: media_type(&name).into(),
+            name: name.clone(),
+            data,
+        };
+        let (file, outcome) = if full_size {
+            (file, photos::Outcome::Kept)
+        } else {
+            photos::shrink(file)
+        };
+        let mut entry = json!({"was": name, "name": file.name, "size": file.data.len()});
+        match outcome {
+            photos::Outcome::Shrunk { before } => entry["before"] = before.into(),
+            photos::Outcome::Unread(why) => entry["note"] = why.into(),
+            photos::Outcome::Kept | photos::Outcome::NotAPhoto => {}
+        }
+        said.push(entry);
+        files.push(file);
+    }
+    Ok((files, said))
 }
 
 /// A message's fields as the panel shows them.
@@ -1716,6 +1752,12 @@ impl Panel {
             (Method::Post, "/api/callsigns") => self.callsigns(body),
             (Method::Post, "/api/ssids") => self.ssids(body),
             (Method::Post, "/api/compose") => self.compose(body),
+            // what the attachments will weigh, photos made small, and the rate they will go at
+            // (wishlist W3): the composer shows the time on the air before the message is made
+            (Method::Post, "/api/attach") => Ok(json!({
+                "files": attached_files(body)?.1, "rate": self.typical_rate(None),
+            })),
+            (Method::Get, "/api/air-rate") => Ok(json!({"rate": self.typical_rate(None)})),
             (Method::Post, "/api/held") => self.ask_for_held(body),
             (Method::Post, "/api/save") => self.save_file(body),
             (_, "/api/addresses") => self.addresses(method, body),
@@ -2664,18 +2706,8 @@ impl Panel {
                 carry.as_ref().is_none_or(|c| c.contains(&i)).then_some(f)
             })
             .collect();
-        for f in body["files"].as_array().into_iter().flatten() {
-            let name = f["name"].as_str().unwrap_or("file").to_owned();
-            let data = f["data"]
-                .as_str()
-                .and_then(rpmi::base64::decode)
-                .ok_or("an attachment's data is base64")?;
-            files.push(File {
-                media_type: media_type(&name).into(),
-                name,
-                data,
-            });
-        }
+        let (attached, made_small) = attached_files(body)?;
+        files.extend(attached);
         let reply_to = match (&edited, body["reply_to"].as_str().filter(|p| !p.is_empty())) {
             // an edit answers what the message answered, even once that is deleted for good
             (Some((_, old)), _) => old
@@ -2723,7 +2755,7 @@ impl Panel {
         if let Err(why) = addresses::remember(&self.book(), &learned, now()) {
             radiopost::logfile::line(&format!("the address list was not updated: {why}"));
         }
-        Ok(json!({"id": id.text(), "replaced": was}))
+        Ok(json!({"id": id.text(), "replaced": was, "photos": made_small}))
     }
 
     fn state(&self) -> Result<Value, Error> {
@@ -2827,6 +2859,11 @@ impl Panel {
             let mut v = summary(&store.message(&id)?);
             if let Some(s) = station {
                 v["station"] = s.into();
+            }
+            if name == "outbox" {
+                // the bytes it takes on the air, compressed when that is smaller (RP-2 §4), for
+                // the outbox's time on the air (wishlist W3)
+                v["air_bytes"] = compose::air_bytes(&store.message(&id)?).into();
             }
             if name != "inbox" {
                 // RP-7 §3.6: written, queued at a cut-off gateway, in doubt, or sent
