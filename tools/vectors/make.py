@@ -14,13 +14,14 @@ from __future__ import annotations
 
 import argparse
 import base64
+import contextlib
 import email.utils
 import hashlib
 import hmac
 import json
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from datetime import datetime, timedelta, timezone
 from email.header import Header
 from pathlib import Path
@@ -5026,15 +5027,20 @@ ROUTE = {"users_at": ["N2CALL-5", "KK4ODA-1"], "via": "N1CALL-10"}
 
 
 def offline_record(
-    cred: str, names: list[str], at: int, label: str, pickups: list[int]
+    cred: str,
+    names: list[str],
+    at: int,
+    label: str,
+    pickups: list[int],
+    gateway: str = "N2CALL-5",
 ) -> dict[str, Any]:
-    """A session N2CALL-5 carried while cut off (RP-7 §3.1), checked there as RP-1 §6.3 says."""
+    """A session `gateway` carried while cut off (RP-7 §3.1), checked there as RP-1 §6.3 says."""
     spec = CREDENTIALS[cred]
     ids = [encoded(n)[1] for n in names]
     stmt = rp.statement(
         spec["address"],
         spec["operator"],
-        "N2CALL-5",
+        gateway,
         ids,
         time=at - 30,
         nonce=stream(f"{label} nonce", 8),
@@ -5044,7 +5050,7 @@ def offline_record(
     need = (["send"] if names else []) + ["receive"]
     result, body = rp.verify_credential(credential(cred), po_keys(), {}, at, need)
     assert result == "ok" and body is not None
-    assert rp.verify_statement(stmt, signature, body, me="N2CALL-5", now=at) == "ok"
+    assert rp.verify_statement(stmt, signature, body, me=gateway, now=at) == "ok"
     return {
         "credential": credential(cred),
         "statement": raw,
@@ -5053,7 +5059,7 @@ def offline_record(
         "session": stream(f"{label} id", 8),
         "messages": names,
         "pickups": pickups,
-        "path": ["N2CALL-5"],
+        "path": [gateway],
     }
 
 
@@ -11961,6 +11967,490 @@ def make_lists() -> dict[str, Any]:
     return out
 
 
+# -- session-06.json and office-link.json ---------------------------------------------------------
+
+
+LINK_CLOCK = T_WINDOW + 3600 + 20  # N2CALL-5's clock when it calls, in N1CALL-10's next window
+LINK_PARTNER_CLOCK = LINK_CLOCK + 33
+LINK_ANA_STARTED = MESSAGES["ana-to-shelter3"]["date"] + 95  # N1CALL-10's clock at Ana's HELLO
+LINK_MESSAGES = {  # only in office-link.json: one more message from Shelter 3 to hampost.org
+    "shelter3-to-bo-and-gmail": {
+        "v": 1,
+        "from": "shelter3@radiopost.org",
+        "to": ["bo@hampost.org", "someone@gmail.com"],
+        "date": T_WINDOW - 4 * 3600 - 300,
+        "subject": "Blankets",
+        "body": "Bo, can your club spare 50 blankets for Shelter 3? Copy to our county contact. "
+        "N3CALL\n",
+    },
+    "shelter3-to-nobody": {
+        "v": 1,
+        "from": "shelter3@radiopost.org",
+        "to": ["nobody@hampost.org"],
+        "date": T_WINDOW - 4 * 3600 - 240,
+        "subject": "Anyone?",
+        "body": "Is anyone at hampost.org reading this address? N3CALL\n",
+    },
+}
+
+
+@contextlib.contextmanager
+def link_messages() -> Iterator[None]:
+    """LINK_MESSAGES among MESSAGES while office-link.json is made, and only then."""
+    MESSAGES.update(LINK_MESSAGES)
+    try:
+        yield
+    finally:
+        for name in LINK_MESSAGES:
+            del MESSAGES[name]
+
+
+def link_records() -> dict[str, dict[str, Any]]:
+    """Shelter 3's record at N2CALL-5 (session-04's), and Ana's at N1CALL-10."""
+    return {
+        "shelter": offline_records()[0],
+        "ana": offline_record(
+            "ana", ["ana-to-shelter3"], LINK_ANA_STARTED, "link ana", [], gateway="N1CALL-10"
+        ),
+    }
+
+
+def link_proof(record: dict[str, Any]) -> dict[int, Any]:
+    """RP-3 §5.4 `MSG` key 7: a `PROOF`'s keys 1 to 6, the credential whole (RP-7 §4.5)."""
+    pdu = fwd.proof_pdu(record)
+    return {k: v for k, v in pdu.items() if k in range(1, 7)}
+
+
+def relayed_proof(record: dict[str, Any], path: list[str]) -> dict[str, Any]:
+    """RP-5 §5.10's `proof`, as a `relay` item carries it (§5.8)."""
+    return {
+        "credential": jws.b64u(record["credential"]),
+        "statement": jws.b64u(record["statement"]),
+        "signature": jws.b64u(record["signature"]),
+        "started": record["started"],
+        "session": record["session"].hex(),
+        "path": path,
+    }
+
+
+def link_pdus() -> list[Transmission]:
+    """Session-06 (RP-7 §4.5): radiopost.org's N2CALL-5 calls hampost.org's N1CALL-10."""
+    records = link_records()
+    offers = records["shelter"]["messages"]
+    hello = hello_pdu(
+        "gateway-n2call-5",
+        "N1CALL-10",
+        LINK_CLOCK,
+        stream("session-06 nonce", 8),
+        offers=offers,
+        cursor=0,
+        full_credential=True,
+        role=2,
+        auto=FWD_AUTO,
+    )
+    hello |= {16: [PUBLIC["po:radiopost.org"]], 17: False}
+    welcome = welcome_pdu(
+        stream("session-06 id", 8),
+        LINK_PARTNER_CLOCK,
+        accept=[[encoded(n)[1], 0] for n in offers],
+        decline=[],
+        waiting=[waiting_entry(1, "ana-to-shelter3")],
+        caps=GATEWAY_CAPS,
+        online=True,
+        cached=True,
+    )
+    welcome |= {16: [PUBLIC["po:hampost.org"]], 17: True}
+    inward = [{**p, 7: link_proof(records["ana"])} for p in msg_pdus("ana-to-shelter3", serial=1)]
+    return [
+        ("caller", [("HELLO", hello)]),
+        ("partner", [("WELCOME", welcome)] + [("MSG", p) for p in inward] + [("DONE", DONE)]),
+        (
+            "caller",
+            [("PROOF", fwd.proof_pdu(records["shelter"]))]
+            + [("MSG", p) for n in offers for p in msg_pdus(n)]
+            + [("RECEIPT", receipt(["ana-to-shelter3"])), ("DONE", DONE)],
+        ),
+        (
+            "partner",
+            [
+                (
+                    "RECEIPT",
+                    {
+                        0: 5,
+                        1: [encoded(n)[1] for n in offers],
+                        4: [fwd.record_id(records["shelter"]["statement"])],
+                    },
+                )
+            ],
+        ),
+    ]
+
+
+def make_link_session() -> dict[str, Any]:
+    transmissions, streams = write_transmissions(link_pdus())
+    out = header(
+        "A post office link between two gateways, byte for byte",
+        {"RP-7": "§4.5", "RP-3": "§5.1, §5.2, §5.4", "RP-1": "§7.6"},
+    )
+    out["story"] = (
+        "radiopost.org and hampost.org are both cut off from the Internet, and their operators "
+        "have set a radio link between them, each knowing the other's post office by the "
+        "fingerprint of its key. In N1CALL-10's window radiopost.org's gateway N2CALL-5 calls "
+        "hampost.org's gateway N1CALL-10 (role 2) with radiopost.org's key; N1CALL-10 keeps it, "
+        "checks N2CALL-5's credential with it, and answers with hampost.org's key. N2CALL-5 sends "
+        "Shelter 3's message to Ana with Shelter 3's session record; N1CALL-10 sends Ana's message "
+        "to Shelter 3 with Ana's record in MSG key 7. Each hands what it took to its own post "
+        "office (office-link.json) and lists it complete after the post office answered."
+    )
+    out["rule"] = (
+        "As in session-04.json, with RP-7 §4.5's differences: the partner checks the PROOF with "
+        "`caller` N2CALL-5 and the message's recipients against hampost.org; the caller checks "
+        "MSG key 7 with the partner N1CALL-10 in the caller's place and the recipients against "
+        "radiopost.org. Each keeps the other's key only because its fingerprint was typed "
+        "(office-link.json, `fingerprints`)."
+    )
+    out["context"] = {
+        "caller": "N2CALL-5, credential gateway-n2call-5, radiopost.org's gateway",
+        "partner": "N1CALL-10, credential gateway-n1call-10, hampost.org's gateway",
+        "caller_typed": rp.fingerprint(PUBLIC["po:hampost.org"]),
+        "partner_typed": rp.fingerprint(PUBLIC["po:radiopost.org"]),
+        "caller_clock": LINK_CLOCK,
+        "partner_clock": LINK_PARTNER_CLOCK,
+        "caller_domains": ["radiopost.org"],
+        "partner_domains": ["hampost.org"],
+    }
+    out["transmissions"] = transmissions
+    out["streams"] = streams
+    out["after"] = {
+        "partner_hands_in": "office-link.json, post_office: POST /relayed at hampost.org",
+        "caller_hands_in": {"post_office": "radiopost.org", "message": "ana-to-shelter3"},
+        "caller_lets_go": ["shelter3-to-ana"],
+        "partner_lets_go": ["ana-to-shelter3"],
+    }
+    return out
+
+
+def link_office() -> po.PostOffice:
+    """hampost.org, cut off, with its users Ana and Bo."""
+    office = po.PostOffice(
+        domains=["hampost.org"],
+        base_url=PO_HAMPOST,
+        secret=SECRET["po:hampost.org"],
+        public=PUBLIC["po:hampost.org"],
+        known=po_keys(),
+        draw=stream,
+    )
+    office.accounts.update({"ana@hampost.org", "bo@hampost.org"})
+    return office
+
+
+def link_story() -> list[dict[str, Any]]:
+    """RP-5 §5.10 at hampost.org: what N1CALL-10 hands in after session-06, and the rest."""
+    office = link_office()
+    ex = Exchanges(office)
+    shelter = link_records()["shelter"]
+    blankets = offline_record(
+        "shelter3-n3call",
+        ["shelter3-to-bo-and-gmail", "shelter3-to-nobody"],
+        FWD_SHELTER_STARTED + 600,
+        "link blankets",
+        [],
+    )
+
+    def item(name: str, record: dict[str, Any], **changes: Any) -> dict[str, Any]:
+        proof = relayed_proof(record, ["N2CALL-5"]) | changes
+        return {"air": jws.b64u(air0(name)), "proof": proof}
+
+    n1 = ex.login(LINK_PARTNER_CLOCK + 240, "N1CALL-10", "gateway-n1call-10")
+    ex.note(
+        "After session-06 N1CALL-10 hands Shelter 3's message to hampost.org with its proof, and "
+        "lists it complete once hampost.org has answered `accepted` (RP-7 §4.5)."
+    )
+    ex.call(
+        LINK_PARTNER_CLOCK + 250,
+        "N1CALL-10",
+        "POST",
+        "/relayed",
+        {"messages": [item("shelter3-to-ana", shelter)]},
+        n1,
+    )
+    ex.note(
+        "The link's next session carries it again (the RECEIPT was lost): `duplicate`, filed once."
+    )
+    n1 = ex.login(LINK_PARTNER_CLOCK + 3840, "N1CALL-10", "gateway-n1call-10")
+    ex.call(
+        LINK_PARTNER_CLOCK + 3850,
+        "N1CALL-10",
+        "POST",
+        "/relayed",
+        {"messages": [item("shelter3-to-ana", shelter)]},
+        n1,
+    )
+    ex.note(
+        "Shelter 3's message to Bo and a Gmail address: hampost.org files it for Bo alone. "
+        "radiopost.org keeps the Gmail address in its outgoing mail (RP-5 §7.10). The message to "
+        "an address that is no account at hampost.org is refused."
+    )
+    ex.call(
+        LINK_PARTNER_CLOCK + 3860,
+        "N1CALL-10",
+        "POST",
+        "/relayed",
+        {
+            "messages": [
+                item("shelter3-to-bo-and-gmail", blankets),
+                item("shelter3-to-nobody", blankets),
+            ]
+        },
+        n1,
+    )
+    assert [w.cid for w in office.mailboxes["bo@hampost.org"]] == [
+        encoded("shelter3-to-bo-and-gmail")[1]
+    ]
+    assert "someone@gmail.com" not in office.mailboxes
+    ex.note("Proofs that do not cover their message, each refused at its first failure.")
+    stmt = cbor.decode(shelter["statement"])
+    stmt[6] = []
+    ex.call(
+        LINK_PARTNER_CLOCK + 3870,
+        "N1CALL-10",
+        "POST",
+        "/relayed",
+        {
+            "messages": [
+                item("shelter3-to-ana", shelter, statement=jws.b64u(cbor.encode(stmt))),
+                item("shelter3-to-facundo", shelter),
+                {"air": jws.b64u(air0("shelter3-to-ana"))},
+            ]
+        },
+        n1,
+    )
+    ex.note("Only a gateway hands mail in so: Ana's own token is refused (RP-5 §2).")
+    ana = ex.login(LINK_PARTNER_CLOCK + 3880, "Ana's laptop", "ana")
+    ex.call(
+        LINK_PARTNER_CLOCK + 3890,
+        "Ana's laptop",
+        "POST",
+        "/relayed",
+        {"messages": [item("shelter3-to-ana", shelter)]},
+        ana,
+    )
+    return ex.log
+
+
+def make_office_link() -> dict[str, Any]:
+    with link_messages():
+        return office_link()
+
+
+def office_link() -> dict[str, Any]:
+    keys = po_keys()
+    records = link_records()
+    radiopost, hampost = PUBLIC["po:radiopost.org"], PUBLIC["po:hampost.org"]
+    retired = PUBLIC["po:radiopost.org:2025"]
+    fp_radiopost = rp.fingerprint(radiopost)
+    keep_in = [
+        (
+            "radiopost.org's key, its fingerprint typed at hampost.org",
+            [radiopost],
+            [fp_radiopost],
+            [],
+        ),
+        (
+            "hampost.org's key offered where only radiopost.org's was typed",
+            [hampost],
+            [fp_radiopost],
+            [],
+        ),
+        ("radiopost.org's key held already, sent again", [radiopost], [fp_radiopost], [radiopost]),
+        (
+            "radiopost.org's retired key beside its current one",
+            [retired, radiopost],
+            [fp_radiopost],
+            [],
+        ),
+        ("nothing typed", [radiopost], [], []),
+    ]
+    keep_cases = [
+        {
+            "what": what,
+            "offered_hex": [k.hex() for k in offered],
+            "typed": typed,
+            "held_hex": [k.hex() for k in held],
+            "expect": [k.hex() for k in fwd.keep_keys(offered, typed, held)],
+        }
+        for what, offered, typed, held in keep_in
+    ]
+    confirm(  # RP-1 §7.6 step 2, RP-3 §5.1 key 16: only a key whose fingerprint was typed
+        keep_cases,
+        {
+            "radiopost.org's key, its fingerprint typed at hampost.org": [radiopost.hex()],
+            "hampost.org's key offered where only radiopost.org's was typed": [],
+            "radiopost.org's key held already, sent again": [radiopost.hex()],
+            "radiopost.org's retired key beside its current one": [radiopost.hex()],
+            "nothing typed": [],
+        },
+    )
+    out = header(
+        "Post office links: keys by fingerprint, proofs, recipients and mail handed over",
+        {"RP-7": "§4.5", "RP-5": "§5.10", "RP-3": "§5.1, §5.4", "RP-1": "§7.6"},
+    )
+    out["fingerprints"] = keep_cases
+    good = fwd.proof_pdu(records["shelter"])
+    stmt = cbor.decode(good[2])
+    stmt[6] = []
+    changed = good | {2: cbor.encode(stmt)}
+    facundo = fwd.proof_pdu(offline_records()[1])
+    inward = link_proof(records["ana"])
+    without_radiopost = {"hampost.org": keys["hampost.org"]}
+    proof_in = [
+        ("Shelter 3's record, as N2CALL-5 sends it", good, "N2CALL-5", "N1CALL-10", False, keys),
+        ("Facundo's record, a pickup only", facundo, "N2CALL-5", "N1CALL-10", False, keys),
+        ("a path that does not end at the caller", good, "KK4ODA-1", "N1CALL-10", False, keys),
+        ("the statement changed after signing", changed, "N2CALL-5", "N1CALL-10", False, keys),
+        (
+            "radiopost.org's key not kept at hampost.org",
+            good,
+            "N2CALL-5",
+            "N1CALL-10",
+            False,
+            without_radiopost,
+        ),
+        ("Ana's record, as MSG key 7 carries it", inward, "N1CALL-10", "N2CALL-5", True, keys),
+        (
+            "Ana's record by her credential's hash",
+            {k: v for k, v in inward.items() if k != 1}
+            | {9: rp.credential_hash(records["ana"]["credential"])},
+            "N1CALL-10",
+            "N2CALL-5",
+            True,
+            keys,
+        ),
+        ("Ana's record with pickups", inward | {7: [421]}, "N1CALL-10", "N2CALL-5", True, keys),
+        (
+            "Ana's record with a path that does not end at the partner",
+            inward | {6: ["N1CALL-10", "N4CALL-2"]},
+            "N1CALL-10",
+            "N2CALL-5",
+            True,
+            keys,
+        ),
+    ]
+    proof_cases = []
+    for what, pdu, sender, me, is_inward, known in proof_in:
+        result, _ = fwd.check_link_proof(pdu, sender, me, known, {}, inward=is_inward)
+        proof_cases.append(
+            {
+                "what": what,
+                "proof_hex": cbor.encode(pdu).hex(),
+                "sender": sender,
+                "me": me,
+                "inward": is_inward,
+                "post_offices": sorted(known),
+                "expect": result,
+            }
+        )
+    confirm(  # RP-7 §4.5, RP-7 §3.3 in its order
+        proof_cases,
+        {
+            "Shelter 3's record, as N2CALL-5 sends it": "ok",
+            "Facundo's record, a pickup only": "refused-by-policy",
+            "a path that does not end at the caller": "refused-by-policy",
+            "the statement changed after signing": "signature-invalid",
+            "radiopost.org's key not kept at hampost.org": "unknown-post-office",
+            "Ana's record, as MSG key 7 carries it": "ok",
+            "Ana's record by her credential's hash": "malformed",
+            "Ana's record with pickups": "malformed",
+            "Ana's record with a path that does not end at the partner": "refused-by-policy",
+        },
+    )
+    out["proof_cases"] = proof_cases
+    shelter_stmt = cbor.decode(records["shelter"]["statement"])
+    ana_stmt = cbor.decode(records["ana"]["statement"])
+    blankets = offline_record(
+        "shelter3-n3call",
+        ["shelter3-to-bo-and-gmail", "shelter3-to-nobody"],
+        FWD_SHELTER_STARTED + 600,
+        "link blankets",
+        [],
+    )
+    blankets_stmt = cbor.decode(blankets["statement"])
+    message_in = [
+        (
+            "Shelter 3's message to Ana, at hampost.org",
+            "shelter3-to-ana",
+            shelter_stmt,
+            ["hampost.org"],
+        ),
+        (
+            "Ana's message to Shelter 3, at radiopost.org",
+            "ana-to-shelter3",
+            ana_stmt,
+            ["radiopost.org"],
+        ),
+        (
+            "a message the record does not name",
+            "shelter3-to-facundo",
+            shelter_stmt,
+            ["hampost.org"],
+        ),
+        (
+            "Shelter 3's message to Ana, at radiopost.org: no recipient there",
+            "shelter3-to-ana",
+            shelter_stmt,
+            ["radiopost.org"],
+        ),
+        (
+            "Shelter 3's message to Bo and a Gmail address, at hampost.org",
+            "shelter3-to-bo-and-gmail",
+            blankets_stmt,
+            ["hampost.org"],
+        ),
+    ]
+    message_cases = []
+    for what, name, statement, domains in message_in:
+        message_cases.append(
+            {
+                "what": what,
+                "message_hex": encoded(name)[0].hex(),
+                "statement_hex": cbor.encode(statement).hex(),
+                "domains": domains,
+                "expect": fwd.check_link_message(encoded(name)[0], statement, domains),
+            }
+        )
+    confirm(  # RP-7 §4.5: in the record, from its address, and for this post office
+        message_cases,
+        {
+            "Shelter 3's message to Ana, at hampost.org": "ok",
+            "Ana's message to Shelter 3, at radiopost.org": "ok",
+            "a message the record does not name": "not-authorized",
+            "Shelter 3's message to Ana, at radiopost.org: no recipient there": "refused-by-policy",
+            "Shelter 3's message to Bo and a Gmail address, at hampost.org": "ok",
+        },
+    )
+    out["message_cases"] = message_cases
+    out["messages"] = {name: encoded(name)[0].hex() for name in LINK_MESSAGES}
+    out["post_office"] = link_story()
+    check_link_story(out["post_office"])
+    return out
+
+
+def check_link_story(log: list[dict[str, Any]]) -> None:
+    """RP-5 §5.10's answers as the specification states them, in the story's order."""
+    answers = [e["response"] for e in log if "response" in e and e["request"]["path"] == "/relayed"]
+    names = [
+        [r.get("name", r["status"]) for r in a.get("body", {}).get("results", [])] for a in answers
+    ]
+    assert names == [
+        ["accepted"],
+        ["duplicate"],
+        ["accepted", "refused-by-policy"],
+        ["signature-invalid", "not-authorized", "malformed"],
+        [],
+    ], names
+    assert answers[-1]["status"] == 403 and answers[-1]["body"]["name"] == "not-authorized"
+
+
 # -- roles.json ----------------------------------------------------------------------------------
 
 T_ROLES = T_SESSION + 7 * DAY  # roles.json: Shelter 3's trustee, 2026-11-16T14:40:00Z
@@ -12255,6 +12745,7 @@ FILES = {
     "session-03.json": make_station,
     "session-04.json": make_forwarding_session,
     "session-05.json": make_local_session,
+    "session-06.json": make_link_session,
     "rpmi-lines.json": make_rpmi_lines,
     "rpmi-conversations.json": make_rpmi_conversations,
     "dns.json": make_dns,
@@ -12274,6 +12765,7 @@ FILES = {
     "third-party.json": make_third_party,
     "gateway-lists.json": make_gateway_lists,
     "lists.json": make_lists,
+    "office-link.json": make_office_link,
     "roles.json": make_roles,
 }
 
@@ -12369,6 +12861,8 @@ def self_check(name: str, data: dict[str, Any]) -> None:
         check_forwarding(data)
     if name == "session-05.json":
         check_local_session(data)
+    if name == "session-06.json":
+        check_link_session(data)
     if name == "local-delivery.json":
         check_local_delivery(data)
     if name == "queued.json":
@@ -12505,6 +12999,43 @@ def check_forwarding_session(data: dict[str, Any]) -> None:
             now = data["context"]["caller_clock"]
             assert fwd.check_placement(pdu[6], cid, caller, now, po_keys())[0] == "ok"
             assert welcome[7][0][1] == cid
+
+
+def check_link_session(data: dict[str, Any]) -> None:
+    """From the bytes alone: each side keeps the other's key by its fingerprint and checks with
+    it the caller's credential, the PROOF and the message, and MSG key 7 and its message."""
+    t = [pdus_of(x) for x in data["transmissions"]]
+    hello, welcome = t[0][0], t[1][0]
+    ctx = data["context"]
+    assert hello[2] == 2 and welcome[17] is True
+    radiopost = fwd.keep_keys(hello[16], [ctx["partner_typed"]], [])
+    hampost = fwd.keep_keys(welcome[16], [ctx["caller_typed"]], [])
+    at_partner = {"radiopost.org": [{"public": k} for k in radiopost]}
+    at_partner["hampost.org"] = po_keys()["hampost.org"]
+    at_caller = {"hampost.org": [{"public": k} for k in hampost]}
+    at_caller["radiopost.org"] = po_keys()["radiopost.org"]
+    caller, me = hello[4], hello[5]
+    need = ["gateway"] + (["send"] if hello[8] else [])
+    result, body = rp.verify_credential(hello[13], at_partner, {}, ctx["partner_clock"], need)
+    assert result == "ok" and body is not None
+    stmt = rp.statement_from_hello(hello)
+    assert rp.verify_statement(stmt, hello[15], body, me=me, now=ctx["partner_clock"]) == "ok"
+    taken = []
+    for pdu in t[2]:
+        if pdu[0] == fwd.PROOF:
+            result, record = fwd.check_link_proof(pdu, caller, me, at_partner, {})
+            assert result == "ok"
+            taken.append(record)
+        if pdu[0] == rp.PDU_TYPES["MSG"]:
+            canonical = rp.air_decode(pdu[4])
+            assert fwd.check_link_message(canonical, taken[0], ctx["partner_domains"]) == "ok"
+    assert t[3][0][4] == [fwd.record_id(cbor.encode(r)) for r in taken]
+    for pdu in t[1]:
+        if pdu[0] == rp.PDU_TYPES["MSG"]:
+            result, record = fwd.check_link_proof(pdu[7], me, caller, at_caller, {}, inward=True)
+            assert result == "ok" and 6 not in pdu
+            canonical = rp.air_decode(pdu[4])
+            assert fwd.check_link_message(canonical, record, ctx["caller_domains"]) == "ok"
 
 
 def bstr(raw: bytes) -> bytes:

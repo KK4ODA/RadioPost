@@ -636,7 +636,14 @@ class PostOffice:
                 return problem("not-authorized")
             return self._office(method, parts[1:], body or {}, (user[3], user[4]))
         is_gateway = bool(user[9] & rp.FLAGS["gateway"])
-        gateway_routes = {"sessions", "reports", "copies", "status", "radio-applications"}
+        gateway_routes = {
+            "sessions",
+            "reports",
+            "copies",
+            "status",
+            "radio-applications",
+            "relayed",
+        }
         anyone = {"/credentials"}  # gateways renew their credentials too (§6.2)
         if route not in anyone and (parts[0] in gateway_routes) != is_gateway:
             return problem("not-authorized")
@@ -646,6 +653,8 @@ class PostOffice:
             return self.in_session(user, method, parts[1], parts[2:], body or {})
         if (method, route) == ("POST", "/reports"):
             return self.reports(user, body or {})
+        if (method, route) == ("POST", "/relayed"):
+            return self._relayed(body or {})
         if (method, route) == ("POST", "/radio-applications"):
             return self._radio_apply(user[4], body or {})
         if (method, route) == ("GET", "/copies"):
@@ -1516,6 +1525,81 @@ class PostOffice:
             self._picked_locally_here(stmt[1])
             out.append({"results": results})
         return 200, {"sessions": out}
+
+    def _relayed(self, body: dict[str, Any]) -> Response:
+        """RP-5 §5.10: messages another post office's users sent, handed in by this post office's
+        gateway from a post office link (RP-7 §4.5), each with its sender's session record."""
+        out: list[dict[str, Any]] = []
+        for m in body.get("messages", []):
+            air = jws.unb64u(m.get("air", "")) or b""
+            try:
+                canonical = rp.air_decode(air)
+            except ValueError:
+                canonical = b""
+            text = rp.id_text(rp.content_id(canonical)) if canonical else ""
+            proof = self._relayed_proof(m.get("proof"))
+            if proof is None:
+                out.append(refused(text, "malformed", "no proof of its sender"))
+                continue
+            path = proof[6]
+            verdict, stmt = fwd.check_link_proof(
+                proof, path[-1] if path else "", "", self.known, self.revoked, inward=True
+            )
+            if verdict == "ok" and not canonical:
+                verdict = "malformed"
+            if verdict == "ok":
+                verdict = fwd.check_link_message(canonical, stmt, self.domains)
+            if verdict != "ok":
+                out.append(refused(text, verdict, "its sender's proof does not cover it here"))
+                continue
+            status = self._file_relayed(canonical)
+            if status is None:
+                out.append(refused(text, "refused-by-policy", "for no account here"))
+                continue
+            out.append({"id": text, "status": status})
+        return 200, {"results": out}
+
+    @staticmethod
+    def _relayed_proof(given: Any) -> dict[int, Any] | None:
+        """A relayed message's `proof` (RP-5 §5.10) as RP-7 §3.2's keys 1 to 6."""
+        if not isinstance(given, dict):
+            return None
+        raw = {k: jws.unb64u(given.get(k, "")) for k in ("credential", "statement", "signature")}
+        session = given.get("session")
+        if any(v is None for v in raw.values()) or not isinstance(session, str):
+            return None
+        if not _integer(given.get("started")) or not isinstance(given.get("path"), list):
+            return None
+        return {
+            1: raw["credential"],
+            2: raw["statement"],
+            3: raw["signature"],
+            4: given["started"],
+            5: bytes.fromhex(session),
+            6: list(given["path"]),
+        }
+
+    def _file_relayed(self, canonical: bytes) -> str | None:
+        """Filed for each account here it names whose mailbox does not hold it yet: `duplicate`
+        when every one does, as when it came by email first (RP-6 §4); None when it names none."""
+        cid = rp.content_id(canonical)
+        message = cbor.decode(canonical)
+        own: list[str] = []
+        for address in [rp.address(a) for a in message.get(3, []) + message.get(4, [])]:
+            here = address.rpartition("@")[2] in self.domains
+            if here and address not in own and address in self.accounts:
+                own.append(address)
+        if not own:
+            return None
+        fresh = [a for a in own if not any(w.cid == cid for w in self.mailboxes.get(a, []))]
+        if not fresh:
+            return "duplicate"
+        air = rp.air_form(canonical, 0)
+        for address in fresh:
+            serial = max((w.serial for w in self.mailboxes.get(address, [])), default=0) + 1
+            fields = {"sender": message[2], "subject": message[6], "priority": message.get(9, 0)}
+            self.deliver(address, serial, air, **fields, third_party=False)
+        return "accepted"
 
     def _record_of(self, callsign: str) -> tuple[dict[str, Any], list[str]] | None:
         """RP-5 §4.4, §5.8: a gateway's record, from this post office's registry or the lists of
