@@ -4869,6 +4869,31 @@ async function answer(how, id = reading.id) {
   return true;
 }
 
+// RP-2 §6, wishlist W4: a reply the post office trimmed, with the message it answers below it
+// when this computer holds that message (the history that was cut), or a note that it does not
+function showEarlier(m) {
+  const box = $("r-earlier");
+  box.hidden = !m.trimmed;
+  if (!m.trimmed) return;
+  const e = m.earlier;
+  const held = e && e.held !== false;
+  $("r-earlier-body").hidden = !held;
+  $("r-earlier-open").hidden = !held || !e.folder;
+  if (!e) {
+    $("r-earlier-head").textContent = "The post office cut the quoted history from this reply.";
+    return;
+  }
+  if (!held) {
+    $("r-earlier-head").textContent = "The post office cut the quoted history from this reply. "
+      + "The message it answers is not on this computer.";
+    return;
+  }
+  $("r-earlier-head").textContent = `The post office cut the quoted history. It answers this, `
+    + `from ${e.from}, ${new Date(e.date * 1000).toLocaleString()}: ${e.subject || "(no subject)"}`;
+  $("r-earlier-body").textContent = e.body;
+  $("r-earlier-open").onclick = () => openMessage(e.id, {folder: e.folder, was: e.was});
+}
+
 async function openMessage(id, from = {folder}) {
   const m = await api(`message?id=${id}`);
   reading = {id, folder: from.folder, was: from.was};
@@ -4934,6 +4959,7 @@ async function openMessage(id, from = {folder}) {
     li.append(save);
     return li;
   }));
+  showEarlier(m);
   $("r-held").replaceChildren(...m.held.map((f) => {
     const li = document.createElement("li");
     li.textContent = `${f.name} (${f.type}, ${f.size} bytes), held at the post office `;

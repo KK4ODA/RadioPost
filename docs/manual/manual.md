@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.137.0 |
+| **Version** | 1.138.0 |
 | **Updated** | 2026-12-25 |
 | **Describes** | RadioPost 0.1.0-beta.85 |
 | **Licence** | CC BY 4.0 |
@@ -1373,6 +1373,13 @@ radio: read it by email*, and there is no button. A message held before RadioPos
 has no such mark and still shows the button; if you ask, the gateway answers that the attachment
 is too large, and nothing comes. What a gateway says during a call, such as this, shows at the
 bottom right of the window as *The gateway says: …*, and in the log.
+
+**A reply the post office trimmed.** When a reply quotes earlier mail, the post office may cut
+that quoted history before it goes by radio, to save air time. Under the reply the reader then
+says *The post office cut the quoted history*, and shows the message it answers as your computer
+holds it, from your Inbox, Sent, Outbox or Trash, in grey. **Open it** opens that message. If your
+computer does not hold it, the reader says so: the whole reply, history included, is still in your
+mailbox at the post office, for an email program to read.
 
 **The Waiting folder** shows what waited at your post office at your last call to a gateway.
 Tick a message to fetch it on the next call, whatever **Fetch** says. **Time** is about how long
@@ -4716,4 +4723,5 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.134.0 | 2026-12-25 | Section 30, *A post office with no Internet*: the **Post offices** tab knows a post office by the fingerprint of its key (**Know by fingerprint**); its key is kept only when it comes on the air with that fingerprint, and **Fetched** says whether DNS confirmed it or stopped it. Figure 60 retaken. |
 | 1.135.0 | 2026-12-25 | Section 12, *Copy of recent mail* (new Figure 40): a user chooses to have another post office keep their last seven days of mail, sealed to their devices. Section 14, *When your post office is down* (new Figure 48; later figures renumbered): the **Held at** folder, read with the existing credential, gone when the post office answers again. |
 | 1.136.0 | 2026-12-25 | Section 7: a photo attached is made a JPEG 640 pixels on its long side (**Send photos full size** keeps it as it is), and the composer and the outbox say how long they take on the air (wishlist W3). |
-| 1.137.0 | 2026-12-25 | Section 34, *Radio links* (new): a post office carries mail to another post office by radio when the Internet does not; the link is set from the other operator's card, and mail still waiting after 15 minutes also goes to your gateway, while email goes on trying. Section 29: such a recipient gets a second row, *by radio*. Figure 65 retaken. |
+| 1.137.0 | 2026-12-25 | Section 9: a reply the post office trimmed shows the message it answers, when this computer holds it (wishlist W4). |
+| 1.138.0 | 2026-12-25 | Section 34, *Radio links* (new): a post office carries mail to another post office by radio when the Internet does not; the link is set from the other operator's card, and mail still waiting after 15 minutes also goes to your gateway, while email goes on trying. Section 29: such a recipient gets a second row, *by radio*. Figure 65 retaken. |
