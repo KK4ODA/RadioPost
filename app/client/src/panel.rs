@@ -120,7 +120,7 @@ fn lists_view(store: &Store) -> Value {
 const CALLED_KEPT: usize = 10;
 
 /// The panel's requests that reach the post office over the Internet (RP-5 §6).
-const ONLINE: [&str; 10] = [
+const ONLINE: [&str; 11] = [
     "/api/enroll",
     "/api/settings",
     "/api/post-office",
@@ -131,6 +131,7 @@ const ONLINE: [&str; 10] = [
     "/api/application",
     "/api/application-forget",
     "/api/lists",
+    "/api/roles",
 ];
 
 /// What the station is doing, for the panel.
@@ -2144,6 +2145,24 @@ impl Panel {
         }
     }
 
+    /// RP-5 §6.13: a trustee's role mailboxes (`{}`), a volunteer's code (`{action: "code",
+    /// address, operator}`) or a volunteer removed (`action: "revoke"`), with the role
+    /// mailboxes as they stand after.
+    fn roles_online(&self, body: &Value) -> Result<Value, Error> {
+        let store = Store::open(&self.home())?;
+        let text = |k: &str| body[k].as_str().unwrap_or("").to_owned();
+        let (role, operator) = (text("address"), text("operator"));
+        match body["action"].as_str().unwrap_or("") {
+            "code" => Ok(json!({"code": online::role_code(&store, &role, &operator)?,
+                                "roles": online::roles(&store)?})),
+            "revoke" => Ok(json!({
+                "revoked": online::role_revoke(&store, &role, &operator)?,
+                "roles": online::roles(&store)?,
+            })),
+            _ => Ok(json!({"roles": online::roles(&store)?})),
+        }
+    }
+
     /// RP-5 §6.9: the lists fetched again, an owner's change (`address`, `list`), or who has a
     /// list's mail (`who`), over the Internet.
     fn lists_online(&self, body: &Value) -> Result<Value, Error> {
@@ -2250,6 +2269,7 @@ impl Panel {
                 online::check_application(&mut store)
             }
             "/api/lists" => self.lists_online(body),
+            "/api/roles" => self.roles_online(body),
             "/api/application-forget" => {
                 self.busy()?;
                 let mut store = Store::open(&self.home())?;
