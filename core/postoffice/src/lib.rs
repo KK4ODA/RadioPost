@@ -32,6 +32,7 @@ pub mod recent;
 pub mod seen;
 pub mod serve;
 pub mod standby;
+pub mod standby_jobs;
 pub mod status;
 
 pub use office::{Config, Draw, PostOffice, Request, Response, State};

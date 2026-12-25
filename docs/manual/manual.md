@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.131.0 |
+| **Version** | 1.132.0 |
 | **Updated** | 2026-12-25 |
 | **Describes** | RadioPost 0.1.0-beta.83 |
 | **Licence** | CC BY 4.0 |
@@ -3984,11 +3984,46 @@ when they are older than 180 days.
 
 **Stop**, before the switch, takes the new keys back.
 
+### Standby
+
+A standby is a second server, at another provider, that keeps an hourly copy of the post office
+with its services stopped, ready to take over when this server is lost
+([the server guide, chapter 17](../user/post-office.md#17-a-standby-post-office)). The **Standby**
+box at the bottom of the Server tab looks after it from here.
+
+![The Standby box on the Server tab, an upgrade waiting for the standby's next check-in](screens/desk-standby.png)
+
+*Figure 64. The Standby box.*
+
+Each standby shows its name and addresses, how old its copy is (the line Health shows too), and
+which RadioPost it runs, with when it last checked in. A standby checks in every 5 minutes. One
+that has not checked in yet runs a release before 0.1.0-beta.84: update it on its own server once.
+
+**Upgrade** installs the newest RadioPost release on the standby, its signature checked, and
+restarts the standby. **Restart** restarts the standby's service; the post office there stays
+stopped. Each asks for a second click. The request waits for the standby's next check-in, so it
+starts within 5 minutes, and the box says *waiting*, then *running*, then *done* or *failed* with
+**What it said**. The standby takes these two jobs and nothing else from this server.
+
+**Recent mail** names the accounts whose recent mail the standby keeps, so a take-over loses none
+of it, with the days and megabytes kept for each. Click **Save**; the standby takes the choice at
+its next copy.
+
+**Save the take-over checklist** writes the steps of a take-over, with this standby's name and
+addresses and your post office's name filled in, to `RadioPost take-over checklist.txt` in
+Downloads. Print it or keep it on a computer other than this server: you will need it when the
+server is down. There is no take-over button here. A take-over is done on the standby itself.
+
+**Add a standby** registers a new one: its name, the public key that `standby --key` printed on
+it, and its addresses. The desk shows its token once, with the commands to run on the standby.
+The token is a password: copy it into a file on the standby and nowhere else. **Remove** stops
+sending a standby copies, and its token stops working at once.
+
 ## 34. Settings
 
 ![The Settings tab: applications, licence lookups, mailboxes and this post office](screens/desk-settings.png)
 
-*Figure 64. Settings.*
+*Figure 65. Settings.*
 
 ### Applications
 
@@ -4232,7 +4267,7 @@ tap **Report a problem** or **Suggest a feature**.
 
 ![The Report a problem window: the lines that go with the report, and the client's last log lines](screens/client-problem.png)
 
-*Figure 65. Report a problem.*
+*Figure 66. Report a problem.*
 
 The window shows what goes with the report: RadioPost's version, the computer's system, the
 modem, your callsign and your post office's name, in the box *This station*. Change or delete any line. For a problem the
@@ -4547,3 +4582,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.129.0 | 2026-12-25 | Section 5.4: after the post office revokes a stolen key, RadioPost renews the credential within the hour with no code. |
 | 1.130.0 | 2026-12-25 | Section 5.4 and section 19: a credential that ran out while the Internet was down still renews, with no code, for 30 days. |
 | 1.131.0 | 2026-12-25 | Section 33, *Backups*: Health also fails when a standby's recent mail for chosen accounts cannot be read (the server guide's section 17.4). |
+| 1.132.0 | 2026-12-25 | Section 33, *Standby* (new Figure 64; Settings and Report a problem are now Figures 65 and 66): the Server tab's **Standby** box shows each standby's copy, version and check-in, asks it to **Upgrade** or **Restart** at its next check-in, chooses its recent mail, adds and removes standbys, and saves a take-over checklist to Downloads. |

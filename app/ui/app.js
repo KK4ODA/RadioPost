@@ -6397,6 +6397,7 @@ async function renderServer() {
   if ((j.jobs || []).some((x) => x.asked || x.running) && office.tab === "server" && !$("office").hidden) {
     jobsTimer = setTimeout(() => renderServer().catch(() => {}), 2000);
   }
+  await renderStandby();
   const b = await desk("GET", "/office/backups");
   const row = (x, what) => el("tr", {title: what},
     el("td", {class: "mono", text: x.name}), el("td", {class: "n", text: kb(x.bytes)}), el("td", {text: day(x.at)}));
@@ -6410,6 +6411,190 @@ async function renderServer() {
     : "None downloaded yet: a backup that stays on the server is lost with it.";
   await renderAutoBackups(b.keys || []);
   await renderDkim();
+}
+
+// the standby post offices (the server guide's chapter 17): what each holds, its version, an
+// update or a restart that waits for its next check-in, its recent mail, and its take-over
+// checklist. Never a take-over: that is done on the standby.
+let standbyTimer = null;
+const STANDBY_JOBS = {
+  update: {label: "Upgrade", what: "Install the newest RadioPost release on the standby, its signature checked, and restart the standby"},
+  restart: {label: "Restart", what: "Restart the standby's service (the post office there stays stopped)"},
+};
+
+async function renderStandby() {
+  let v;
+  try {
+    v = await desk("GET", "/office/standby");
+  } catch (e) {
+    // a post office from before the desk's standby section
+    $("o-standby").replaceChildren(el("p", {class: "note", text: e.status === 404
+      ? "This post office lists its standbys on its own server only (radiopost-po standby): update it to manage them here."
+      : e.message}));
+    $("o-standby-add-box").hidden = e.status === 404;
+    return;
+  }
+  $("o-standby-add-box").hidden = false;
+  const list = v.standby || [];
+  const now = Date.now() / 1000;
+  if (!list.length) {
+    $("o-standby").replaceChildren(el("p", {class: "note", text: "No standby yet."}));
+  } else {
+    $("o-standby").replaceChildren(...list.map((sb) => standbyBlock(sb, v, now)));
+  }
+  clearTimeout(standbyTimer);
+  const waiting = list.some((sb) => ((sb.jobs || {}).jobs || []).some((j) => j.asked || j.sent));
+  if (waiting && office.tab === "server" && !$("office").hidden) {
+    standbyTimer = setTimeout(() => renderStandby().catch(() => {}), 15000);
+  }
+}
+
+function standbyBlock(sb, v, now) {
+  const jobs = sb.jobs || {};
+  const version = jobs.version
+    ? `RadioPost ${jobs.version} on the standby, checked in ${agoShort(now - jobs.seen_at)}${now - jobs.seen_at >= 90 ? " ago" : ""}.`
+    : "The standby has not checked in for jobs: it does from 0.1.0-beta.84 on. Until then, update it on the server itself.";
+  const health = el("p", {class: sb.failed ? "job-last bad" : "job-last", text: sb.health || ""});
+  const rows = (jobs.jobs || []).map((job) => standbyJob(sb, job));
+  const recent = sb.recent || {};
+  const accounts = el("input", {class: "grow mono", value: (recent.accounts || []).join(", "),
+    placeholder: "Accounts, separated by commas", spellcheck: "false", autocomplete: "off",
+    title: "The accounts whose recent mail the standby keeps, so a take-over loses none of it (the server guide's section 17.4). Empty keeps none"});
+  const days = el("input", {class: "tiny", type: "number", min: "1", max: "60", value: String(recent.keep_days || 7),
+    title: "Days of mail kept for each account"});
+  const mb = el("input", {class: "tiny", type: "number", min: "1", max: "2000", value: String(recent.keep_mb || 200),
+    title: "Megabytes kept for each account at most"});
+  const save = el("button", {type: "button", text: "Save", title: "Keep this choice: the standby takes it at its next copy"});
+  save.addEventListener("click", async () => {
+    const chosen = accounts.value.split(",").map((a) => addressOf(a.trim())).filter(Boolean);
+    try {
+      await desk("POST", "/office/standby", {choose: sb.name, accounts: chosen,
+        keep_days: Number(days.value) || undefined, keep_mb: Number(mb.value) || undefined});
+      toast(chosen.length ? `${sb.name} keeps the recent mail of ${chosen.length} account${chosen.length > 1 ? "s" : ""}.` : `${sb.name} keeps no recent mail.`);
+      await renderStandby();
+    } catch (e) { toast(e.message, true); }
+  });
+  const checklist = el("button", {type: "button", class: "quiet", text: "Save the take-over checklist",
+    title: "Write the steps of a take-over, with this standby's name and addresses, to a file in Downloads: keep it where you can read it with this server down"});
+  checklist.addEventListener("click", async () => {
+    try {
+      const r = await api("take-over-checklist", {text: takeOverChecklist(sb, v)});
+      toast(`Saved to Downloads as ${r.name}`);
+    } catch (e) { toast(e.message, true); }
+  });
+  const remove = el("button", {type: "button", class: "quiet danger", text: "Remove",
+    title: "Stop sending this standby copies: its token stops working. The standby keeps what it holds"});
+  remove.addEventListener("click", (e) => armed(e.currentTarget, "Click again to remove it", async () => {
+    try { await desk("POST", "/office/standby", {remove: sb.name}); await renderStandby(); }
+    catch (err) { toast(err.message, true); }
+  }));
+  return el("div", {class: "standby", "data-standby": sb.name},
+    el("div", {class: "job-head"},
+      el("span", {class: "job-what"}, el("b", {text: sb.name}), (sb.addresses || []).join(", ")),
+      checklist, remove),
+    health,
+    el("p", {class: "job-last", text: version}),
+    ...rows,
+    el("h3", {text: "Recent mail"}),
+    el("div", {class: "row"}, accounts, days, el("span", {class: "note", text: "days"}), mb, el("span", {class: "note", text: "MB"}), save));
+}
+
+function standbyJob(sb, job) {
+  const meta = STANDBY_JOBS[job.name] || {label: job.name, what: job.name};
+  const last = job.last;
+  const state = job.asked ? `asked for by ${job.asked.by}, waiting for the standby's next check-in (within 5 minutes)\u2026`
+    : job.sent ? `taken by the standby ${day(job.sent.sent_at)}, running\u2026`
+    : last ? `${last.ok ? "done" : "failed"} ${day(last.finished)}` : "";
+  const b = el("button", {type: "button", text: meta.label, title: `Ask ${sb.name} for this: ${meta.what}`});
+  b.disabled = Boolean(job.asked || job.sent);
+  b.addEventListener("click", (e) => armed(e.currentTarget, "Click again to ask", async () => {
+    try { await desk("POST", "/office/standby", {standby: sb.name, job: job.name}); await renderStandby(); }
+    catch (err) { toast(err.message, true); }
+  }));
+  const out = last && last.output ? el("details", {}, el("summary", {text: "What it said"}), el("pre", {text: last.output})) : null;
+  return el("div", {class: "job", "data-job": job.name},
+    el("div", {class: "job-head"}, el("span", {class: "job-what"}, el("b", {text: job.name}), meta.what), b),
+    state ? el("p", {class: "job-last", text: state}) : null, out);
+}
+
+// the token of a standby just added, shown once, with what to run on the standby; it is a
+// password, so it goes into a file there and never on a command line
+function showStandbyToken(name, r) {
+  const box = $("o-standby-token");
+  const primary = r.primary || "https://po.example.org/rp/v1";
+  const file = `${name.replace(/[^A-Za-z0-9._-]/g, "") || "standby"}.token`;
+  const commands = [
+    `# on the standby, as root: paste the token into /root/${file} and save`,
+    `nano /root/${file}`,
+    `install -o radiopost -m 0600 /root/${file} /var/lib/radiopost/${file}`,
+    `runuser -u radiopost -- radiopost-po --dir /var/lib/radiopost standby --primary ${primary} --token-file /var/lib/radiopost/${file}`,
+    `rm /root/${file} /var/lib/radiopost/${file}`,
+    "# then its service: the server guide, section 17.1, step 5",
+  ].join("\n");
+  const token = el("input", {class: "grow mono", value: r.token || "", readonly: "", "aria-label": `${name}'s token`});
+  const copy = (text, what) => async () => {
+    try { await navigator.clipboard.writeText(text); toast(`Copied ${what}.`); } catch { toast("Select the text and copy it.", true); }
+  };
+  const done = el("button", {type: "button", class: "quiet", text: "Done", title: "Hide the token: it is not shown again"});
+  done.addEventListener("click", () => { box.hidden = true; box.replaceChildren(); });
+  box.replaceChildren(
+    el("p", {}, el("b", {text: `${name}'s token, shown once. `}), "It is a password: put it in a file on the standby, nowhere else."),
+    el("div", {class: "row"}, token, el("button", {type: "button", text: "Copy", onclick: copy(r.token || "", "the token")})),
+    el("pre", {text: commands}),
+    el("div", {class: "row"}, el("button", {type: "button", class: "quiet", text: "Copy the commands", onclick: copy(commands, "the commands")}), done));
+  box.hidden = false;
+}
+
+// the server guide's section 17.2, with this post office's and this standby's names filled in
+function takeOverChecklist(sb, v) {
+  const primary = v.primary || "https://po.example.org/rp/v1";
+  const host = (() => { try { return new URL(primary).hostname; } catch { return "the post office's name"; } })();
+  const domain = v.domain || host;
+  const addrs = sb.addresses || [];
+  const v4 = addrs.filter((a) => !a.includes(":"));
+  const v6 = addrs.filter((a) => a.includes(":"));
+  const login = v4[0] || v6[0] || "THE-STANDBY";
+  const lines = [
+    `RadioPost take-over checklist: ${host} onto the standby ${sb.name}`,
+    `Saved ${new Date().toLocaleString()}. Keep a copy where you can read it with the main server down.`,
+    "",
+    `Standby: ${sb.name}, ${addrs.join(", ") || "its addresses"}`,
+    `Post office: ${domain}, base URL ${primary}`,
+    "",
+    "1. Make sure the main server is down.",
+    `   The take-over asks ${primary}/info first and is refused while it answers.`,
+    "   If it still answers, stop it at its provider's console. A server that was broken into",
+    "   must stay off: its key may be in other hands, and the standby carries the same key.",
+    "",
+    `2. Log in to the standby: ssh root@${login}`,
+    "   Check it is the standby (its prompt says STANDBY), then see how old its copy is:",
+    "     radiopost-po --dir /var/lib/radiopost standby --status",
+    "",
+    "3. Take over, as root:",
+    "     radiopost-po --dir /var/lib/radiopost take-over",
+    "   It puts the mailboxes back, marks the copy as the post office, stops the standby's",
+    "   service, starts radiopost-po and puts back the chosen accounts' recent mail.",
+    "",
+    "4. Start the rest:",
+    "     systemctl enable --now caddy stalwart",
+    "",
+    `5. In DNS, point ${host} at the standby:`,
+    ...v4.map((a) => `     A     ${host}  ${a}`),
+    ...v6.map((a) => `     AAAA  ${host}  ${a}`),
+    "   Once that has spread:",
+    "     systemctl reload caddy",
+    "     systemctl start stalwart-certs",
+    "",
+    "6. Check it from outside, on your computer:",
+    `     radiopost-po check ${domain}`,
+    "   then an email each way.",
+    "",
+    "7. Write down the time of each step.",
+    "",
+    "The old server, when it comes back, finds DNS naming the standby and stays stopped.",
+    "The server guide's chapter 17 has the rest.",
+  ];
+  return `${lines.join("\n")}\n`;
 }
 
 // the DKIM keys rotated by hand, one checked step at a time (the post office's dkim.rs)
@@ -8001,6 +8186,17 @@ function wire() {
   $("o-auto-now").addEventListener("click", async () => {
     try { await api("backups/fetch", {}); setTimeout(() => renderServer().catch(() => {}), 2000); }
     catch (e) { toast(e.message, true); }
+  });
+  $("o-standby-add").addEventListener("click", async () => {
+    const name = $("o-standby-name").value.trim();
+    const addresses = $("o-standby-addresses").value.split(",").map((a) => a.trim()).filter(Boolean);
+    try {
+      const r = await desk("POST", "/office/standby",
+        {add: name, public: $("o-standby-public").value.trim(), addresses});
+      for (const id of ["o-standby-name", "o-standby-public", "o-standby-addresses"]) $(id).value = "";
+      showStandbyToken(name, r);
+      await renderStandby();
+    } catch (e) { toast(e.message, true); }
   });
   $("o-ssh").value = kept("ssh", "");
   $("o-term").addEventListener("click", async () => {

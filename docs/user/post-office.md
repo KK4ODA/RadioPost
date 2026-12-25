@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.20.0 |
+| **Version** | 1.21.0 |
 | **Updated** | 2026-12-25 |
 | **Describes** | RadioPost 0.1.0-beta.83 |
 | **Licence** | CC BY 4.0 |
@@ -1168,7 +1168,8 @@ the same Debian release as the main one.
    Then `systemctl daemon-reload && systemctl enable --now radiopost-standby`. Leave
    `radiopost-po.service` out on the standby: the take-over makes it. `radiopost-po --dir
    /var/lib/radiopost standby --status` says when the main post office last answered and how old
-   the copy is.
+   the copy is. The service asks for a copy every hour and checks in every 5 minutes for an update
+   or a restart asked for at the desk (section 17.5).
 
 6. **On the main server, keep a refused start stopped.** In
    `/etc/systemd/system/radiopost-po.service` the `[Service]` part needs the line
@@ -1266,6 +1267,34 @@ message the restored mailbox already holds is skipped, so none shows twice. A me
 moved to another folder after the nightly backup comes back in the Inbox. If Stalwart is slow to
 start, the take-over says so; run `radiopost-po --dir /var/lib/radiopost put-back-recent` as root
 once it answers. A second run puts nothing back twice.
+
+### 17.5 Looking after the standby from the desk
+
+The desk's Server tab has a **Standby** box (the manual's section 33). It shows each standby's copy,
+the RadioPost it runs and when it last checked in, and chooses its recent mail as `standby
+--choose` does. It adds a standby (the token shown once, with the commands for the standby) and
+removes one.
+
+**Upgrade** and **Restart** reach the standby without a login to it. The standby's service checks
+in with the main server every 5 minutes, with its own token, and takes what is waiting. It takes
+only these two jobs, and writes each into its own jobs runner's folder, where the runner (root)
+does it:
+
+- `update` installs the newest signed release, as `radiopost-po update` does, then restarts
+  `radiopost-standby`;
+- `restart` restarts `radiopost-standby`.
+
+Neither touches `radiopost-po`, Caddy or Stalwart, which stay stopped on a standby. Any other name
+the main server might send is refused. After a take-over the runner has the main server's jobs
+again, and the copy no longer checks in. The jobs runner must be installed on the standby
+(`jobs --install`, section 17.1); a standby from before 0.1.0-beta.84 does not check in, so update
+it by hand once.
+
+On the main server, `standby --job update --name po2` asks the same from the command line.
+
+**Save the take-over checklist** writes section 17.2, with the standby's addresses and the post
+office's name filled in, to a file on your computer. Keep it where you can read it with the main
+server down.
 
 ---
 
@@ -1529,6 +1558,7 @@ All are `radiopost-po --dir /var/lib/radiopost COMMAND`, but `install` and `upda
 | `backup-mx [--add NAME \| --remove NAME]` | The backup mail servers: make one's token, list them, or take one away (chapter 16). |
 | `backup-door --primary URL --token-file FILE [--host NAME] [--listen ADDR]` | On the backup's server: its door, for its Stalwart's MTA hook (127.0.0.1:8472). Run again with no flags (chapter 16). |
 | `standby [--add NAME --public KEY --address IP,… \| --remove NAME]` | On the main server: register a standby, list the standbys and when each last asked, or take one away (chapter 17). |
+| `standby --job update\|restart --name NAME` | On the main server: ask a standby to update or restart at its next check-in (section 17.5). |
 | `standby --key`, `standby --primary URL --token-file FILE`, `standby --status`, `standby` | On the standby: its key, its first copy, what it holds, and its service (chapter 17). |
 | `take-over [--without-mail] [--no-start]` | On the standby, as root: become the post office; refused while the main one answers (section 17.2). |
 
@@ -1639,3 +1669,4 @@ drawn by `tools/figures/server.py`; its screenshots of the desk are the user's m
 | 1.18.0 | 2026-12-25 | Chapter 8: what an Internet cut does to email out, and **Mail out**'s hold, retry and drop; chapter 21: `outgoing --hold`, `--retry`, `--drop`. |
 | 1.19.0 | 2026-12-25 | 12.3: after a stolen key is revoked, users need no new code: a credential the post office issued with it renews under the new key (RP-5 1.13.0 §3.2), and RadioPost clients do it within the hour. Chapter 23 lists only renewal by radio for it. |
 | 1.20.0 | 2026-12-25 | 17.4: the standby keeps the recent mail of chosen accounts (`standby --choose`), and a take-over puts it back (`put-back-recent` to run it again); 17, 17.2 and the drill in 17.3 say so; section 5.2's note adds `jmapBlobGet`. |
+| 1.21.0 | 2026-12-25 | 17.5: the desk's **Standby** box; the standby checks in every 5 minutes and takes **Upgrade** and **Restart** for its own jobs runner, nothing else; 17.1 says so; chapter 21 adds `standby --job`. |

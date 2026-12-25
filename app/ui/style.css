@@ -859,3 +859,10 @@ ul.checks li .fix { display: block; color: var(--muted); font-size: 13px; }
 .signin-who { font-weight: 600; margin: 0 0 8px; }
 #sign-out { margin-left: 8px; }
 #share-codes label { display: block; }
+.standby { border-top: 1px solid var(--line); padding: 10px 0; }
+.standby:first-child { border-top: 0; }
+.standby .job { margin-left: 14px; }
+.standby h3 { margin: 10px 0 4px; }
+.job-last.bad { color: var(--bad); }
+.row input.tiny { flex: 0 0 5rem; width: 5rem; }
+#o-standby-token pre { white-space: pre-wrap; }

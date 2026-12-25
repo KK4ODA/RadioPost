@@ -541,6 +541,15 @@ const DESK_GET = {
     downloaded: {at: T - 9 * DAY, to: "shack-pc", by: "KK4ODA", mail: "stalwart-2026-11-05.tar.gz"},
     keys: [{id: "k1", label: "shack-pc", added_at: T - 12 * DAY, added_by: "KK4ODA",
             fetched_at: T - 9 * DAY, fetched_bytes: 40100000}]},
+  "/office/standby": {primary: "https://po.radiopost.org/rp/v1", domain: "radiopost.org", standby: [
+    {name: "po2", addresses: ["203.0.113.7", "2001:db8::7"], failed: false,
+     health: "standby po2: its copy taken 23 minutes ago",
+     recent: {accounts: ["kk4oda@radiopost.org"], keep_days: 7, keep_mb: 200},
+     jobs: {version: "0.1.0-beta.84", seen_at: T - 140, jobs: [
+       {name: "update", asked: {by: "KK4ODA", at: T - 60},
+        last: {ok: true, finished: T - 9 * DAY, by: "the main post office",
+               output: "radiopost-po 0.1.0-beta.84 installed, its signature checked"}},
+       {name: "restart", last: {ok: true, finished: T - 2 * DAY, by: "the main post office"}}]}}]},
   "/office/dkim": {next: "start", rotate_after_days: 180, rotation: null, keys: [
     {id: "a", selector: "v1-rsa-20261110", algorithm: "rsa", stage: "active",
      created: "2026-11-10T14:02:00Z"},
@@ -1804,6 +1813,13 @@ const SHOTS = {
     await page.screenshot({path: join(OUT, "desk-backups.png"), clip: await unionClip(page,
       ["#o-server > .card:nth-child(3)", "#o-server > .card:nth-child(4)"])});
     console.log("docs/manual/screens/desk-backups.png");
+    await page.context().close();
+  },
+
+  async "desk-standby"(browser) {
+    const page = await openDesk(browser, "server", 2600);
+    await page.screenshot({path: join(OUT, "desk-standby.png"), clip: await unionClip(page, ["#o-standby-card"])});
+    console.log("docs/manual/screens/desk-standby.png");
     await page.context().close();
   },
 

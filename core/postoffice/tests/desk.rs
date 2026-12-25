@@ -443,6 +443,77 @@ fn the_operator_runs_applications_from_the_client() {
     let (_, jobs) = http(&api, "GET", "/rp/v1/office/jobs", Some(&op), None);
     assert_eq!(disk(&jobs)["last"]["by"], json!("KK4ODA"));
 
+    // a standby is added at the desk, its token shown once, and an update asked for there goes
+    // to it at its next check-in, by its token alone
+    let public = "11".repeat(32);
+    let (status, added) = http(
+        &api,
+        "POST",
+        "/rp/v1/office/standby",
+        Some(&op),
+        Some(&json!({"add": "po2", "public": public, "addresses": ["192.0.2.7"]})),
+    );
+    assert_eq!(status, 200, "{added}");
+    let standby_token = added["token"].as_str().expect("the token, once").to_owned();
+    assert_eq!(added["standby"][0]["name"], "po2");
+    assert!(
+        added["primary"]
+            .as_str()
+            .is_some_and(|p| p.ends_with("/rp/v1")),
+        "{added}"
+    );
+    let (_, listed) = http(&api, "GET", "/rp/v1/office/standby", Some(&op), None);
+    assert!(
+        listed["token"].is_null(),
+        "the token is shown once: {listed}"
+    );
+    let ask = |job: &str, token: &str| {
+        http(
+            &api,
+            "POST",
+            "/rp/v1/office/standby",
+            Some(token),
+            Some(&json!({"standby": "po2", "job": job})),
+        )
+    };
+    assert_eq!(ask("update", &jose_token).0, 403, "an operator's alone");
+    assert_eq!(ask("restart-mail", &op).0, 400, "a standby has no such job");
+    let (status, asked) = ask("update", &op);
+    assert_eq!(status, 200, "{asked}");
+    assert_eq!(
+        asked["standby"][0]["jobs"]["jobs"][0]["asked"]["by"],
+        "KK4ODA"
+    );
+    let check_in = |token: Option<&str>| {
+        http(
+            &api,
+            "POST",
+            "/rp/v1/standby/jobs",
+            token,
+            Some(&json!({"version": "0.0.1"})),
+        )
+    };
+    assert_eq!(
+        check_in(Some(&op)).0,
+        401,
+        "an operator's token is no standby's"
+    );
+    let (status, sent) = check_in(Some(&standby_token));
+    assert_eq!(status, 200, "{sent}");
+    assert_eq!(sent["jobs"][0]["job"], "update");
+    let (_, listed) = http(&api, "GET", "/rp/v1/office/standby", Some(&op), None);
+    let po2 = &listed["standby"][0]["jobs"];
+    assert_eq!(po2["version"], "0.0.1");
+    assert!(po2["jobs"][0]["sent"]["sent_at"].is_u64(), "{po2}");
+    let (_, removed) = http(
+        &api,
+        "POST",
+        "/rp/v1/office/standby",
+        Some(&op),
+        Some(&json!({"remove": "po2"})),
+    );
+    assert_eq!(removed["standby"], json!([]));
+
     // the DKIM keys are rotated through Stalwart, which this post office cannot reach: said
     let (status, dkim) = http(&api, "GET", "/rp/v1/office/dkim", Some(&op), None);
     assert_eq!(status, 400, "{dkim}");

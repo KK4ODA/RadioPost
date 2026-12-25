@@ -143,6 +143,49 @@ pub fn table(dir: &Path, exe: &Path) -> Vec<Job> {
     ]
 }
 
+/// The jobs of a standby (the resilience plan's standby, asked for from the main post office's
+/// desk): the program at `exe` updated with its signature checked, and the standby's own service
+/// restarted. Never the post office's service, which a standby leaves stopped until it takes
+/// over.
+#[must_use]
+pub fn standby_table(exe: &Path) -> Vec<Job> {
+    let exe = exe.to_string_lossy().into_owned();
+    vec![
+        Job {
+            name: "update",
+            what: "Install the newest RadioPost release on the standby, its signature checked, and restart the standby",
+            commands: vec![
+                vec![exe, "update".into()],
+                cmd(&["systemctl", "restart", "radiopost-standby"]),
+            ],
+        },
+        Job {
+            name: "restart",
+            what: "Restart the standby",
+            commands: vec![cmd(&["systemctl", "restart", "radiopost-standby"])],
+        },
+    ]
+}
+
+/// The jobs of the server whose post office is at `dir`: a standby's ([`standby_table`]) while
+/// it is one, the post office's ([`table`]) otherwise, a standby that took over included.
+#[must_use]
+pub fn table_here(dir: &Path, exe: &Path) -> Vec<Job> {
+    if crate::standby::settings(dir).is_some() && crate::standby::taken_over(dir).is_none() {
+        standby_table(exe)
+    } else {
+        table(dir, exe)
+    }
+}
+
+/// How the job `name` last went (its `.done` record), if it ran.
+#[must_use]
+pub fn last(dir: &Path, name: &str) -> Option<Json> {
+    std::fs::read_to_string(requests(dir).join(format!("{name}.done")))
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+}
+
 fn requests(dir: &Path) -> PathBuf {
     dir.join("requests")
 }

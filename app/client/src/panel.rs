@@ -1628,6 +1628,7 @@ impl Panel {
             (Method::Get, "/api/forms") => Ok(forms_json(&self.home())),
             (Method::Post, "/api/forms/import") => self.import_template(body),
             (Method::Post, "/api/forms/export") => self.export_template(&text("template")),
+            (Method::Post, "/api/take-over-checklist") => self.take_over_checklist(&text("text")),
             (Method::Post, "/api/forms/remove") => {
                 let gone = crate::templates::remove(&self.home(), &text("template"))?;
                 Ok(json!({"removed": gone.name}))
@@ -2240,6 +2241,24 @@ impl Panel {
         let panel = self.clone();
         thread::spawn(move || panel.hand_in_templates());
         Ok(template_json(&t))
+    }
+
+    /// The standby's take-over checklist, as the desk's Server tab wrote it (`{text}`), saved to
+    /// the Downloads folder under a new name, to keep where it can be read with the server down.
+    fn take_over_checklist(&self, text: &str) -> Result<Value, Error> {
+        if text.trim().is_empty() || text.len() > 65_536 {
+            return Err("text: the checklist, at most 64 kB".into());
+        }
+        let path = crate::downloads::write_new(
+            &self.downloads,
+            "RadioPost take-over checklist.txt",
+            text.as_bytes(),
+        )?;
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        Ok(json!({"path": path.display().to_string(), "name": name}))
     }
 
     /// A template written to the Downloads folder as its JSON, to give to someone, under a new
