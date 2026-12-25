@@ -672,6 +672,7 @@ impl Running {
             office.config.automatic_approval = settings.info.approves_automatically();
             // the post offices its operators accept or block count at once (RP-1 §7.5)
             office.config.trust = crate::serve::trust_of(&settings, &office.config.key);
+            office.know_fingerprints(crate::serve::fingerprints_of(&settings));
         }
         self.set_settings(settings);
         Ok(())

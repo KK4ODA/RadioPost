@@ -6,7 +6,7 @@ only.**
 | | |
 |---|---|
 | **Status** | Draft |
-| **Version** | 0.5.0 |
+| **Version** | 0.6.0 |
 | **Updated** | 2026-12-25 |
 | **Describes** | RadioPost 0.1.0-beta.86 |
 | **Licence** | CC BY 4.0 |
@@ -428,11 +428,12 @@ These would make the station simpler or sturdier. None is needed for the steps a
 - **No installer for this station.** `radiopost-po install` sets up a public server with a mail
   server and DNS. The steps here are by hand, and on Windows the post office has no service of its own:
   it runs from a scheduled task.
-- **No mail to another station's users yet.** Two such stations can already know each other's
-  post office by the fingerprint of its key ([server guide, 13.1](post-office.md#131-a-post-office-with-no-internet)),
-  and set a radio link to it ([server guide, 13.3](post-office.md#133-a-radio-link-to-another-post-office)):
-  mail for the other station's users then waits at this station's gateway. The session in which
-  the two gateways exchange it is being built.
+- **Mail to another station's users goes only in a window.** Two such stations know each other's
+  post office by the fingerprint of its key ([server guide, 13.1](post-office.md#131-a-post-office-with-no-internet))
+  and set a radio link ([server guide, 13.3](post-office.md#133-a-radio-link-to-another-post-office)).
+  Mail for the other station's users waits 15 minutes in **Mail out**, then goes when this station's
+  gateway calls the other's in its window; one call carries mail both ways. One hop only: a third
+  station's users are not reached through the second.
 - **No enrollment by radio.** A user who makes no gateway call in their credential's last 30 days
   must reach the station's network, or the station, to enroll again.
 
@@ -468,6 +469,7 @@ later was answered. On the air a call's tries are seconds apart, so it should no
 
 | Version | Date | Changes |
 |---|---|---|
+| 0.6.0 | 2026-12-25 | Section 10: mail to another station's users goes by radio in the partner gateway's window, both ways in one call; one hop only. |
 | 0.5.0 | 2026-12-25 | Section 10: a radio link to another station's post office can be set; mail for its users waits at the gateway until the session between the gateways is built. |
 | 0.4.0 | 2026-12-25 | Section 10: two stations can know each other's post office by the fingerprint of its key; the radio link for their mail is not built yet. |
 | 0.3.0 | 2026-12-24 | Aether Time recommended for the clocks in sections 2 and 9: what it takes time from, its holdover, and the station serving time to the users' computers. |

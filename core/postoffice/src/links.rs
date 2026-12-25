@@ -202,9 +202,26 @@ impl PostOffice {
     /// any more is told each link it held is gone (a `link` item with no window).
     pub(crate) fn place_links(&mut self) {
         let mut wanted: Vec<(String, String, Json)> = Vec::new();
+        let trust = self.trust();
+        let own: Vec<String> = vec![base64url::encode(
+            &self.config.key.verifying_key().to_bytes(),
+        )];
         for l in &self.state.radio_links {
+            // what the gateway needs on the air (RP-3 §5.1, §5.2 keys 16 and 17): the keys this
+            // post office holds for the other, the fingerprints its operator typed to check
+            // offered ones with, its own key to offer, and its own domains
+            let held: Vec<String> = trust
+                .keys
+                .get(&l.domain)
+                .into_iter()
+                .flatten()
+                .map(|k| base64url::encode(&k.public))
+                .collect();
             let item = json!({"kind": "link", "domain": l.domain, "partner": l.partner,
-                              "window": l.window.json()});
+                              "window": l.window.json(),
+                              "fingerprints": self.fingerprints_of(&l.domain),
+                              "partner_keys": held, "keys": own,
+                              "domains": self.config.domains});
             wanted.push((l.gateway.clone(), l.domain.clone(), item));
         }
         let mut gone: Vec<(String, String)> = Vec::new();
@@ -430,7 +447,23 @@ impl PostOffice {
                 )),
             }
         }
-        Response::ok(200, json!({"results": results}))
+        let mut answer = json!({"results": results});
+        // its gateway's road: the keys it now holds for the other post office, which the gateway
+        // checks that post office's gateway's credential with (RP-7 §4.5)
+        if signer.is_none()
+            && let Some(domain) = body.get("domain").and_then(Json::as_str)
+        {
+            let domain = domain.to_ascii_lowercase();
+            let held: Vec<String> = trust
+                .keys
+                .get(&domain)
+                .into_iter()
+                .flatten()
+                .map(|k| base64url::encode(&k.public))
+                .collect();
+            answer["partner_keys"] = json!(held);
+        }
+        Response::ok(200, answer)
     }
 
     /// Filed for each account here that `message` names and whose mailbox does not hold it yet:
@@ -467,6 +500,40 @@ impl PostOffice {
             self.deliver(&address, serial, &air, &from, &subject, priority, false);
         }
         Some("accepted")
+    }
+
+    /// RP-5 §5.8, `POST /copies/relayed`: the `relay` items the other post office's gateway took
+    /// in a post office link, for these recipients, handed back by the gateway they were placed
+    /// at. Each recipient is out of *Mail out* and of what it relays; one it does not relay
+    /// through that gateway is passed over.
+    pub(crate) fn copies_relayed(&mut self, gateway: &str, body: &Json) -> Response {
+        for d in body
+            .get("delivered")
+            .and_then(Json::as_array)
+            .into_iter()
+            .flatten()
+        {
+            let id = d.get("id").and_then(Json::as_str).unwrap_or("");
+            let to: Vec<String> = d
+                .get("to")
+                .and_then(Json::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(Json::as_str)
+                .filter(|t| {
+                    self.state.relayed.iter().any(|r| {
+                        r.id == id
+                            && r.gateway == gateway
+                            && r.to.iter().any(|a| radiopost::address::same(a, t))
+                    })
+                })
+                .map(str::to_owned)
+                .collect();
+            if !to.is_empty() {
+                self.relayed_delivered(id, &to);
+            }
+        }
+        Response::empty()
     }
 
     /// Whether an account's mailbox holds message `id` (its content ID's text) already.

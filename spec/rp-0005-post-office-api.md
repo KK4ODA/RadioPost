@@ -617,8 +617,17 @@ once. Answer:
 
   ```json
   {"kind": "link", "domain": "field.example", "partner": "N0CALL-5",
-   "window": {"dial_hz": 7101000, "every_s": 3600, "at_s": 600, "length_s": 900}}
+   "window": {"dial_hz": 7101000, "every_s": 3600, "at_s": 600, "length_s": 900},
+   "fingerprints": ["4F2A-91C3-7DE0-B858"], "partner_keys": [], "keys": ["Hk3sW…"],
+   "domains": ["radiopost.org"]}
   ```
+
+  What the gateway needs on the air (RP-3 §5.1, §5.2 keys 16 and 17) comes with it:
+  `fingerprints`, those its operators typed for the other post office (RP-1 §7.6), which keys
+  offered on the air must match to be kept; `partner_keys`, the other post office's keys this
+  post office holds (base64url), which the other side's credentials and records are checked
+  with; `keys`, this post office's own keys to offer while the other side does not hold them; and
+  `domains`, this post office's own.
 
   The post office places one whenever the last `link` item it placed at that gateway for the
   domain differs from the link as it stands. When the link is removed, or names another gateway,
@@ -762,7 +771,11 @@ It is sent with one of:
 
 * a gateway token of this post office (§3): this post office's gateway hands over what came by
   radio; the path's last callsign is the other post office's gateway, and the token's gateway the
-  one that received it;
+  one that received it. The body then also names the other post office (`"domain":
+  "field.example"`) and may carry the keys its gateway offered on the air (`"keys": ["…"]`,
+  base64url, RP-3 key 16): this post office keeps those a typed fingerprint matches (RP-1 §7.6)
+  before it checks the messages, and its answer adds `partner_keys`, the keys it holds for that
+  post office after. A body with no messages only hands over keys;
 * `Authorization: RadioPost-JWS <jws>`, a JWS (RP-0 §5) over the body's SHA-256 (hex) and the
   time, `{"sha256": "…", "time": 1794326500}`, signed by a key this post office holds for the
   sending post office (RP-1 §7.5): the sending post office over the Internet. A `time` more than
@@ -1763,4 +1776,4 @@ read from the home's and every post office it knows) and `vectors/api.json` (the
 | 1.15.0 | 2026-12-25 | §6.12: copies of recent mail held at another, independent post office ([design 14](../docs/design/14-held-copies.md)). A user chooses copies (`GET`/`PUT /held-copies`); the holder asks the home post office hourly (`POST /held-copies/fetch`, signed under `RadioPost-held-copies-v1`) for each chosen account's new mail, sealed to its devices; the user reads them at the holder with their own credential (`GET /held-copies/held`). Seven days and 50 MB an account; the holder's room refuses accounts past it. MINOR, announced (RP-0 §8.4): a post office that offers neither part answers `404`. No test vectors yet: the sealing is random, and the story is held by `core/postoffice/tests/held_copies.rs`. |
 | 1.16.0 | 2026-12-25 | §6.13, §7.9 (wishlist W11): role mailboxes' trustees. The operators name accounts as a role mailbox's trustees (`PUT /office/trustees/{address}`); a trustee lists its role mailboxes (`GET /roles`), makes a volunteer's code with `send`, `receive` and `role`, and revokes a volunteer's credentials by callsign, never an operator's. §7.4: `trustees`. §2, §8. Test vectors: `roles.json`. MINOR, announced (RP-0 §8.4): a post office that names no trustees answers `GET /roles` empty and the rest `404`, and its operators make codes as before. |
 | 1.17.0 | 2026-12-25 | §7.10 (new): radio links to other post offices, set by an operator from the other operator's card; §5.8: the `link` and `relay` items, a link's gateway counted as one the post office places at, and a gateway that runs its own post office polls it. Mail for a linked domain goes over the Internet first and also by radio after 15 minutes, with its sender's proof; whichever road delivers a recipient first takes it out of both. An implementation that ignores it has no radio links, and its gateways ignore the two items (§5.8). |
-| 1.18.0 | 2026-12-25 | A post office link (RP-7 0.14.0 §4.5): §5.10 `POST /relayed`, mail from another post office, handed over by this post office's gateway or sent by the other post office with a JWS (its own users' mail only), checked as RP-7 §3.3 and filed once by content ID; §5.8 `POST /copies/relayed`, the relay items the other side took, and a `relay` item offered in the link. Test vectors: `office-link.json`. MINOR, announced (RP-0 §8.4): a post office without links answers `404`. |
+| 1.18.0 | 2026-12-25 | A post office link (RP-7 0.14.0 §4.5): §5.10 `POST /relayed`, mail from another post office, handed over by this post office's gateway or sent by the other post office with a JWS (its own users' mail only), checked as RP-7 §3.3 and filed once by content ID, its gateway handing over the keys offered on the air; §5.8 `POST /copies/relayed`, the relay items the other side took, a `relay` item offered in the link, and a `link` item carrying the keys and fingerprints the gateway needs. Test vectors: `office-link.json`. MINOR, announced (RP-0 §8.4): a post office without links answers `404`. |
