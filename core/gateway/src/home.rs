@@ -409,6 +409,8 @@ fn post_office_settings(
             applications: Some("open".into()),
             approval: None,
             device_grants: None,
+            former_keys: Vec::new(),
+            revoked_keys: Vec::new(),
         },
         known: Vec::new(),
         blocked: Vec::new(),

@@ -41,6 +41,8 @@ fn settings(domain: &str, base: &str, operator: &str) -> Settings {
             applications: None,
             approval: None,
             device_grants: None,
+            former_keys: Vec::new(),
+            revoked_keys: Vec::new(),
         },
         known: Vec::new(),
         blocked: Vec::new(),
@@ -135,9 +137,10 @@ fn found_of(
     there: &Running,
     domain: &str,
 ) -> (Vec<BTreeMap<String, String>>, Found, Option<String>) {
+    let info = there.info();
     let records: Vec<_> = there
         .office()
-        .dns_records()
+        .dns_records(&info, serve::now())
         .iter()
         .filter_map(|line| {
             line.split_once('"')

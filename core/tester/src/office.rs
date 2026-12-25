@@ -132,6 +132,8 @@ fn info() -> Info {
         applications: None,
         approval: None,
         device_grants: None,
+        former_keys: Vec::new(),
+        revoked_keys: Vec::new(),
     }
 }
 
@@ -207,7 +209,7 @@ impl TestOffice {
         office.at(now());
         let mut zone = BTreeMap::new();
         let records: Vec<String> = office
-            .dns_records()
+            .dns_records(&info(), now())
             .iter()
             .filter_map(|r| {
                 r.split_once('"')

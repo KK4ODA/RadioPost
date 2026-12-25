@@ -234,6 +234,8 @@ fn settings(stalwart: String, smtp: &MailServer) -> Settings {
             applications: Some("open".into()),
             approval: None,
             device_grants: None,
+            former_keys: Vec::new(),
+            revoked_keys: Vec::new(),
         },
         known: Vec::new(),
         blocked: Vec::new(),

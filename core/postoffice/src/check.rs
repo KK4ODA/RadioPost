@@ -80,14 +80,16 @@ fn bare(name: &str) -> String {
     name.trim_end_matches('.').to_lowercase()
 }
 
-/// The `_radiopost` records (RP-1 §7.1): one `t=api` record naming the base URL, and a `t=key`
-/// record for the post office's own key.
+/// The `_radiopost` records (RP-1 §7.1): one `t=api` record naming the base URL, a `t=key`
+/// record for the post office's own key, and none for a key it revoked (`revoked`, key IDs in
+/// hex; RP-1 §8).
 #[must_use]
 pub fn radiopost_records(
     domain: &str,
     txt: &[String],
     base_url: &str,
     public: &[u8; 32],
+    revoked: &[String],
 ) -> Vec<Line> {
     let tags: Vec<_> = txt
         .iter()
@@ -125,6 +127,20 @@ pub fn radiopost_records(
             "_radiopost.{domain}: no `t=key` record for the post office's key {kid}"
         ))
     });
+    for t in tags
+        .iter()
+        .filter(|t| t.get("t").map(String::as_str) == Some("key"))
+    {
+        let Some(key) = radiopost::dns::key_of(t) else {
+            continue;
+        };
+        let kid = radiopost::cbor::hex(&radiopost::crypto::kid(&key));
+        if revoked.contains(&kid) {
+            out.push(fail(format!(
+                "_radiopost.{domain}: key {kid} is revoked but still published: take its record out (radiopost-po key)"
+            )));
+        }
+    }
     out
 }
 
@@ -476,7 +492,13 @@ pub fn run(
         .into();
     for domain in &settings.domains {
         let txt = ask(&format!("_radiopost.{domain}"), "TXT", &mut out);
-        out.extend(radiopost_records(domain, &txt, &settings.base_url, public));
+        out.extend(radiopost_records(
+            domain,
+            &txt,
+            &settings.base_url,
+            public,
+            &settings.info.revoked_keys,
+        ));
         let answers = ask(domain, "MX", &mut out);
         let (line, hosts) = mx(domain, &answers);
         out.push(line);
@@ -694,7 +716,13 @@ mod tests {
         let public = key().verifying_key().to_bytes();
         let good = txt(&[&format!("v=RP1; t=api; url={BASE}"), &key_record(&public)]);
         assert_eq!(
-            verdicts(&radiopost_records("radiopost.org", &good, BASE, &public)),
+            verdicts(&radiopost_records(
+                "radiopost.org",
+                &good,
+                BASE,
+                &public,
+                &[]
+            )),
             [Verdict::Ok, Verdict::Ok]
         );
         let other = SigningKey::from_bytes(&[8; 32]).verifying_key().to_bytes();
@@ -703,12 +731,45 @@ mod tests {
             &key_record(&other),
         ]);
         assert_eq!(
-            verdicts(&radiopost_records("radiopost.org", &wrong, BASE, &public)),
+            verdicts(&radiopost_records(
+                "radiopost.org",
+                &wrong,
+                BASE,
+                &public,
+                &[]
+            )),
             [Verdict::Fail, Verdict::Fail]
         );
         assert_eq!(
-            verdicts(&radiopost_records("radiopost.org", &[], BASE, &public)),
+            verdicts(&radiopost_records("radiopost.org", &[], BASE, &public, &[])),
             [Verdict::Fail, Verdict::Fail]
+        );
+        // a revoked key still published fails; a former one listed beside the current is fine
+        let both = txt(&[
+            &format!("v=RP1; t=api; url={BASE}"),
+            &key_record(&public),
+            &key_record(&other),
+        ]);
+        assert_eq!(
+            verdicts(&radiopost_records(
+                "radiopost.org",
+                &both,
+                BASE,
+                &public,
+                &[]
+            )),
+            [Verdict::Ok, Verdict::Ok]
+        );
+        let gone = vec![radiopost::cbor::hex(&radiopost::crypto::kid(&other))];
+        assert_eq!(
+            verdicts(&radiopost_records(
+                "radiopost.org",
+                &both,
+                BASE,
+                &public,
+                &gone
+            )),
+            [Verdict::Ok, Verdict::Ok, Verdict::Fail]
         );
     }
 
