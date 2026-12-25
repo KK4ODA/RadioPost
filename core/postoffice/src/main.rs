@@ -120,6 +120,10 @@ usage: radiopost-po --dir DIR COMMAND
                      a copy and takes over when this one is lost), its key and addresses given;
                      its token is shown once. With no flags, the standbys and when each last
                      asked
+  standby --choose NAME --accounts ADDR[,ADDR] [--keep-days N] [--keep-mb N]
+                     on the main post office: the accounts whose mail since the nightly backup
+                     the standby keeps (sent each hour, 7 days and 200 MB each by default); no
+                     accounts stops it
   standby --key | --primary URL --token-file FILE | --status
                      on the standby: its key to register (made the first time), its setting up
                      (the main post office's base URL and the token it gave; a copy is taken at
@@ -128,7 +132,10 @@ usage: radiopost-po --dir DIR COMMAND
   take-over [--without-mail] [--no-start]
                      on the standby (as root): refused while the main post office answers; the
                      mailboxes put back, the standby's service stopped and the post office's
-                     started. Then point the post office's name at this server in DNS
+                     started, then the recent mail kept for chosen accounts put back. Then point
+                     the post office's name at this server in DNS
+  put-back-recent    on a standby that took over: the recent mail it kept put into the
+                     mailboxes again (what is there already is skipped)
   outgoing [--hold ID | --retry ID | --drop ID]
                      the mail waiting to go on by email, with when each was queued; or one
                      message held (not tried until retried), retried now with its three days
@@ -1034,7 +1041,11 @@ fn run(a: &Args, command: &str) -> Result<(), String> {
         "init" => init(&files, a),
         "serve" => serve_guarded(&dir, &files),
         "standby" => standby(&dir, &files, a),
-        "take-over" => take_over(&dir, a),
+        "take-over" => take_over(&dir, &files, a),
+        "put-back-recent" => {
+            put_back_recent(&dir, &files, 1);
+            Ok(())
+        }
         "dns" => {
             let running = Running::load(&dir, serve::system_draw())?;
             let info = files.settings()?.info;
@@ -1398,33 +1409,10 @@ fn standby(dir: &std::path::Path, files: &Files, a: &Args) -> Result<(), String>
         return Ok(());
     }
     if a.has("--status") {
-        let s = sb::status(dir);
-        if sb::settings(dir).is_none() {
-            return Err(format!("{} is no standby", dir.display()));
-        }
-        let now = serve::now();
-        let ago = |k: &str| {
-            s[k].as_u64().map_or_else(
-                || "never".to_owned(),
-                |t| format!("{} minutes ago", now.saturating_sub(t) / 60),
-            )
-        };
-        println!(
-            "last answer from the main post office: {}",
-            ago("checked_at")
-        );
-        println!("the copy held came: {}", ago("copied_at"));
-        println!(
-            "the mailboxes' backup held: {}",
-            s["mail"].as_str().unwrap_or("none")
-        );
-        if let Some(e) = s["error"].as_str() {
-            println!("the last try failed: {e}");
-        }
-        if let Some(t) = sb::taken_over(dir) {
-            println!("taken over: {} minutes ago", now.saturating_sub(t) / 60);
-        }
-        return Ok(());
+        return standby_status(dir);
+    }
+    if let Some(name) = a.one("--choose") {
+        return standby_choose(files, &name, a);
     }
     if a.has("--add") || a.has("--remove") {
         let body = match (a.one("--add"), a.one("--remove")) {
@@ -1463,6 +1451,73 @@ fn standby(dir: &std::path::Path, files: &Files, a: &Args) -> Result<(), String>
     Ok(())
 }
 
+/// `standby --status`, on the standby: what it holds and when the main post office answered.
+fn standby_status(dir: &std::path::Path) -> Result<(), String> {
+    use radiopost_postoffice::standby as sb;
+    let s = sb::status(dir);
+    if sb::settings(dir).is_none() {
+        return Err(format!("{} is no standby", dir.display()));
+    }
+    let now = serve::now();
+    let ago = |k: &str| {
+        s[k].as_u64().map_or_else(
+            || "never".to_owned(),
+            |t| format!("{} minutes ago", now.saturating_sub(t) / 60),
+        )
+    };
+    println!(
+        "last answer from the main post office: {}",
+        ago("checked_at")
+    );
+    println!("the copy held came: {}", ago("copied_at"));
+    println!(
+        "the mailboxes' backup held: {}",
+        s["mail"].as_str().unwrap_or("none")
+    );
+    if let Some(e) = s["error"].as_str() {
+        println!("the last try failed: {e}");
+    }
+    for (account, r) in s["recent"].as_object().into_iter().flatten() {
+        let oldest = r["oldest"].as_u64().map_or_else(
+            || "none".to_owned(),
+            |t| format!("the oldest {} hours old", now.saturating_sub(t) / 3600),
+        );
+        println!(
+            "recent mail of {account}: {} messages, {} kB, {oldest}",
+            r["messages"],
+            r["bytes"].as_u64().unwrap_or(0) / 1000
+        );
+    }
+    if let Some(e) = s["recent_error"].as_str() {
+        println!("recent mail could not be read at the main post office: {e}");
+    }
+    if let Some(t) = sb::taken_over(dir) {
+        println!("taken over: {} minutes ago", now.saturating_sub(t) / 60);
+    }
+    Ok(())
+}
+
+/// `standby --choose NAME`: the accounts whose recent mail a standby keeps (design 12).
+fn standby_choose(files: &Files, name: &str, a: &Args) -> Result<(), String> {
+    let number = |flag: &str| -> Result<Option<u64>, String> {
+        a.one(flag)
+            .map(|n| n.parse().map_err(|_| format!("{flag} takes a number")))
+            .transpose()
+    };
+    let accounts: Vec<String> = a
+        .one("--accounts")
+        .unwrap_or_default()
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .collect();
+    let body = json!({"choose": name, "accounts": accounts,
+                      "keep_days": number("--keep-days")?, "keep_mb": number("--keep-mb")?});
+    print_standbys(&admin(files, "POST", "/standby", &body)?);
+    Ok(())
+}
+
 fn print_standbys(answer: &Json) {
     let list = answer["standby"].as_array().cloned().unwrap_or_default();
     if list.is_empty() {
@@ -1475,7 +1530,7 @@ fn print_standbys(answer: &Json) {
 
 /// Takes over as the post office: refused while the main one answers; the mailboxes put back
 /// (as root), the standby's service stopped and the post office's started.
-fn take_over(dir: &std::path::Path, a: &Args) -> Result<(), String> {
+fn take_over(dir: &std::path::Path, files: &Files, a: &Args) -> Result<(), String> {
     use radiopost_postoffice::standby as sb;
     let mail = (!a.has("--without-mail")).then(radiopost_postoffice::backups::MailServer::stalwart);
     let start: Vec<Vec<String>> = if a.has("--no-start") {
@@ -1493,11 +1548,39 @@ fn take_over(dir: &std::path::Path, a: &Args) -> Result<(), String> {
     for d in done {
         println!("{d}");
     }
+    if mail.is_some() {
+        put_back_recent(dir, files, 12);
+    }
     println!(
         "now point the post office's name at this server in DNS (its A and AAAA records); \
          Caddy takes its certificate once they answer here"
     );
     Ok(())
+}
+
+/// Puts the recent mail the standby kept back into the mailboxes (design 12), trying `tries`
+/// times five seconds apart while Stalwart starts. Says what was done, or how to try again.
+fn put_back_recent(dir: &std::path::Path, files: &Files, tries: u32) {
+    let settings = match files.settings() {
+        Ok(s) => s.mailboxes,
+        Err(e) => {
+            println!("recent mail not put back: the copy's settings: {e}");
+            return;
+        }
+    };
+    for n in 1..=tries {
+        match radiopost_postoffice::recent::put_back(dir, &settings) {
+            Ok(said) => {
+                println!("{said}");
+                return;
+            }
+            Err(e) if n == tries => println!(
+                "recent mail not put back yet: {e}; once Stalwart answers, run `radiopost-po \
+                 put-back-recent` (a second run skips what is there)"
+            ),
+            Err(_) => std::thread::sleep(std::time::Duration::from_secs(5)),
+        }
+    }
 }
 
 /// Each radio route on a line of its own.

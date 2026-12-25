@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.19.0 |
+| **Version** | 1.20.0 |
 | **Updated** | 2026-12-25 |
 | **Describes** | RadioPost 0.1.0-beta.82 |
 | **Licence** | CC BY 4.0 |
@@ -341,8 +341,9 @@ keeps closed to the Internet. You reach it through your SSH connection:
    > password, check that each account has one, and see what users read), `jmapEmailUpdate`, `jmapEmailImport`, `jmapMailboxQuery`,
    > `jmapMailboxGet` and `jmapBlobUpload` (for Sent folders and read marks), and
    > `sysDkimSignatureGet`, `sysDkimSignatureQuery`, `sysDkimSignatureCreate`,
-   > `sysDkimSignatureUpdate` and `sysDkimSignatureDestroy` (for rotating the DKIM keys). The post
-   > office never keeps a user's password.
+   > `sysDkimSignatureUpdate` and `sysDkimSignatureDestroy` (for rotating the DKIM keys), and
+   > `jmapBlobGet` (for recent mail at a standby, section 17.4). The post office never keeps a
+   > user's password.
 
 5. **Restart Stalwart**, on the server, so it reads the new settings:
 
@@ -1085,7 +1086,8 @@ good one alone. The main post office's health check fails when a standby has not
 hours, and emails you.
 
 **What a take-over loses.** The post office's files are at most an hour old, the mailboxes at most
-a day. Mail the main server took in after its last nightly backup is not on the standby.
+a day. Mail the main server took in after its last nightly backup is not on the standby, except for
+the accounts you choose (section 17.4): their mail since that backup comes every hour.
 
 **Two post offices never answer at once.** The standby's copy will not run until it takes over.
 The take-over is refused while the main post office still answers. And a main post office that
@@ -1196,8 +1198,9 @@ When the main server is lost:
 
    It puts the mailboxes' backup in place (Stalwart's data from before is kept aside as
    `…before-restore-<time>`), marks the copy as the post office, stops the standby's service and
-   starts `radiopost-po`. It says how old the copy is. `--without-mail` leaves the mail server
-   alone; `--no-start` leaves the services alone.
+   starts `radiopost-po`. It says how old the copy is. Then it puts the recent mail of chosen
+   accounts into their Inboxes (section 17.4) and says how many messages went back.
+   `--without-mail` leaves the mail server alone; `--no-start` leaves the services alone.
 3. **Start the rest:** `systemctl enable --now caddy stalwart`.
 4. **Point the post office's name at the standby**: in DNS, the A and AAAA records of
    `po.radiopost.org` get the standby's addresses. Once that has spread, `systemctl reload caddy`
@@ -1223,13 +1226,46 @@ A take-over that was never tried fails when it is needed. Twice a year, at a qui
      code (**Check now** on its Setup);
    - a gateway logs in, and fetches the gateway list;
    - an email from an outside mailbox, such as Gmail, reaches a user, and a user's reply reaches
-     Gmail with DMARC passing (Gmail's *Show original*).
+     Gmail with DMARC passing (Gmail's *Show original*);
+   - an email sent to a chosen account after the night's backup and before the stop (section
+     17.4) is in that account's Inbox, once.
 5. The drill passes when every check passes within 60 minutes of the stop.
 6. Move back: wipe the old main's `/var/lib/radiopost`, set it up as a standby of the standby, let
    it take one copy, and do steps 2 to 4 the other way. Then set up `po2` as the standby again.
 
 Write down the times. A step that took long, or a check that failed, is what to fix before the next
 outage.
+
+### 17.4 Recent mail for chosen accounts
+
+The standby can also keep, for the accounts you choose, the mail each received since the last
+nightly backup. Every hour the main post office reads those messages from Stalwart and sends them
+with the copy, sealed to the standby's key. A take-over then loses at most an hour of their mail,
+not a day. Choose the accounts that matter most when the server is lost, such as the club's
+station and its emergency coordinator: each costs the main server a few seconds an hour.
+
+This needs **Mailboxes** set to Stalwart with its API key (chapter 6), which the mailboxes already
+use. A key with a list of its own needs `jmapBlobGet` as well (the note in section 5.2).
+
+On the main server:
+
+```
+sudo -u radiopost radiopost-po --dir /var/lib/radiopost standby --choose po2 --accounts station@radiopost.org,ec@radiopost.org
+```
+
+Each account keeps its last 7 days and at most 200 MB, the oldest dropped first;
+`--keep-days N` and `--keep-mb N` change both for that standby. `--accounts` with nothing after it
+stops it, and the standby forgets what it kept. `standby` alone lists the accounts with each
+standby and when recent mail last went; the post office's health check fails, and emails you, when
+it cannot read the mail.
+
+On the standby, `standby --status` lists each account's messages, size and the oldest's age.
+
+At a take-over, the messages go into each account's Inbox with the time they first arrived, and a
+message the restored mailbox already holds is skipped, so none shows twice. A message the user had
+moved to another folder after the nightly backup comes back in the Inbox. If Stalwart is slow to
+start, the take-over says so; run `radiopost-po --dir /var/lib/radiopost put-back-recent` as root
+once it answers. A second run puts nothing back twice.
 
 ---
 
@@ -1602,3 +1638,4 @@ drawn by `tools/figures/server.py`; its screenshots of the desk are the user's m
 | 1.17.0 | 2026-12-25 | RadioPost clients now learn a new key by themselves (12.2), so chapter 23 no longer lists it. |
 | 1.18.0 | 2026-12-25 | Chapter 8: what an Internet cut does to email out, and **Mail out**'s hold, retry and drop; chapter 21: `outgoing --hold`, `--retry`, `--drop`. |
 | 1.19.0 | 2026-12-25 | 12.3: after a stolen key is revoked, users need no new code: a credential the post office issued with it renews under the new key (RP-5 1.13.0 §3.2), and RadioPost clients do it within the hour. Chapter 23 lists only renewal by radio for it. |
+| 1.20.0 | 2026-12-25 | 17.4: the standby keeps the recent mail of chosen accounts (`standby --choose`), and a take-over puts it back (`put-back-recent` to run it again); 17, 17.2 and the drill in 17.3 say so; section 5.2's note adds `jmapBlobGet`. |

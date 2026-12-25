@@ -478,6 +478,32 @@ impl Running {
         )
     }
 
+    /// A standby asking for its hourly copy (`/standby/backup`), with the chosen accounts'
+    /// recent mail read from the mail server.
+    fn standby_backup(
+        &self,
+        method: &str,
+        token: Option<&str>,
+        body: Option<&Json>,
+        at: u64,
+    ) -> (u16, &'static str, String) {
+        if method != "POST" {
+            return (405, "application/problem+json", problem_text(405));
+        }
+        let mailboxes = self.settings().mailboxes;
+        let (status, answer) = crate::standby::answer(
+            self.files().dir(),
+            token,
+            body.unwrap_or(&Json::Null),
+            &|choice, after| crate::recent::read(&mailboxes, choice, after, at),
+            at,
+        );
+        if status != 200 {
+            return (status, "application/problem+json", problem_text(status));
+        }
+        (200, "application/json", answer.to_string())
+    }
+
     /// Answers one API request: a public document, or [`PostOffice::handle`]'s answer.
     #[must_use]
     pub fn api(
@@ -522,19 +548,7 @@ impl Running {
             return self.door_snapshot(method, token);
         }
         if path == crate::standby::BACKUP_PATH {
-            if method != "POST" {
-                return (405, "application/problem+json", problem_text(405));
-            }
-            let (status, answer) = crate::standby::answer(
-                self.files().dir(),
-                token,
-                body.as_ref().unwrap_or(&Json::Null),
-                at,
-            );
-            if status != 200 {
-                return (status, "application/problem+json", problem_text(status));
-            }
-            return (200, "application/json", answer.to_string());
+            return self.standby_backup(method, token, body.as_ref(), at);
         }
         if path.starts_with("/office/")
             && let Some(answer) = self.desk(method, path, token, body.as_ref())
@@ -964,8 +978,9 @@ fn admin_backup_mx(office: &mut PostOffice, method: &str, body: &Json) -> Result
 }
 
 /// The standby post offices (the resilience plan's Phase 1), for `radiopost-po standby`: `add`
-/// one by name with its `public` key and `addresses` (its token, shown once), `remove` one, or
-/// list them.
+/// one by name with its `public` key and `addresses` (its token, shown once), `remove` one,
+/// `choose` the `accounts` whose recent mail one keeps (with `keep_days` and `keep_mb`), or list
+/// them.
 fn admin_standby(
     dir: &std::path::Path,
     office: &mut PostOffice,
@@ -996,6 +1011,22 @@ fn admin_standby(
             && !crate::standby::remove(dir, name)?
         {
             return Err(format!("no standby called {name}"));
+        } else if let Some(name) = body["choose"].as_str() {
+            let accounts: Vec<String> = body["accounts"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Json::as_str)
+                .map(str::to_owned)
+                .collect();
+            crate::standby::choose(
+                dir,
+                name,
+                &accounts,
+                body["keep_days"].as_u64(),
+                body["keep_mb"].as_u64(),
+                &office.state.accounts,
+            )?;
         }
     }
     let at = office.now();
@@ -1004,6 +1035,8 @@ fn admin_standby(
         .map(|k| {
             json!({"name": k["standby"], "addresses": k["addresses"], "key": k["id"],
                    "asked_at": k["asked_at"], "copied_at": k["copied_at"],
+                   "recent": crate::recent::Choice::of(k).shown(),
+                   "recent_at": k["recent_at"], "recent_error": k["recent_error"],
                    "health": crate::standby::health_text(k, at).1})
         })
         .collect();

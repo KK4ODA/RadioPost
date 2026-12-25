@@ -41,7 +41,7 @@ pub struct Mirrored {
 
 /// The emails of an account whose `Message-ID` is `message_id` (angle brackets or none): each
 /// one's JMAP id, whether it is read, and its mailboxes.
-fn found(
+pub(crate) fn found(
     settings: &MailboxSettings,
     account: &str,
     message_id: &str,
@@ -102,7 +102,7 @@ fn mark_read(settings: &MailboxSettings, account: &str, message_id: &str) -> Res
 }
 
 /// A method's per-object refusals (`notCreated`, `notUpdated`) as an error.
-fn refused_in(responses: &[Json], method: &str, member: &str) -> Result<(), String> {
+pub(crate) fn refused_in(responses: &[Json], method: &str, member: &str) -> Result<(), String> {
     let refused = responses
         .iter()
         .filter(|r| r[0] == method)
@@ -134,7 +134,11 @@ fn sent_mailbox(settings: &MailboxSettings, account: &str) -> Result<Option<Stri
 
 /// Uploads `data` to the account (RFC 8620 §6.1): its blob ID. The path comes from the mail
 /// server's session; the host is the one the service reaches it at.
-fn upload(settings: &MailboxSettings, account: &str, data: &[u8]) -> Result<String, String> {
+pub(crate) fn upload(
+    settings: &MailboxSettings,
+    account: &str,
+    data: &[u8],
+) -> Result<String, String> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(60)))
         .http_status_as_error(false)
