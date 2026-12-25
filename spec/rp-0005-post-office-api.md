@@ -628,12 +628,17 @@ once. Answer:
 
   ```json
   {"kind": "relay", "id": "4e…", "air": "AXic…", "to": ["bo@field.example"],
+   "proof": {"credential": "…", "statement": "…", "signature": "…", "started": 1795694400,
+             "session": "9c…", "path": ["KK4ODA-1"]},
    "domain": "field.example", "partner": "N0CALL-5"}
   ```
 
   `air` is the message's air form (§5.3), `to` the recipients it is carried for, all at `domain`.
-  The gateway holds it for the next session with `partner`. It holds one `relay` item for each
-  `id` and `to` once.
+  `proof` is its sender's session record, as the post office keeps it for RP-6 §4: the
+  credential, the statement's encoding and its signature (base64url), `started`, the gateway
+  session ID (hex) and the gateways the session came through, the one called first. The gateway
+  holds it for the next session with `partner`. It holds one `relay` item for each `id` and `to`
+  once.
 * A gateway ignores an item whose `kind` it does not know.
 * `placing` is true while this post office places items at the gateway, or may: a user of it names
   the gateway as usual and the gateway's record holds copies, a list of it names the gateway in its
@@ -1415,8 +1420,11 @@ its period, or lasts longer than it.
 
 **Internet first.** Mail for a linked domain goes as any mail to another post office does. A
 recipient at the domain still waiting to go out 15 minutes after the message was queued, and not
-held by an operator, is taken out of the outgoing mail and placed at the link's gateway in a
-`relay` item (§5.8). The message's other recipients stay where they were. The post office places
+held by an operator, is also placed at the link's gateway in a `relay` item (§5.8). It stays in
+the outgoing mail, and the post office goes on trying the Internet: whichever road delivers it
+first takes it out of both. Only a message that came with its sender's proof goes by radio
+(RP-6 §4: one handed in by radio); a list's copy (RP-6 §2.7) or an email from a mail program
+does not. The message's other recipients stay where they were. The post office places
 a `link` item at the gateway for each link (§5.8), so the gateway knows when to call.
 
 ---
@@ -1545,4 +1553,4 @@ read from the home's and every post office it knows) and `vectors/api.json` (the
 | 1.12.0 | 2026-12-24 | §6.11: applications by radio. A gateway passes an applicant's `APPLY` (RP-3 1.2.0 §5.11) on with `POST /radio-applications`; the signature is over the gateway's callsign, there is no contact, and a tag that proves an enrollment code approves at once and uses the code at its first sight. §7.3: such an entry shows `by_radio` and `as`. Design `09-enrolling-by-radio.md`. Test vectors: `applications-radio.json`. MINOR, announced (RP-0 §8.4): a post office that does not take them refuses the request as it refuses any gateway request it does not know, and the gateway passes the refusal to the applicant. |
 | 1.13.0 | 2026-12-25 | §3.2, §6.2, §8: a credential revoked only because the post office revoked the key that signed it ([design 11](../docs/design/11-key-rotation.md) K3) logs in for renewal alone (`renew_only`), when the post office's record of what it issued names it and neither its serial nor its device is revoked; a client that finds its credential's key withdrawn renews at once. A stolen key so costs no user a new code. An implementation that ignores it refuses such a credential, as before. |
 | 1.14.0 | 2026-12-25 | §3.2, §6.2: a credential expired less than 30 days ago logs in for renewal alone (`renew_only`), when the post office issued it and its record names it with neither serial nor device revoked ([design 13](../docs/design/13-intermittent-internet.md) §4). A holder cut off in its credential's last month (no Internet, no gateway) so renews with no code. An implementation that ignores it refuses such a credential, as before. |
-| 1.15.0 | 2026-12-25 | §7.9 (new): radio links to other post offices, set by an operator from the other operator's card; §5.8: the `link` and `relay` items, a link's gateway counted as one the post office places at, and a gateway that runs its own post office polls it. Mail for a linked domain goes over the Internet first and by radio after 15 minutes. An implementation that ignores it has no radio links, and its gateways ignore the two items (§5.8). |
+| 1.15.0 | 2026-12-25 | §7.9 (new): radio links to other post offices, set by an operator from the other operator's card; §5.8: the `link` and `relay` items, a link's gateway counted as one the post office places at, and a gateway that runs its own post office polls it. Mail for a linked domain goes over the Internet first and also by radio after 15 minutes, with its sender's proof; whichever road delivers a recipient first takes it out of both. An implementation that ignores it has no radio links, and its gateways ignore the two items (§5.8). |

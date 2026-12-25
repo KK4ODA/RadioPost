@@ -6286,7 +6286,7 @@ async function renderMail() {
     el("td", {class: "mono", text: r.id}), el("td", {class: "mono", text: (r.to || []).join(", ")}),
     el("td", {text: r.placed ? agoShort(now - r.placed) : "", title: r.placed ? day(r.placed) : ""}),
     el("td", {text: `by radio: ${r.gateway} calls ${r.partner}`,
-      title: `Placed at your gateway ${r.gateway} for the radio link to ${r.domain}: it goes in the next session with ${r.partner}`}),
+      title: `Placed at your gateway ${r.gateway} for the radio link to ${r.domain}: it goes in the next session with ${r.partner}, while email goes on trying`}),
     el("td", {class: "acts"}))));
 }
 

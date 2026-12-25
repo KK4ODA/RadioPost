@@ -936,8 +936,9 @@ seconds: here 15 minutes from 10 minutes past every hour, counted from midnight 
 Radio links*.
 
 Mail for the domain goes by email first. A recipient there still in the outgoing mail 15 minutes
-after the message was queued is taken out of it and handed to your gateway; the message's other
-recipients stay. `outgoing` lists what was handed over under `relayed`. Your gateway calls the
+after the message was queued is also handed to your gateway, with its sender's signed proof, and
+stays in the outgoing mail: whichever road delivers it first takes it off both. Only mail your
+users sent by radio goes this way. `outgoing` lists what was handed over under `relayed`. Your gateway calls the
 partner in each of its windows, even with nothing to send.
 
 The session itself (the two gateways exchanging the mail) is being built: until it is, mail
@@ -1721,4 +1722,4 @@ drawn by `tools/figures/server.py`; its screenshots of the desk are the user's m
 | 1.20.0 | 2026-12-25 | 17.4: the standby keeps the recent mail of chosen accounts (`standby --choose`), and a take-over puts it back (`put-back-recent` to run it again); 17, 17.2 and the drill in 17.3 say so; section 5.2's note adds `jmapBlobGet`. |
 | 1.21.0 | 2026-12-25 | 17.5: the desk's **Standby** box; the standby checks in every 5 minutes and takes **Upgrade** and **Restart** for its own jobs runner, nothing else; 17.1 says so; chapter 21 adds `standby --job`. |
 | 1.22.0 | 2026-12-25 | 13.1: a post office with no Internet known by the fingerprint of its key (`know --fingerprint`); DNS, once reached, confirms its keys or stops it. Chapter 21 says so. |
-| 1.23.0 | 2026-12-25 | 13.2 (new): radio links to other post offices (`radio-link`, `radio-links`): mail for a linked domain goes by email first and to your gateway after 15 minutes. Chapter 21 says so. |
+| 1.23.0 | 2026-12-25 | 13.2 (new): radio links to other post offices (`radio-link`, `radio-links`): mail for a linked domain goes by email first and also to your gateway after 15 minutes. Chapter 21 says so. |

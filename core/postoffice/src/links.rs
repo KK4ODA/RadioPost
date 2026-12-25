@@ -244,41 +244,64 @@ impl PostOffice {
     }
 
     /// Decision D4: a recipient at a linked domain still in *Mail out* [`RADIO_AFTER_S`] after
-    /// its message was queued, and not held by an operator, is taken out of it and placed at the
-    /// link's gateway in a `relay` item. Other recipients stay in *Mail out*. A list's copy of an
-    /// email (RP-6 §2.7) is no RadioPost message and stays.
+    /// its message was queued, and not held by an operator, is also placed at the link's gateway
+    /// in a `relay` item, with the sender's proof. It stays in *Mail out*, which goes on trying
+    /// the Internet: whichever road delivers it first takes it out of both
+    /// ([`PostOffice::relayed_delivered`]). Only a message that came with its sender's proof
+    /// (`route`, RP-6 §4) goes by radio: a list's copy of an email (RP-6 §2.7) and an email from a
+    /// mail program stay.
     pub(crate) fn place_relays(&mut self) {
         if self.state.radio_links.is_empty() {
             return;
         }
         let now = self.now();
         let links = self.state.radio_links.clone();
-        let mut placed: Vec<(RadioLink, String, String, Vec<String>)> = Vec::new();
-        for item in &mut self.state.outgoing {
+        let mut placed: Vec<(RadioLink, String, String, Json, Vec<String>)> = Vec::new();
+        for item in &self.state.outgoing {
             if item.held || item.email.is_some() || now < item.queued + RADIO_AFTER_S {
                 continue;
             }
+            let Some(route) = &item.route else {
+                continue;
+            };
             for link in &links {
-                let (by_radio, left): (Vec<String>, Vec<String>) = item
+                let by_radio: Vec<String> = item
                     .to
                     .iter()
+                    .filter(|r| crate::mail::domain_of(r) == link.domain)
+                    .filter(|r| {
+                        !self
+                            .state
+                            .relayed
+                            .iter()
+                            .any(|p| p.id == item.id && p.to.contains(r))
+                    })
                     .cloned()
-                    .partition(|r| crate::mail::domain_of(r) == link.domain);
+                    .collect();
                 if by_radio.is_empty() {
                     continue;
                 }
-                item.to = left;
-                placed.push((link.clone(), item.id.clone(), item.air.clone(), by_radio));
+                let proof = json!({"credential": route.credential, "statement": route.statement,
+                                   "signature": route.signature, "started": route.started,
+                                   "session": route.session, "path": route.gateways});
+                placed.push((
+                    link.clone(),
+                    item.id.clone(),
+                    item.air.clone(),
+                    proof,
+                    by_radio,
+                ));
             }
         }
-        self.state.outgoing.retain(|o| !o.to.is_empty());
-        for (link, id, air, to) in placed {
+        for (link, id, air, proof, to) in placed {
             self.state
                 .copies
                 .entry(link.gateway.clone())
                 .or_default()
-                .push(json!({"kind": "relay", "id": id, "air": air, "to": to,
-                             "domain": link.domain, "partner": link.partner}));
+                .push(
+                    json!({"kind": "relay", "id": id, "air": air, "to": to, "proof": proof,
+                             "domain": link.domain, "partner": link.partner}),
+                );
             self.state.relayed.push(Relayed {
                 id,
                 to,
@@ -288,6 +311,20 @@ impl PostOffice {
                 placed: now,
             });
         }
+    }
+
+    /// Recipients of message `id` delivered by either road: out of *Mail out* and out of
+    /// [`State::relayed`](crate::office::State). Others stay.
+    pub fn relayed_delivered(&mut self, id: &str, to: &[String]) {
+        let same = |a: &String| to.iter().any(|b| radiopost::address::same(a, b));
+        for item in self.state.outgoing.iter_mut().filter(|o| o.id == id) {
+            item.to.retain(|r| !same(r));
+        }
+        self.state.outgoing.retain(|o| !o.to.is_empty());
+        for r in self.state.relayed.iter_mut().filter(|r| r.id == id) {
+            r.to.retain(|t| !same(t));
+        }
+        self.state.relayed.retain(|r| !r.to.is_empty());
     }
 }
 
@@ -299,7 +336,7 @@ mod tests {
     use radiopost::credential::{PostOfficeKey, Trust};
     use serde_json::{Value as Json, json};
 
-    use crate::office::{Config, Outgoing, PostOffice, State};
+    use crate::office::{Config, Outgoing, PostOffice, Route, State};
 
     use super::RADIO_AFTER_S;
 
@@ -332,6 +369,18 @@ mod tests {
             .gateways
             .insert("KK4ODA-1".into(), json!({"callsign": "KK4ODA-1"}));
         PostOffice::new(config, state, Box::new(|_, n| vec![0; n]))
+    }
+
+    fn route() -> Route {
+        Route {
+            operator: "KK4ODA".into(),
+            gateways: vec!["KK4ODA-1".into()],
+            started: 900,
+            session: "0011223344556677".into(),
+            credential: "Y3JlZA".into(),
+            statement: "c3RtdA".into(),
+            signature: "c2ln".into(),
+        }
     }
 
     fn link() -> Json {
@@ -405,7 +454,7 @@ mod tests {
                 "someone@gmail.com".into(),
                 "al@other.example".into(),
             ],
-            route: None,
+            route: Some(route()),
             queued: 1000,
             email: None,
             envelope_from: None,
@@ -422,14 +471,42 @@ mod tests {
         assert_eq!(relays[0]["to"], json!(["bo@field.example"]));
         assert_eq!(relays[0]["partner"], "N0CALL-5");
         assert_eq!(relays[0]["air"], "AAAA");
+        assert_eq!(relays[0]["proof"]["path"], json!(["KK4ODA-1"]));
+        assert_eq!(relays[0]["proof"]["started"], 900);
         assert_eq!(
-            o.state.outgoing[0].to,
-            ["someone@gmail.com", "al@other.example"],
-            "other recipients stay in Mail out"
+            o.state.outgoing[0].to.len(),
+            3,
+            "the Internet goes on trying"
         );
         assert_eq!(o.state.relayed.len(), 1);
         o.place_relays();
         assert_eq!(items(&o, "relay").len(), 1, "placed once");
+        o.relayed_delivered("cid-1", &["Bo@Field.Example".into()]);
+        assert_eq!(
+            o.state.outgoing[0].to,
+            ["someone@gmail.com", "al@other.example"],
+            "delivered by one road, it leaves both; the others stay"
+        );
+        assert!(o.state.relayed.is_empty(), "{:?}", o.state.relayed);
+    }
+
+    #[test]
+    fn mail_without_its_senders_proof_does_not_go_by_radio() {
+        let mut o = office();
+        o.set_radio_link(&link()).expect("a link");
+        o.state.outgoing.push(Outgoing {
+            id: "typed".into(),
+            air: "AAAA".into(),
+            to: vec!["bo@field.example".into()],
+            route: None,
+            queued: 0,
+            email: None,
+            envelope_from: None,
+            held: false,
+        });
+        o.at(10 * RADIO_AFTER_S);
+        o.place_relays();
+        assert!(items(&o, "relay").is_empty(), "{:?}", items(&o, "relay"));
     }
 
     #[test]
@@ -444,7 +521,7 @@ mod tests {
                 id: id.into(),
                 air: "AAAA".into(),
                 to: vec![to.into()],
-                route: None,
+                route: Some(route()),
                 queued: 0,
                 email: None,
                 envelope_from: None,

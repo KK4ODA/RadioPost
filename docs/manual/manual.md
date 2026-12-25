@@ -3858,10 +3858,12 @@ A station with no Internet ([section 21](#a-station-with-no-internet)) has no ma
 mail for its own users is not listed here, since they read it by radio, and mail for other
 domains waits until you drop it, or until a radio link carries it.
 
-A recipient at a post office you have a radio link to ([section 34](#radio-links)) leaves this
-list when the message has waited 15 minutes. Its row then says *by radio*, with your gateway
-that calls and the other post office's gateway that answers. It has no buttons: the mail now
-waits at your gateway for the next session. The message's other recipients keep their own row.
+A recipient at a post office you have a radio link to ([section 34](#radio-links)) is also handed
+to your gateway when the message has waited 15 minutes. A second row then says *by radio*, with
+your gateway that calls and the other post office's gateway that answers. That row has no
+buttons. The first row stays, and the post office goes on trying the Internet: whichever road
+delivers the message first takes the recipient off both rows. The message's other recipients
+keep their own row.
 
 ## 30. Other post offices
 
@@ -4146,7 +4148,9 @@ replaces it. **Remove** (click twice) takes a link away; mail for that post offi
 **Mail out**.
 
 Mail for a linked post office goes by email first. A recipient there still in **Mail out** 15
-minutes after the message was queued goes to your gateway instead, and **Waiting** counts it.
+minutes after the message was queued also goes to your gateway, and **Waiting** counts it. Only
+mail your users sent by radio goes this way: it carries their signed proof, which the other post
+office checks.
 Your gateway calls the partner in every one of its windows, even with nothing to send, since the
 partner may hold mail for your users.
 
@@ -4664,4 +4668,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.132.0 | 2026-12-25 | Section 33, *Standby* (new Figure 64; Settings and Report a problem are now Figures 65 and 66): the Server tab's **Standby** box shows each standby's copy, version and check-in, asks it to **Upgrade** or **Restart** at its next check-in, chooses its recent mail, adds and removes standbys, and saves a take-over checklist to Downloads. |
 | 1.133.0 | 2026-12-25 | Section 11.3 (new; Take one off is now 11.4) and section 12, *SSIDs*: a computer answers P2P calls at SSIDs of its callsigns, such as `KK4ODA-2`, set in Setup's **SSIDs** box or with `radiopost callsigns ssids`. |
 | 1.134.0 | 2026-12-25 | Section 30, *A post office with no Internet*: the **Post offices** tab knows a post office by the fingerprint of its key (**Know by fingerprint**); its key is kept only when it comes on the air with that fingerprint, and **Fetched** says whether DNS confirmed it or stopped it. Figure 60 retaken. |
-| 1.135.0 | 2026-12-25 | Section 34, *Radio links* (new): a post office carries mail to another post office by radio when the Internet does not; the link is set from the other operator's card, and mail still waiting after 15 minutes goes to your gateway. Section 29: such a recipient's row says *by radio*. Figure 65 retaken. |
+| 1.135.0 | 2026-12-25 | Section 34, *Radio links* (new): a post office carries mail to another post office by radio when the Internet does not; the link is set from the other operator's card, and mail still waiting after 15 minutes also goes to your gateway, while email goes on trying. Section 29: such a recipient gets a second row, *by radio*. Figure 65 retaken. |

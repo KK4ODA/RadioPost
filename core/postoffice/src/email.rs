@@ -952,8 +952,18 @@ impl Running {
                 if left.is_empty() {
                     office.state.outgoing.remove(i);
                 } else {
-                    office.state.outgoing[i].to = left;
+                    office.state.outgoing[i].to.clone_from(&left);
                 }
+            }
+            // RP-5 §7.9: a recipient the Internet road has done with leaves the radio road too
+            let done: Vec<String> = item
+                .to
+                .iter()
+                .filter(|r| !left.contains(r))
+                .cloned()
+                .collect();
+            if !done.is_empty() {
+                office.relayed_delivered(&item.id, &done);
             }
             self.save(&office);
         }
