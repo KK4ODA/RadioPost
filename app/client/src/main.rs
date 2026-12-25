@@ -848,13 +848,14 @@ fn run(words: &[String]) -> Result<(), Error> {
                     s.parse().map_err(|_| "a time is Unix seconds")
                 })
             };
-            store.add_trust(
+            store.add_trust_as(
                 domain,
                 &PostOfficeKey {
                     public,
                     not_before: bound(2, 0)?,
                     not_after: bound(3, u64::MAX)?,
                 },
+                "pinned",
             )?;
         }
         "callsigns" => {
