@@ -278,6 +278,10 @@ pub struct Holder {
     pub serial: u64,
     /// The token's end.
     pub expires: u64,
+    /// The credential was revoked only with the post office key that signed it, and this post
+    /// office issued it: the token serves `POST /credentials` alone (RP-5 §3.2, §6.2).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub renew_only: bool,
 }
 
 impl Holder {
@@ -723,6 +727,33 @@ impl PostOffice {
                 self.met.borrow_mut().push(body.domain());
             }
         })
+    }
+
+    /// RP-5 §3.2: the body of a credential that fails RP-1 §5 only because the post office
+    /// revoked the key that signed it (RP-1 §8 `kids`), when this post office's own record of
+    /// what it issued (§7.4) names the same account, callsign, device key, flags and end. A
+    /// credential the revoked key signed elsewhere, a thief's, is in no record. One revoked by
+    /// its serial or its device, or expired, is refused as before.
+    fn renewable_after_revocation(&self, credential: &[u8]) -> Option<Body> {
+        let c = Credential::decode(credential)?;
+        if !self.revoked_kids().contains(&c.sign1.kid) {
+            return None;
+        }
+        let mut trust = self.trust();
+        for d in &self.config.domains {
+            if let Some(r) = trust.revoked.get_mut(d) {
+                r.kids.clear();
+            }
+        }
+        let body = credential::verify(credential, &trust, self.now, 0).ok()?;
+        let issued = self.state.credentials.get(&body.serial)?;
+        (self.ours(&body.address)
+            && address::same(&issued.address, &body.address)
+            && issued.operator == body.operator
+            && issued.device == hex(&body.device)
+            && issued.flags == body.flags
+            && issued.expires == body.expires)
+            .then_some(body)
     }
 
     /// The domains of credentials from post offices it does not know, met since last asked.
@@ -1260,6 +1291,9 @@ impl PostOffice {
         let Some(user) = self.authorise(request.token.as_deref()) else {
             return problem(ErrorCode::NotAuthorized, Some(401));
         };
+        if user.renew_only && (method, route) != ("POST", "/credentials") {
+            return problem(ErrorCode::CredentialRevoked, None);
+        }
         if parts[0] == "office" {
             if !self.is_operator(&user.address, &user.operator, user.flags) {
                 return problem(ErrorCode::NotAuthorized, None);
@@ -1408,10 +1442,14 @@ impl PostOffice {
         else {
             return problem(ErrorCode::Malformed, None);
         };
-        let cbody = match self.verify_credential(&credential, &self.trust(), self.now, 0) {
-            Ok(b) => b,
-            Err(r) => return problem(r.code, None),
-        };
+        let (cbody, renew_only) =
+            match self.verify_credential(&credential, &self.trust(), self.now, 0) {
+                Ok(b) => (b, false),
+                Err(r) => match self.renewable_after_revocation(&credential) {
+                    Some(b) if r.code == ErrorCode::CredentialRevoked => (b, true),
+                    _ => return problem(r.code, None),
+                },
+            };
         let mut signed = nonce;
         signed.extend_from_slice(self.config.base_url.as_bytes());
         if !crypto::verify(context::API_LOGIN, &signed, &signature, &cbody.device) {
@@ -1431,8 +1469,17 @@ impl PostOffice {
                 flags: cbody.flags,
                 serial: cbody.serial,
                 expires,
+                renew_only,
             },
         );
+        if renew_only {
+            // nothing else of the account's until the new credential is in use (RP-5 §3.2)
+            return Response::ok(
+                200,
+                json!({"token": token, "expires": expires, "address": account,
+                       "operator": cbody.operator, "flags": cbody.flags, "renew_only": true}),
+            );
+        }
         if cbody.flags & flags::GATEWAY != 0 {
             self.saw(&cbody.address, &cbody.operator);
         }
@@ -1574,6 +1621,7 @@ impl PostOffice {
                 flags: cbody.flags,
                 serial: cbody.serial,
                 expires: 0,
+                renew_only: false,
             };
             answer["credential"] = base64url::encode(&self.renewed(&holder)).into();
         }

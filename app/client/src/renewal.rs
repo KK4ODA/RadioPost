@@ -27,15 +27,47 @@ pub fn due(expires: u64, now: u64, within: u64) -> bool {
     radiopost::credential::renewal_due(expires, now, within)
 }
 
-/// Renews over the Internet when the credential is due: what the post office issued, or `None`
-/// when it is not due.
+/// Whether the post office withdrew the key that signed the credential at `store`: it no longer
+/// lists it among the keys the client follows (RP-1 §7.3), or its revocation list names it (§8).
+/// A post office whose key was stolen replaces and revokes it (§7.4) and still renews the
+/// credentials it issued with it (RP-5 §3.2), so the client renews at once, not in its last
+/// month. The revocation list is read unchecked: it is signed with the new key, which a client
+/// that has not followed yet does not hold, and the worst a false one does is a renewal early.
+/// Holding no key of the domain is no reason: nothing has been fetched yet.
+#[must_use]
+pub fn key_withdrawn(store: &Store) -> bool {
+    let (Ok(me), Ok(bytes), Ok(trust)) = (store.me(), store.credential(), store.trust()) else {
+        return false;
+    };
+    let Some(credential) = radiopost::credential::Credential::decode(&bytes) else {
+        return false;
+    };
+    let kid = credential.sign1.kid;
+    let dropped = trust
+        .keys
+        .get(&me.domain())
+        .filter(|k| !k.is_empty())
+        .is_some_and(|keys| {
+            !keys
+                .iter()
+                .any(|k| radiopost::crypto::kid(&k.public) == kid)
+        });
+    dropped
+        || store.post_office.as_deref().is_some_and(|base| {
+            online::revoked_kids_unchecked(base).contains(&radiopost::cbor::hex(&kid))
+        })
+}
+
+/// Renews over the Internet when the credential is due, or signed by a key its post office
+/// withdrew ([`key_withdrawn`]): what the post office issued, or `None` when it is not
+/// due.
 ///
 /// # Errors
 ///
 /// No credential, or the post office could not be reached or refused.
 pub fn renew_if_due(store: &Store, now: u64, within: u64) -> Result<Option<String>, Error> {
     let me = store.me()?;
-    if !due(me.expires, now, within) {
+    if !due(me.expires, now, within) && !key_withdrawn(store) {
         return Ok(None);
     }
     online::renew(store).map(Some)

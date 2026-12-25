@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | **Status** | Stable |
-| **Version** | 1.12.0 |
-| **Updated** | 2026-12-24 |
+| **Version** | 1.13.0 |
+| **Updated** | 2026-12-25 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | **Depends on** | RP-0, RP-1, RP-2, RP-3 |
@@ -131,6 +131,16 @@ The answer has `"office": true` when the token may use the operator endpoints (�
 The token is sent as `Authorization: Bearer tok_8Hc…` on later requests. It lasts one hour, or
 until the credential expires if that is sooner, and is bound to the credential: a revocation ends
 it.
+
+One credential that RP-1 §5 refuses as `credential-revoked` still logs in: one this post office
+issued, signed with one of its own keys that it has since revoked (RP-1 §8 `kids`, §7.4), and
+refused for that alone. Its own record of the credentials it issued (§7.4) MUST name the same
+serial, address, operator, device key, flags and expiry, the serial and the device key MUST NOT be
+revoked, and the credential MUST NOT have expired. The answer then has `"renew_only": true`, and
+the token serves `POST /credentials` (§6.2) alone: any other request with it is answered `422`
+`credential-revoked`. A post office whose key was stolen so renews its users' credentials under
+its new key with no code (§8). A credential its revoked key signed that it never issued is in no
+record, and is refused as before.
 
 ---
 
@@ -752,7 +762,10 @@ key.
   them all (RP-1 §8).
 * A credential that is expired or revoked cannot log in (§3.2), so it cannot be renewed: the device
   enrolls again (§6.1), with a new code or a grant from another of the account's devices. A new
-  device enrolls too.
+  device enrolls too. The one exception is a credential revoked only because the post office
+  revoked the key that signed it, which logs in for renewal alone (§3.2): a client that finds its
+  credential's key withdrawn (no longer among the keys it follows, RP-1 §7.3, or named in the
+  revocation list's `kids`) SHOULD renew at once, not wait for the credential's last month.
 * By radio, a client asks with `renew` in `HELLO`'s caps (RP-3 §5.1), the gateway passes `renew` on
   (§5.2), and the post office answers in `credential` as here.
 
@@ -1351,6 +1364,13 @@ approval or postcard (§7.3) and a code for it (§7.5) are `409` `already-have`,
 * A gateway can do nothing for a user without that user's fresh signed statement, so a stolen
   gateway token cannot read anyone's mail.
 * Tokens are short-lived and bound to a credential; revoking the credential ends the token.
+* A post office's stolen signing key lets the thief make credentials. Revoking the key (RP-1 §7.4,
+  §8) ends them, and renewal for the credentials it issued (§3.2) spares every user a new code.
+  Renewal needs the device's own signature at login and a match in the post office's record of
+  what it issued, so a thief who holds the key alone gets nothing, and one who also took the
+  post office's state lacks the devices' keys. A server broken into is not trusted with its own
+  state: its operators restore a backup made before the break-in, then replace and revoke the
+  key, so a record the intruder added is not there. A device the operators revoke is not renewed.
 * Everything a gateway hands in carries the user's statement, so a post office can always say which
   account sent a message and through which gateway (RP-1 §6.4).
 * Enrollment codes are one-time and SHOULD expire within days; one sent by post, within weeks.
@@ -1461,3 +1481,4 @@ read from the home's and every post office it knows) and `vectors/api.json` (the
 | 1.10.0 | 2026-12-02 | §6.4: `PUT /gateways/{callsign}`, which 1.0.0 named and said no more of: for the record's operator, the checks in their order, the record replaced whole, `204`, and no credential issued; registering again leaves the earlier credentials valid until they expire; a gateway that meets a `404` for an update reads the gateway list before it registers again. §8: who may update a registration. A gateway registered itself again with `POST` whenever its scan changed, and each registration added a credential: sixteen for KK4ODA-1 at radiopost.org in two weeks (2026-12-02). Test vectors (`api-exchanges.json`). MINOR, announced (RP-0 §8.4): a post office of 1.9.1 answers an update `404`, and its gateways register again as before. Post offices SHOULD offer it, and gateways update with it. |
 | 1.11.0 | 2026-12-14 | Device grants (§6.10, §6.1; design D57): an enrolled device signs a one-time grant, good for an hour, and a new device of the account enrolls with it, with no operator; the post office's checks in their order; `device_grants` in the info document (§4.1); `granted_by` in the operators' accounts (§7.4). Automatic approval (§6.7): a test post office approves every application as it arrives (`approval` `automatic`), published nowhere. From RadioPostKit's author: a client made for a test, or a second device, waited for an operator each time. Security considerations, test vectors. MINOR, announced (RP-0 §8.4): a post office that offers neither answers as before. |
 | 1.12.0 | 2026-12-24 | §6.11: applications by radio. A gateway passes an applicant's `APPLY` (RP-3 1.2.0 §5.11) on with `POST /radio-applications`; the signature is over the gateway's callsign, there is no contact, and a tag that proves an enrollment code approves at once and uses the code at its first sight. §7.3: such an entry shows `by_radio` and `as`. Design `09-enrolling-by-radio.md`. Test vectors: `applications-radio.json`. MINOR, announced (RP-0 §8.4): a post office that does not take them refuses the request as it refuses any gateway request it does not know, and the gateway passes the refusal to the applicant. |
+| 1.13.0 | 2026-12-25 | §3.2, §6.2, §8: a credential revoked only because the post office revoked the key that signed it ([design 11](../docs/design/11-key-rotation.md) K3) logs in for renewal alone (`renew_only`), when the post office's record of what it issued names it and neither its serial nor its device is revoked; a client that finds its credential's key withdrawn renews at once. A stolen key so costs no user a new code. An implementation that ignores it refuses such a credential, as before. |

@@ -572,6 +572,28 @@ pub fn described(body: &radiopost::credential::Body) -> String {
     )
 }
 
+/// The key IDs (hex) the revocation list at `api` names (RP-1 §8 `kids`), its signature not
+/// checked: for [`crate::renewal::key_withdrawn`] alone, which only renews early on it. Empty
+/// when it cannot be fetched or read.
+pub(crate) fn revoked_kids_unchecked(api: &str) -> Vec<String> {
+    let Ok(text) = fetch(api, "/revocations") else {
+        return Vec::new();
+    };
+    text.split('.')
+        .nth(1)
+        .and_then(radiopost::base64url::decode)
+        .and_then(|p| serde_json::from_slice::<Value>(&p).ok())
+        .and_then(|v| {
+            v.get("kids")?.as_array().map(|k| {
+                k.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect()
+            })
+        })
+        .unwrap_or_default()
+}
+
 /// A document from a post office's API, as text.
 pub(crate) fn fetch(api: &str, path: &str) -> Result<String, Error> {
     let http = Http::anonymous(api);

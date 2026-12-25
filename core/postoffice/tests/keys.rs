@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 
 use ed25519_dalek::SigningKey;
 use radiopost::base64url;
+use radiopost::credential::Body;
 use radiopost::crypto::{self, context};
 use radiopost_postoffice::documents::Info;
 use radiopost_postoffice::known::{self, Found};
@@ -118,8 +119,23 @@ fn enroll(there: &Running, address: &str, device: &SigningKey) -> String {
         .to_owned()
 }
 
-/// Logs in at a post office whose base URL is `base`: the status and the error's name, or `ok`.
+/// Logs in at a post office whose base URL is `base`: the status and the error's name, `ok`, or
+/// `renew-only` for a token that serves renewal alone (RP-5 §3.2).
 fn login_at(here: &Running, base: &str, credential: &str, device: &SigningKey) -> String {
+    match token_at(here, base, credential, device) {
+        Ok((_, true)) => "renew-only".into(),
+        Ok((_, false)) => "ok".into(),
+        Err(e) => e,
+    }
+}
+
+/// Logs in: the token and whether it serves renewal alone, or the status and the error's name.
+fn token_at(
+    here: &Running,
+    base: &str,
+    credential: &str,
+    device: &SigningKey,
+) -> Result<(String, bool), String> {
     let (_, c) = call(here, "POST", "/auth/challenge", None, &Json::Null);
     let nonce = c["nonce"].as_str().expect("a nonce").to_owned();
     let mut signed = base64url::decode(&nonce).expect("base64url");
@@ -128,9 +144,13 @@ fn login_at(here: &Running, base: &str, credential: &str, device: &SigningKey) -
         "signature": base64url::encode(&crypto::sign(context::API_LOGIN, &signed, device))});
     let (status, answer) = call(here, "POST", "/auth/token", None, &body);
     if status == 200 {
-        "ok".into()
+        let token = answer["token"].as_str().expect("a token").to_owned();
+        Ok((token, answer["renew_only"] == json!(true)))
     } else {
-        format!("{status} {}", answer["name"].as_str().unwrap_or("?"))
+        Err(format!(
+            "{status} {}",
+            answer["name"].as_str().unwrap_or("?")
+        ))
     }
 }
 
@@ -277,12 +297,37 @@ fn a_post_office_replaces_its_key_and_revokes_the_old_one() {
     assert_eq!(keys["revoked"], json!([kid(&old)]));
     assert_eq!(keys["dns"].as_array().expect("records").len(), 2);
 
-    // K2: revoked, its credentials are refused at home at once...
+    // K2: revoked, its credentials are refused at home at once: a credential it issued itself
+    // logs in for renewal alone (RP-5 §3.2, K3)...
+    assert_eq!(login_at(&there, THERE, &before, &ana), "renew-only");
+    assert_eq!(login_at(&there, THERE, &after, &bob), "ok");
+    let (token, _) = token_at(&there, THERE, &before, &ana).expect("a token");
+    let (status, answer) = call(&there, "GET", "/settings", Some(&token), &Json::Null);
     assert_eq!(
-        login_at(&there, THERE, &before, &ana),
+        (status, answer["name"].as_str()),
+        (422, Some("credential-revoked")),
+        "nothing but renewal: {answer}"
+    );
+    let (status, renewed) = call(&there, "POST", "/credentials", Some(&token), &Json::Null);
+    assert_eq!(status, 200, "{renewed}");
+    let renewed = renewed["credential"]
+        .as_str()
+        .expect("a credential")
+        .to_owned();
+    assert_eq!(kid_of(&renewed), new_kid, "signed with the key in use");
+    assert_eq!(login_at(&there, THERE, &renewed, &ana), "ok");
+    // a thief with the old key makes credentials it never issued: refused
+    let forged = forge(&before, &old, |b| b.serial += 1_000);
+    assert_eq!(
+        login_at(&there, THERE, &forged, &ana),
         "422 credential-revoked"
     );
-    assert_eq!(login_at(&there, THERE, &after, &bob), "ok");
+    let forged = forge(&before, &old, |b| b.device = bob.verifying_key().to_bytes());
+    assert_eq!(
+        login_at(&there, THERE, &forged, &bob),
+        "422 credential-revoked",
+        "a record names another device"
+    );
     assert_eq!(info_kids(&there, &only_new), std::slice::from_ref(&new_kid));
     let (_, _, revocations) = there.api("GET", "/rp/v1/revocations", None, &[]);
     let revocations = radiopost::jws::verify(&revocations, &only_new).expect("signed");
@@ -300,10 +345,29 @@ fn a_post_office_replaces_its_key_and_revokes_the_old_one() {
 
     // restarted, it keeps it all
     let again = load(&there_dir);
+    assert_eq!(login_at(&again, THERE, &before, &ana), "renew-only");
+    assert_eq!(login_at(&again, THERE, &after, &bob), "ok");
+    assert_eq!(info_kids(&again, &only_new), [new_kid]);
+    // a device the operators revoked is not renewed, whatever key signed its credential
+    let (status, _) = admin(
+        &again,
+        "POST",
+        "/revoke",
+        &json!({"device": base64url::encode(&ana.verifying_key().to_bytes())}),
+    );
+    assert_eq!(status, 200);
     assert_eq!(
         login_at(&again, THERE, &before, &ana),
         "422 credential-revoked"
     );
-    assert_eq!(login_at(&again, THERE, &after, &bob), "ok");
-    assert_eq!(info_kids(&again, &only_new), [new_kid]);
+}
+
+/// `credential` with its body changed by `change` and signed again with `key`: what a thief who
+/// holds a post office's revoked key can make.
+fn forge(credential: &str, key: &SigningKey, change: impl FnOnce(&mut Body)) -> String {
+    let bytes = base64url::decode(credential).expect("base64url");
+    let c = radiopost::credential::Credential::decode(&bytes).expect("a credential");
+    let mut body = c.body;
+    change(&mut body);
+    base64url::encode(&radiopost::credential::Credential::issue(&body, key).encode())
 }
