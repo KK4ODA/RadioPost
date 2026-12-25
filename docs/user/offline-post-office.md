@@ -6,8 +6,8 @@ only.**
 | | |
 |---|---|
 | **Status** | Draft |
-| **Version** | 0.3.0 |
-| **Updated** | 2026-12-24 |
+| **Version** | 0.4.0 |
+| **Updated** | 2026-12-25 |
 | **Describes** | RadioPost 0.1.0-beta.84 |
 | **Licence** | CC BY 4.0 |
 
@@ -428,6 +428,9 @@ These would make the station simpler or sturdier. None is needed for the steps a
 - **No installer for this station.** `radiopost-po install` sets up a public server with a mail
   server and DNS. The steps here are by hand, and on Windows the post office has no service of its own:
   it runs from a scheduled task.
+- **No mail to another station's users yet.** Two such stations can already know each other's
+  post office by the fingerprint of its key ([server guide, 13.1](post-office.md#131-a-post-office-with-no-internet)).
+  The radio link that carries mail between them is being built.
 - **No enrollment by radio.** A user who makes no gateway call in their credential's last 30 days
   must reach the station's network, or the station, to enroll again.
 
@@ -463,6 +466,7 @@ later was answered. On the air a call's tries are seconds apart, so it should no
 
 | Version | Date | Changes |
 |---|---|---|
+| 0.4.0 | 2026-12-25 | Section 10: two stations can know each other's post office by the fingerprint of its key; the radio link for their mail is not built yet. |
 | 0.3.0 | 2026-12-24 | Aether Time recommended for the clocks in sections 2 and 9: what it takes time from, its holdover, and the station serving time to the users' computers. |
 | 0.2.0 | 2026-12-24 | The Windows steps written out (folder, hosts file, firewall and private network, `curl.exe`, a scheduled task that runs on battery and past three days, sleep, codes, backups), all marked not run. |
 | 0.1.0 | 2026-12-24 | First draft: a post office and a gateway on one computer with no Internet, its address by a name in the hosts files, the steps run on Linux with a simulated channel, and what was not tried. |

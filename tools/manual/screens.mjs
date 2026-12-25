@@ -497,7 +497,9 @@ const DESK_GET = {
   ]},
   "/office/post-offices": {
     known: [{domain: "hampost.org", operator: "N1CALL", country: "US",
-             contact: "postmaster@hampost.org", found: T - 3 * 3600, api: true, dnssec: true}],
+             contact: "postmaster@hampost.org", found: T - 3 * 3600, api: true, dnssec: true},
+            {domain: "field-station.example", source: "fingerprint", dns: "none",
+             fingerprints: ["fbbd 5f5c 4b59 770c"], keys_held: 1}],
     seen: [{domain: "qsl-mail.example.net", operator: "N4CALL", country: "US",
             how: ["door", "list:hampost.org"], last: T - DAY, api: true, dnssec: false}],
     blocked: [], looking_up: []},

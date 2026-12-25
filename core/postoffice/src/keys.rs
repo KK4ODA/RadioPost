@@ -144,6 +144,7 @@ impl Running {
             .iter()
             .map(|k| {
                 json!({"kid": kid_hex(&k.public), "public": base64url::encode(&k.public),
+                       "fingerprint": radiopost::crypto::fingerprint(&k.public),
                        "not_before": k.not_before, "not_after": k.not_after,
                        "signing": k.public == current})
             })

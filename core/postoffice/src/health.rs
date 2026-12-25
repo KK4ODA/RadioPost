@@ -274,7 +274,7 @@ impl Running {
     /// The other post offices it knows (RP-1 §7.5): one fetched before and not for a day fails,
     /// since its revocations may be missed; one never fetched, known by a key typed for it, is
     /// noted.
-    fn known_lines(&self, at: u64) -> Vec<Line> {
+    pub fn known_lines(&self, at: u64) -> Vec<Line> {
         let settings = self.settings();
         let office = self.office();
         let mut out = Vec::new();
@@ -283,6 +283,42 @@ impl Running {
                 continue;
             }
             let fetched = office.state.post_offices.get(&domain);
+            let entry = settings
+                .known
+                .iter()
+                .find(|k| k["domain"].as_str().map(str::to_lowercase).as_deref() == Some(&domain));
+            if entry.is_some_and(|e| crate::known::source_of(e) == "fingerprint") {
+                let held = entry.map_or(0, |e| crate::known::entry_keys(e).len());
+                match fetched.and_then(|f| f.dns.as_deref()) {
+                    Some("differs") => out.push(line(
+                        Verdict::Fail,
+                        format!(
+                            "{domain}: known by fingerprint, and its DNS gives other keys: nothing \
+                             is checked with its keys. Either it rotated its key or the \
+                             fingerprint typed was wrong. Ask its operator, then type the \
+                             fingerprint again or forget it"
+                        ),
+                    )),
+                    Some("agrees") => {}
+                    _ if held == 0 => out.push(line(
+                        Verdict::Note,
+                        format!(
+                            "{domain}: known by fingerprint; no key heard on the air yet, so its \
+                             mail is not checked until its station calls or answers"
+                        ),
+                    )),
+                    _ => out.push(line(
+                        Verdict::Note,
+                        format!(
+                            "{domain}: known by fingerprint, {held} key(s) heard on the air; DNS \
+                             has not confirmed them"
+                        ),
+                    )),
+                }
+                if fetched.and_then(|f| f.dns.as_deref()) != Some("agrees") {
+                    continue;
+                }
+            }
             let why = fetched
                 .and_then(|f| f.error.clone())
                 .unwrap_or_else(|| "not tried yet".into());
