@@ -461,6 +461,17 @@ pub fn answer(
     }
 }
 
+/// The bytes a message takes on the air: its air form, compressed when that is smaller, as a
+/// session sends it (RP-2 §4).
+#[must_use]
+pub fn air_bytes(message: &Message) -> usize {
+    use radiopost::message::Compression;
+    message
+        .air_form(Compression::None)
+        .len()
+        .min(message.air_form(Compression::Deflate).len())
+}
+
 /// A media type for a file's name, for the common kinds; anything else is octets.
 #[must_use]
 pub fn media_type(name: &str) -> &'static str {
@@ -474,6 +485,7 @@ pub fn media_type(name: &str) -> &'static str {
         "png" => "image/png",
         "gif" => "image/gif",
         "webp" => "image/webp",
+        "heic" | "heif" => "image/heic",
         "pdf" => "application/pdf",
         "csv" => "text/csv",
         "json" => "application/json",

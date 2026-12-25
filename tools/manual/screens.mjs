@@ -60,10 +60,10 @@ const INBOX = [
 ];
 const OUTBOX = [
   msg("7d3e9f1a2b4c5d6e7f8091a2b3c4d5e6", {from: ME.address, to: ["maria@example.com"],
-    subject: "Field Day: count me in", date: T - 420, state: "written"}),
+    subject: "Field Day: count me in", date: T - 420, state: "written", air_bytes: 48612}),
   msg("2a4b6c8d0e1f2a3b4c5d6e7f8a9b0c1d", {from: ME.address, to: ["jim@hampost.org"],
     cc: ["sam@example.org"], subject: "Re: Antenna party on Saturday", date: T - DAY - 600,
-    state: "queued", queued: {gateway: "N1CALL-10", at: T - DAY - 400}}),
+    state: "queued", queued: {gateway: "N1CALL-10", at: T - DAY - 400}, air_bytes: 1204}),
 ];
 const SENT = [
   msg("5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b", {from: ME.address, to: ["maria@example.com"],
@@ -759,6 +759,12 @@ function clientApi(world) {
     switch (path) {
       case "state": return s;
       case "log": return {lines: Number(query.get("since")) ? [] : world.log, next: world.log.length};
+      // the composer's and the outbox's time on the air (W3): a photo made small, and the rate
+      // of the last sessions with any gateway
+      case "air-rate": return {rate: {bps: 310, sessions: 6, with: null}};
+      case "attach": return {rate: {bps: 310, sessions: 6, with: null},
+        files: (body.files || []).map((f) => ({was: f.name, name: f.name.replace(/\.\w+$/, ".jpg"),
+                                               size: 47300, before: 3412800}))};
       case "folder": return {inbox: INBOX, outbox: OUTBOX, sent: SENT, trash: []}[query.get("name")];
       case "message": return MESSAGES[query.get("id")] || {...INBOX[1], files: [], held: [], body: ""};
       case "waiting": return WAITING;
@@ -1316,7 +1322,7 @@ const SHOTS = {
 
   async "client-compose"(browser) {
     const {page, context} = await open(browser, {ui: CLIENT_UI, api: clientApi(clientWorld()),
-                                                 height: 900});
+                                                 height: 1200});
     await spreadLog(page, "log", T - 1300, 19);
     await page.click("#write");
     const form = page.locator("#composer");
@@ -1325,6 +1331,10 @@ const SHOTS = {
     await form.locator("textarea[name=body]").fill(
       "Hi Maria,\n\nCount me in for Friday. I will bring the 40 m dipole, a chair and\n"
       + "the spare battery box.\n\n73,\nAna, N0CALL");
+    // a phone's photo, made small as it is attached (W3)
+    await form.locator("input[name=files]").setInputFiles(
+      {name: "IMG_2041.jpg", mimeType: "image/jpeg", buffer: Buffer.alloc(64)});
+    await page.waitForTimeout(300);
     await page.locator("body").click({position: {x: 1200, y: 760}});
     await shot(page, "client-compose");
     await context.close();

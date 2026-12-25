@@ -2244,6 +2244,88 @@ function airTime(bytes, bps) {
   return `about ${(s / 3600).toFixed(1)} h`;
 }
 
+// -- the time on the air (wishlist W3): the composer's and the outbox's --
+
+// Before any session has measured a rate, a range: Aether's whole sessions, handshake included,
+// have carried mail at 55 to 74 bit/s on weak 80 m paths and at about 990 bit/s on a good 40 m one
+// (its field reports 12 to 17 and the 2026-11-12 mail), so 50 and 1000 bit/s.
+const WEAK_BPS = 50;
+const GOOD_BPS = 1000;
+let airRate;  // the panel's typical rate ({bps, sessions, with}), null for none, undefined unasked
+
+async function knownRate() {
+  if (airRate === undefined) {
+    try {
+      airRate = (await api("air-rate")).rate || null;
+    } catch {
+      return null;
+    }
+  }
+  return airRate;
+}
+
+// "40 s", "3 min", "1.2 h"
+function shortTime(seconds) {
+  if (seconds < 60) return `${Math.max(1, Math.round(seconds))} s`;
+  if (seconds < 3600) return `${Math.round(seconds / 60)} min`;
+  return `${(seconds / 3600).toFixed(1)} h`;
+}
+
+// what `bytes` take on the air: at the measured rate, or the range until one is measured
+function airWords(bytes, rate) {
+  if (rate && rate.bps) return `about ${shortTime(bytes * 8 / rate.bps)} on the air at ${bits(rate.bps)}`;
+  return `${shortTime(bytes * 8 / GOOD_BPS)} to ${shortTime(bytes * 8 / WEAK_BPS)} on the air, by the path`;
+}
+
+function kB(bytes) {
+  return bytes < 1000 ? `${bytes} bytes` : bytes < 1e6 ? `${(bytes / 1000).toFixed(1)} kB` : `${(bytes / 1e6).toFixed(1)} MB`;
+}
+
+let attachedSizes = [];  // the new attachments' bytes as they will travel, from the panel
+
+// the files picked, weighed by the panel as they will travel (photos made small), then listed
+async function weighAttachments() {
+  const form = $("composer");
+  const picked = [...form.files.files];
+  attachedSizes = [];
+  $("c-attached").hidden = picked.length === 0;
+  $("c-attached").replaceChildren();
+  if (picked.length) {
+    const files = await Promise.all(picked.map(async (f) => ({name: f.name, data: await fileData(f)})));
+    try {
+      const said = await api("attach", {files, full_size: form.full_size.checked});
+      if (said.rate !== undefined) airRate = said.rate || null;
+      attachedSizes = said.files.map((f) => f.size);
+      $("c-attached").replaceChildren(...said.files.map((f) => {
+        const words = f.before ? `${f.name}, ${kB(f.size)}, made small (was ${kB(f.before)})`
+          : f.note ? `${f.name}, ${kB(f.size)}, sent as it is: ${f.note}` : `${f.name}, ${kB(f.size)}`;
+        return el("li", {text: words});
+      }));
+    } catch (e) {
+      toast(e.message, true);
+    }
+  }
+  showAirTime();
+}
+
+// the message's bytes, near enough: its text and addresses as written (a session compresses text,
+// so it is less), the files it carries, and the envelope's few dozen bytes
+function draftBytes() {
+  const form = $("composer");
+  const text = new TextEncoder().encode([form.to.value, form.cc.value, form.subject.value, form.body.value].join(""));
+  const carried = [...$("c-files").querySelectorAll("input[data-carry]")]
+    .filter((b) => b.checked).reduce((n, b) => n + Number(b.dataset.size || 0), 0);
+  return 120 + text.length + carried + attachedSizes.reduce((a, b) => a + b, 0);
+}
+
+async function showAirTime() {
+  const bytes = draftBytes();
+  const rate = await knownRate();
+  $("c-air").textContent = `About ${kB(bytes)}: ${airWords(bytes, rate)}.`;
+  $("c-air").title = rate ? expectedWords(rate)
+    : `No session of yours has measured a rate yet: from ${bits(GOOD_BPS)} on a good path to ${bits(WEAK_BPS)} on a weak one`;
+}
+
 // the session card's button: Stop calling while the call goes out, Disconnect in a session, then
 // Abort once Disconnect has been asked and the modem is still sending what it holds
 function showHangUp(a, replying = false) {
@@ -3676,6 +3758,23 @@ function rowActions(m, name) {
   return td;
 }
 
+// the outbox's time on the air, all of it and each message's in its row's tooltip (W3)
+async function showOutboxAir(name, rows) {
+  const line = $("outbox-air");
+  line.hidden = name !== "outbox" || rows.length === 0;
+  if (line.hidden) return;
+  airRate = undefined;
+  const rate = await knownRate();
+  const bytes = rows.reduce((n, m) => n + (m.air_bytes || 0), 0);
+  const n = `${rows.length} message${rows.length === 1 ? "" : "s"}`;
+  line.textContent = `${n}, ${kB(bytes)}: ${airWords(bytes, rate)}.`;
+  line.title = rate ? expectedWords(rate)
+    : `No session of yours has measured a rate yet: from ${bits(GOOD_BPS)} on a good path to ${bits(WEAK_BPS)} on a weak one`;
+  [...$("rows").children].forEach((tr, i) => {
+    if (rows[i]?.air_bytes) tr.title += ` · ${kB(rows[i].air_bytes)}, ${airWords(rows[i].air_bytes, rate)}`;
+  });
+}
+
 async function openFolder(name) {
   if (name === "waiting") return openWaiting();
   if (name === "held") return openHeld();
@@ -3725,6 +3824,7 @@ async function openFolder(name) {
     tr.addEventListener("click", () => openMessage(m.id, {folder: name, was: m.was}));
     return tr;
   }));
+  showOutboxAir(name, rows);
   $("empty").textContent = trash ? "The trash is empty." : "Nothing here.";
   $("empty").hidden = rows.length > 0;
   $("empty-trash").hidden = !trash || rows.length === 0;
@@ -4637,6 +4737,11 @@ function newComposer() {
   $("c-files").replaceChildren();
   $("c-held").replaceChildren();
   $("c-original").hidden = true;
+  attachedSizes = [];
+  $("c-attached").replaceChildren();
+  $("c-attached").hidden = true;
+  airRate = undefined;  // asked afresh: a session since may have measured one
+  showAirTime();
   return form;
 }
 
@@ -4649,6 +4754,8 @@ function carriedFile(f, i) {
   box.type = "checkbox";
   box.checked = true;
   box.dataset.carry = String(i);
+  box.dataset.size = String(f.size || 0);
+  box.addEventListener("change", showAirTime);
   label.append(box, `${f.name} (${f.type}, ${f.size} bytes)`);
   li.append(label);
   return li;
@@ -4697,6 +4804,7 @@ async function edit(id) {
   form.body.value = m.body;
   $("c-files").title = "The message's files: untick one to leave it out. Every byte goes on the air";
   $("c-files").replaceChildren(...m.files.map(carriedFile));
+  showAirTime();
   show("composer");
   form.subject.focus();
   return true;
@@ -4722,6 +4830,7 @@ async function answer(how, id = reading.id) {
   form.subject.value = a.subject;
   form.body.value = how === "forward" ? `\n\n${a.body}` : "";
   $("c-files").replaceChildren(...a.files.map(carriedFile));
+  showAirTime();
   $("c-held").replaceChildren(...a.held.map((f) => {
     const li = document.createElement("li");
     li.textContent = `Not included: ${f.name} (${f.type}, ${f.size} bytes), held at the post office`;
@@ -4955,6 +5064,7 @@ async function send(event) {
   const message = {
     to: form.to.value, cc: form.cc.value, subject: form.subject.value,
     priority: Number(form.priority.value), body: form.body.value, files,
+    full_size: form.full_size.checked,
   };
   const filled = formValues();
   if (filled) message.form = filled;
@@ -5071,6 +5181,11 @@ function wireComposer() {
   wireSuggestions($("composer").cc);
   $("cancel").addEventListener("click", discard);
   $("composer").addEventListener("submit", send);
+  $("composer").files.addEventListener("change", weighAttachments);
+  $("c-full-size").addEventListener("change", weighAttachments);
+  $("composer").addEventListener("input", (e) => {
+    if (e.target.type !== "file") showAirTime();
+  });
   $("c-form").addEventListener("change", () => showFormFields());
 }
 
