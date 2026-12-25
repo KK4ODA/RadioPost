@@ -58,6 +58,7 @@ jobs:
           uv run --no-project --python ${{ matrix.python }} tools/figures/design.py
           uv run --no-project --python ${{ matrix.python }} tools/figures/manual.py
           uv run --no-project --python ${{ matrix.python }} tools/figures/server.py
+          uv run --no-project --python ${{ matrix.python }} tools/figures/offline.py
           uv run --no-project --python ${{ matrix.python }} tools/figures/icons.py --check
           git status --porcelain
           git diff --stat --exit-code
