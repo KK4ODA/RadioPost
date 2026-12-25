@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.130.0 |
+| **Version** | 1.131.0 |
 | **Updated** | 2026-12-25 |
 | **Describes** | RadioPost 0.1.0-beta.82 |
 | **Licence** | CC BY 4.0 |
@@ -3953,7 +3953,8 @@ this computer holds. **Fetch now** looks at once. The last ten are kept.
 The table under it lists every computer the backups go to. **Forget** one that was lost or given
 away: the post office stops sealing backups to it. A standby server is listed there too, as **standby** and its
 name ([the server guide, chapter 17](../user/post-office.md#17-a-standby-post-office)): Health fails
-when it has not asked for a copy in 26 hours, and **Forget** takes it away.
+when it has not asked for a copy in 26 hours, or when the recent mail of the accounts chosen for it
+(the server guide's section 17.4) cannot be read, and **Forget** takes it away.
 
 **By hand, with a passphrase.** Type a passphrase of 12 characters or more, twice, and click
 **Download a backup**. The backup, with the newest mailboxes, is sealed with the passphrase and
@@ -4545,3 +4546,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.128.0 | 2026-12-25 | §29: Mail out shows how long each message has waited and whether it is held; **Hold**, **Retry** and **Drop**; a station with no Internet lists no mail for its own users. |
 | 1.129.0 | 2026-12-25 | Section 5.4: after the post office revokes a stolen key, RadioPost renews the credential within the hour with no code. |
 | 1.130.0 | 2026-12-25 | Section 5.4 and section 19: a credential that ran out while the Internet was down still renews, with no code, for 30 days. |
+| 1.131.0 | 2026-12-25 | Section 33, *Backups*: Health also fails when a standby's recent mail for chosen accounts cannot be read (the server guide's section 17.4). |
