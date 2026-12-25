@@ -1838,7 +1838,9 @@ impl Panel {
                     json!({"grant": text, "expires": grant.expires, "qr": crate::online::qr_modules(&text)}),
                 )
             }
-            (Method::Get, "/api/held-copies") => crate::held::at_home(&Store::open(&self.home())?, None),
+            (Method::Get, "/api/held-copies") => {
+                crate::held::at_home(&Store::open(&self.home())?, None)
+            }
             (Method::Post, "/api/held-copies") => {
                 let on = body["on"].as_bool().ok_or("say on: true or false")?;
                 crate::held::at_home(&Store::open(&self.home())?, Some(on))

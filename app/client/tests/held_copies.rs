@@ -92,7 +92,10 @@ fn post_office(
         compress: true,
     };
     files
-        .write("config.json", &serde_json::to_string(&settings).expect("JSON"))
+        .write(
+            "config.json",
+            &serde_json::to_string(&settings).expect("JSON"),
+        )
         .expect("written");
     let running = Arc::new(Running::load(dir, serve::system_draw()).expect("loaded"));
     serve::serve(running.clone(), &settings.listen, "127.0.0.1:0").expect("serving");
@@ -113,12 +116,20 @@ fn stalwart(mail: Vec<(String, u64, Vec<u8>)>, asked: Arc<Mutex<Vec<String>>>) -
                     .to_string()
                     .into_bytes()
             } else if let Some(rest) = path.strip_prefix("/jmap/download/") {
-                let blob: usize = rest.split('/').nth(1).and_then(|b| b.parse().ok()).unwrap_or(0);
+                let blob: usize = rest
+                    .split('/')
+                    .nth(1)
+                    .and_then(|b| b.parse().ok())
+                    .unwrap_or(0);
                 mail.get(blob).map(|m| m.2.clone()).unwrap_or_default()
             } else {
                 let asked_now: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
                 let mut answers = Vec::new();
-                for c in asked_now["methodCalls"].as_array().cloned().unwrap_or_default() {
+                for c in asked_now["methodCalls"]
+                    .as_array()
+                    .cloned()
+                    .unwrap_or_default()
+                {
                     let method = c[0].as_str().unwrap_or("").to_owned();
                     asked.lock().expect("asked").push(method.clone());
                     let answer = match method.as_str() {
@@ -156,7 +167,11 @@ fn radiopost(home: &Path, args: &[&str]) -> String {
         .args(args)
         .output()
         .expect("the program runs");
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
@@ -193,6 +208,7 @@ fn out_of_reach() -> String {
 }
 
 #[test]
+#[allow(clippy::too_many_lines, reason = "one story, told in order")]
 fn the_held_folder_reads_the_holders_copies_while_home_is_out_of_reach() {
     let dir = scratch("held-copies");
     let now = radiopost_postoffice::serve::now();
@@ -229,11 +245,20 @@ fn the_held_folder_reads_the_holders_copies_while_home_is_out_of_reach() {
 
     // ana enrolls with her home post office
     let ana = dir.join("ana");
-    radiopost(&ana, &["trust", "home.example", &radiopost::cbor::hex(&public(0x41))]);
+    radiopost(
+        &ana,
+        &[
+            "trust",
+            "home.example",
+            &radiopost::cbor::hex(&public(0x41)),
+        ],
+    );
     let (_, made) = home.admin(
         "POST",
         "/code",
-        json!({"address": "ana@home.example", "operator": "N0CALL"}).to_string().as_bytes(),
+        json!({"address": "ana@home.example", "operator": "N0CALL"})
+            .to_string()
+            .as_bytes(),
     );
     let code = serde_json::from_str::<Value>(&made).expect("JSON")["code"]
         .as_str()
@@ -241,23 +266,48 @@ fn the_held_folder_reads_the_holders_copies_while_home_is_out_of_reach() {
         .to_owned();
     radiopost(
         &ana,
-        &["enroll", "--address", "ana@home.example", "--operator", "N0CALL", "--code", &code,
-          "--post-office", &home_base],
+        &[
+            "enroll",
+            "--address",
+            "ana@home.example",
+            "--operator",
+            "N0CALL",
+            "--code",
+            &code,
+            "--post-office",
+            &home_base,
+        ],
     );
-    let at = Panel::new(&ana, None).start("127.0.0.1:0").expect("a panel");
+    let at = Panel::new(&ana, None)
+        .start("127.0.0.1:0")
+        .expect("a panel");
 
     // the operators set it up; ana opts in from Setup
-    let _ = home.admin("POST", "/held-copies", json!({"holder": "hold.example"}).to_string().as_bytes());
-    let _ = hold.admin("POST", "/holding", json!({"add": "home.example"}).to_string().as_bytes());
+    let _ = home.admin(
+        "POST",
+        "/held-copies",
+        json!({"holder": "hold.example"}).to_string().as_bytes(),
+    );
+    let _ = hold.admin(
+        "POST",
+        "/holding",
+        json!({"add": "home.example"}).to_string().as_bytes(),
+    );
     let state = panel(at, "GET", "/api/held-copies", &Value::Null);
     assert_eq!(state["state"], "off", "{state}");
     assert_eq!(state["holder"], "hold.example");
     let state = panel(at, "POST", "/api/held-copies", &json!({"on": true}));
     assert_eq!(state["state"], "waiting", "{state}");
-    let (status, said) =
-        hold.admin("POST", "/holding", json!({"fetch": "home.example"}).to_string().as_bytes());
+    let (status, said) = hold.admin(
+        "POST",
+        "/holding",
+        json!({"fetch": "home.example"}).to_string().as_bytes(),
+    );
     assert_eq!(status, 200, "{said}");
-    assert_eq!(panel(at, "GET", "/api/held-copies", &Value::Null)["state"], "on");
+    assert_eq!(
+        panel(at, "GET", "/api/held-copies", &Value::Null)["state"],
+        "on"
+    );
 
     // home answers: the folder shows nothing
     let folder = panel(at, "GET", "/api/held", &Value::Null);
@@ -271,16 +321,21 @@ fn the_held_folder_reads_the_holders_copies_while_home_is_out_of_reach() {
     let folder = panel(at, "GET", "/api/held", &Value::Null);
     assert_eq!(folder["home"], false, "{folder}");
     assert_eq!(folder["holder"], "hold.example");
-    let held = folder["held"].as_array().expect("held");
-    let raws: Vec<Vec<u8>> = held
+    let messages = folder["held"].as_array().expect("held");
+    let raws: Vec<Vec<u8>> = messages
         .iter()
         .map(|m| radiopost::base64url::decode(m["raw"].as_str().expect("raw")).expect("b64"))
         .collect();
     let mut expected: Vec<Vec<u8>> = mail.iter().map(|m| m.2.clone()).collect();
     expected.reverse(); // the oldest first
     assert_eq!(raws, expected);
-    assert_eq!(held[0]["subject"], "Net tonight 3");
-    assert!(held[0]["text"].as_str().unwrap_or("").contains("3.590 MHz"));
+    assert_eq!(messages[0]["subject"], "Net tonight 3");
+    assert!(
+        messages[0]["text"]
+            .as_str()
+            .unwrap_or("")
+            .contains("3.590 MHz")
+    );
 
     // C6: home answers again: the folder hides, and the mailbox was only ever read
     let mut store = Store::open(&ana).expect("home");
@@ -291,8 +346,10 @@ fn the_held_folder_reads_the_holders_copies_while_home_is_out_of_reach() {
     assert_eq!(folder["home"], true, "{folder}");
     let asked = asked.lock().expect("asked").clone();
     assert!(
-        asked.iter().all(|m| matches!(m.as_str(), "x:Account/get" | "Email/query" | "Email/get"
-            | "x:Domain/get")),
+        asked.iter().all(|m| matches!(
+            m.as_str(),
+            "x:Account/get" | "Email/query" | "Email/get" | "x:Domain/get"
+        )),
         "{asked:?}"
     );
     let _ = std::fs::remove_dir_all(&dir);

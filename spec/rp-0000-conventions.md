@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | **Status** | Stable |
-| **Version** | 1.9.0 |
-| **Updated** | 2026-12-24 |
+| **Version** | 1.10.0 |
+| **Updated** | 2026-12-25 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 
@@ -327,6 +327,7 @@ As in §2. Numbers are never reused.
 | `RadioPost-device-grant-v1` | A device grant: an enrolled device's leave for a new device of its account to enroll | RP-5 §6.10 |
 | `RadioPost-apply-radio-v1` | An application for an account sent by radio, from a new device | RP-3 §5.11 |
 | `RadioPost-apply-code-v1` | Not signed: a code's tag, a MAC keyed with an enrollment code | RP-5 §6.11 |
+| `RadioPost-held-copies-v1` | A holding post office's request for copies of recent mail | RP-5 §6.12 |
 | `RadioPost-placement-v1` | A post office's placement of mail for a cut-off gateway, as COSE external data | RP-7 §4.2 |
 | `RadioPost-circle-v1` | Not signed: the salt of a circle's key, made from its keyword | RP-8 §2 |
 | `RadioPost-circle-id-v1` | A circle's ID, a tag under its key | RP-8 §2 |
@@ -464,3 +465,4 @@ after the program was written is not an error.
 | 1.7.0 | 2026-12-05 | §9.4: the modem name `data2g`, Data2G 1.0 and later (RP-4 1.10.0 §9.7), so that a gateway can list a channel it answers on with Data2G. MINOR, announced (§8.4): a program that does not know the name ignores the channel, as before. |
 | 1.8.0 | 2026-12-14 | §9.2: the context `RadioPost-device-grant-v1`, for RP-5 1.11.0's device grants. MINOR, announced (§8.4): a program that makes or takes no grants has nothing to do. |
 | 1.9.0 | 2026-12-24 | §9.2: the contexts `RadioPost-apply-radio-v1` and `RadioPost-apply-code-v1`, for enrolling by radio (RP-3 1.2.0 §5.11, RP-5 1.12.0 §6.11). MINOR, announced (§8.4): a program that takes no applications by radio has nothing to do. |
+| 1.10.0 | 2026-12-25 | §9.2: the context `RadioPost-held-copies-v1`, for copies of recent mail held at another post office (RP-5 1.15.0 §6.12). MINOR, announced (§8.4): a program that takes no part has nothing to do. |

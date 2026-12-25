@@ -45,7 +45,9 @@ fn remembered(store: &Store) -> Value {
 pub fn at_home(store: &Store, on: Option<bool>) -> Result<Value, Error> {
     let state = match on {
         None => crate::online::ask_home(store, "GET", "/held-copies", None)?,
-        Some(on) => crate::online::ask_home(store, "PUT", "/held-copies", Some(&json!({"on": on})))?,
+        Some(on) => {
+            crate::online::ask_home(store, "PUT", "/held-copies", Some(&json!({"on": on})))?
+        }
     };
     remember(store, &state);
     Ok(state)
@@ -81,17 +83,23 @@ pub fn folder(store: &Store) -> Result<Value, Error> {
     let answer = match http.call("GET", "/held-copies/held", None) {
         Ok((200, Some(answer))) => answer,
         Ok((404, _)) => {
-            return Ok(json!({"home": false, "home_said": home_said, "holder": holder,
-                             "held": [], "said": "the holder keeps no copies for you"}));
+            return Ok(
+                json!({"home": false, "home_said": home_said, "holder": holder,
+                             "held": [], "said": "the holder keeps no copies for you"}),
+            );
         }
         Ok((status, _)) => {
-            return Ok(json!({"home": false, "home_said": home_said, "holder": holder,
-                             "held": Value::Null, "said": format!("{holder} answered {status}")}));
+            return Ok(
+                json!({"home": false, "home_said": home_said, "holder": holder,
+                             "held": Value::Null, "said": format!("{holder} answered {status}")}),
+            );
         }
         Err(code) => {
-            return Ok(json!({"home": false, "home_said": home_said, "holder": holder,
+            return Ok(
+                json!({"home": false, "home_said": home_said, "holder": holder,
                              "held": Value::Null,
-                             "said": format!("{holder} did not answer: {}", code.name())}));
+                             "said": format!("{holder} did not answer: {}", code.name())}),
+            );
         }
     };
     let held: Vec<Value> = answer["messages"]
@@ -104,8 +112,10 @@ pub fn folder(store: &Store) -> Result<Value, Error> {
             Some(shown(&raw, m))
         })
         .collect();
-    Ok(json!({"home": false, "home_said": home_said, "holder": holder,
-              "answered_at": answer["answered_at"], "held": held}))
+    Ok(
+        json!({"home": false, "home_said": home_said, "holder": holder,
+              "answered_at": answer["answered_at"], "held": held}),
+    )
 }
 
 /// A held message as the folder lists it: its headers, its text and the raw email.

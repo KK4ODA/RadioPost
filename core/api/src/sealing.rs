@@ -303,7 +303,10 @@ pub fn open_as_device(file: &[u8], device: &ed25519_dalek::SigningKey) -> Result
     let mut content = None;
     for _ in 0..count {
         let len = usize::from(u16::from_be_bytes(
-            rest.get(..2).ok_or_else(short)?.try_into().map_err(|_| short())?,
+            rest.get(..2)
+                .ok_or_else(short)?
+                .try_into()
+                .map_err(|_| short())?,
         ));
         let wrapped = rest.get(2..2 + len).ok_or_else(short)?;
         if content.is_none() && recipient(wrapped).as_deref() == Some(keys.id().as_str()) {
@@ -397,5 +400,4 @@ mod tests {
         assert!(open_as_device(&sealed[..sealed.len() - 5], &phone).is_err());
         assert!(seal_to_devices(&plain, &[]).is_err());
     }
-
 }

@@ -505,7 +505,12 @@ impl Running {
     }
 
     /// A holding post office asking for its copies (`/held-copies/fetch`, RP-5 §6.12).
-    fn held_fetch(&self, method: &str, body: Option<&Json>, at: u64) -> (u16, &'static str, String) {
+    fn held_fetch(
+        &self,
+        method: &str,
+        body: Option<&Json>,
+        at: u64,
+    ) -> (u16, &'static str, String) {
         if method != "POST" {
             return (405, "application/problem+json", problem_text(405));
         }
@@ -997,8 +1002,12 @@ impl Running {
                     } else if let Some(home) = body["fetch"].as_str() {
                         drop(office);
                         return match self.hold_fetch(home) {
-                            Ok(said) => (200, json!({"said": said,
-                                "holding": crate::held_copies::arrangements(dir)}).to_string()),
+                            Ok(said) => (
+                                200,
+                                json!({"said": said,
+                                "holding": crate::held_copies::arrangements(dir)})
+                                .to_string(),
+                            ),
                             Err(e) => (400, json!({"error": e}).to_string()),
                         };
                     } else {
@@ -1294,9 +1303,23 @@ fn long_poll(method: &str, path: &str) -> u64 {
         .min(60)
 }
 
+/// A problem body (RP-5 §1) for the routes this file answers itself, its code chosen by the
+/// status: RP-5 §1's table, `refused-by-policy` for 410 (RP-5 §6.12), `unknown-message` else.
 fn problem_text(status: u16) -> String {
-    json!({"type": "about:blank", "title": "Not found", "status": status,
-           "code": 15, "name": "unknown-message"})
+    use radiopost::error::ErrorCode;
+    let code = match status {
+        400 => ErrorCode::Malformed,
+        401 | 403 => ErrorCode::NotAuthorized,
+        410 => ErrorCode::RefusedByPolicy,
+        500 => ErrorCode::Internal,
+        _ => ErrorCode::UnknownMessage,
+    };
+    let name = code.to_string();
+    let title = name.replace('-', " ");
+    let title =
+        title.get(..1).map_or(String::new(), str::to_uppercase) + title.get(1..).unwrap_or("");
+    json!({"type": "about:blank", "title": title, "status": status,
+           "code": code.code(), "name": name})
     .to_string()
 }
 
@@ -1408,7 +1431,12 @@ fn start_holding(running: &Arc<Running>) {
     std::thread::spawn(move || {
         loop {
             let all = crate::held_copies::arrangements(r.files().dir());
-            for home in all.as_object().into_iter().flatten().map(|(h, _)| h.clone()) {
+            for home in all
+                .as_object()
+                .into_iter()
+                .flatten()
+                .map(|(h, _)| h.clone())
+            {
                 match r.hold_fetch(&home) {
                     Ok(said) => eprintln!("radiopost-po: holding copies: {said}"),
                     Err(e) => eprintln!("radiopost-po: holding copies: {e}"),

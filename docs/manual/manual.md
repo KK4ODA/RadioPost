@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.132.0 |
+| **Version** | 1.133.0 |
 | **Updated** | 2026-12-25 |
 | **Describes** | RadioPost 0.1.0-beta.84 |
 | **Licence** | CC BY 4.0 |
@@ -1975,6 +1975,26 @@ Says how RadioPost reaches your post office: *Found by its domain's DNS records*
 **API** is only for a post office whose records are not published yet: type the address its
 operator gave you and click **Save**. **Renew credential** renews at once.
 
+### Copy of recent mail
+
+![The Copy of recent mail box in Setup, the copy kept at hampost.org](screens/client-held-setup.png)
+
+*Figure 40. Copy of recent mail.*
+
+Your post office may have another post office keep a copy of the last seven days of your mail, at
+most 50 MB, for when your own cannot be reached. Its operators choose the other post office; you
+choose whether your mail is copied. Tick **Keep a copy of my recent mail at** to have it copied,
+and clear it to stop: the other post office then deletes your copies the next time it asks, within
+an hour.
+
+Each message is sealed to your devices before it leaves your post office, so the other post office
+keeps it without being able to read it. Only RadioPost reads the copies, on a device enrolled for
+your account; a mail program does not see them.
+
+The line under the box says how it stands: copied, waiting for the other post office's next
+request, or refused because it has no more room. When your post office names no other post office,
+the box is greyed and says so.
+
 ### Accept list
 
 Email reaches you only from the addresses and domains listed here. Writing to someone adds them.
@@ -2002,7 +2022,7 @@ Where your station is. The gateway list is in order of distance from it
 
 ![Setup's Places and GPS: two places saved, the GPS read from an iPhone over TCP, and the position in use](screens/client-places.png)
 
-*Figure 40. Places and GPS.*
+*Figure 41. Places and GPS.*
 
 The line at the top says which position is in use, and why when it is not the GPS's present fix:
 *In use: the GPS, EM73tr, 2 s ago*, or *GPS silent for 6 minutes: using Home, EM73tr.*
@@ -2052,7 +2072,7 @@ names the profile in use.
 
 ![Setup's Station profiles: a mobile profile and a home one, each value set or assumed](screens/client-stations.png)
 
-*Figure 41. Station profiles.*
+*Figure 42. Station profiles.*
 
 Each profile shows what a prediction would use at **HF** and at **VHF** and above: the power, the
 antenna and its height, its gain, and the feed line's loss, and the **Noise** where it is. A value
@@ -2075,7 +2095,7 @@ when you ask, from the Copernicus DEM's public copy, and kept on this computer.
 
 ![Setup's Terrain: what is held, the area within 50 km being prepared at 90 m, and the notices of the data held](screens/client-terrain-setup.png)
 
-*Figure 42. Terrain.*
+*Figure 43. Terrain.*
 
 The first line says what is held: tiles of a degree square, at 90 m or 30 m, their size, and the
 folder. To have the terrain before you go where there is no Internet, pick how far around the place
@@ -2093,7 +2113,7 @@ RadioPost plays a sound when something happens, and tells you about new mail by 
 
 ![Setup's Sounds and notifications: speakers chosen, a sound for each event, quiet hours, and how mail arrives](screens/client-sounds.png)
 
-*Figure 43. Sounds and notifications.*
+*Figure 44. Sounds and notifications.*
 
 **Mind the radio's sound card.** If this computer's sound goes to the radio's sound card (a
 SignaLink, or the radio's own USB audio), these sounds go on the air, and with VOX they key the
@@ -2148,7 +2168,7 @@ their labels, and gives the form to any station that asks for it.
 
 ![Setup's Forms kept here: two forms of groups' own, each with Export and Remove, and Import a form](screens/client-forms-kept.png)
 
-*Figure 44. Forms kept here.*
+*Figure 45. Forms kept here.*
 
 ### This device's key, Credential, Post offices trusted
 
@@ -2243,7 +2263,7 @@ address goes on the air; and only its **senders** may write to it.
 
 ![Lists in Addresses: the county's ARES list, and who has the instructions sent to it](screens/client-lists.png)
 
-*Figure 45. A list, and who has its mail.*
+*Figure 46. A list, and who has its mail.*
 
 **Lists**, under Groups, shows the lists that name you, as your post office last gave them. Click
 **Refresh** to ask it again, over the Internet. **You are** says what you are on each list:
@@ -2304,7 +2324,7 @@ RadioPost keeps working when the Internet fails at a gateway.
 
 ![Before: the post office copies your mail to your usual gateway. During: the gateway serves the copies and keeps what you send. After: it reports](fig/cutoff.svg)
 
-*Figure 46. When the Internet is down.*
+*Figure 47. When the Internet is down.*
 
 **Before.** Name your usual gateways in Setup ([section 12](#usual-gateways)). Your post office
 then copies each new message for you to them as it arrives.
@@ -2331,6 +2351,22 @@ Held attachments cannot be asked for while the gateway is cut off.
 If the gateway is your own and runs on the computer you are at, call it over its local link, with
 no radio ([Your own mail at your gateway](#your-own-mail-at-your-gateway)).
 
+### When your post office is down
+
+If you chose **Copy of recent mail** ([section 12](#copy-of-recent-mail)) and your post office does
+not answer, a folder **Held at** *the other post office* appears in the left-hand column. It holds
+the last seven days of your mail as the other post office last received it, oldest first. Click a
+message to read it. RadioPost signs in there with the credential you already have; there is no
+other password.
+
+![The Held at folder, three messages kept at hampost.org while the post office does not answer](screens/client-held-folder.png)
+
+*Figure 48. The Held at folder.*
+
+The folder is for reading. Reply with **Write** as usual: what you send waits in the outbox, or
+goes through a gateway. RadioPost looks again every five minutes. When your post office answers,
+the folder goes away and your mail is where it always was; nothing from the folder is added to it.
+
 ## 15. If you run a post office
 
 If your callsign is one of a post office's operators, RadioPost shows a **Post office** button in
@@ -2350,7 +2386,7 @@ licensed operator can run one.
 
 ![Two users call the gateway by radio; the gateway's computer runs RadioPost Gateway and Aether HF and reaches each caller's post office](fig/gateway.svg)
 
-*Figure 47. A gateway station.*
+*Figure 49. A gateway station.*
 
 A gateway is usually left answering with nobody at the radio. It is then under **automatic
 control**, and the rules for that apply ([The rules](#36-the-rules)).
@@ -2395,13 +2431,13 @@ with no Internet, with its own post office, see
 
 ![A new RadioPost Gateway: the notice says it is not set up, with Set up the gateway, Set up a station with no Internet and Restore a station from a backup](screens/gateway-first.png)
 
-*Figure 48. RadioPost Gateway before setup.*
+*Figure 50. RadioPost Gateway before setup.*
 
 Click **Set up the gateway**. Setup has three steps.
 
 ![The gateway's Setup page: the gateway, its registration with two channels, and post offices](screens/gateway-setup.png)
 
-*Figure 49. Setting up the gateway.*
+*Figure 51. Setting up the gateway.*
 
 ### Step 1. The gateway
 
@@ -2629,7 +2665,7 @@ each would take the modem from the other.
 
 ![The gateway's computer: RadioPost Gateway reaches Aether directly and Mercury through the adapter it runs itself; both modems key the radio through rigctld and share its sound card](fig/two-modems.svg)
 
-*Figure 50. Aether and Mercury on one radio.*
+*Figure 52. Aether and Mercury on one radio.*
 
 Both modems hear the radio's receive audio all the time, and only one transmits at a time. Only
 one program can hold the radio's CAT port, so both key the radio through rigctld, Hamlib's radio
@@ -2879,7 +2915,7 @@ been tried on the air yet. A report from your gateway is welcome.
 
 ![The gateway's computer: RadioPost Gateway reaches Aether directly, and Mercury and Data2G through the adapters it runs itself; all three modems key the radio through rigctld and share its sound card](fig/three-modems.svg)
 
-*Figure 51. Aether, Mercury and Data2G on one radio.*
+*Figure 53. Aether, Mercury and Data2G on one radio.*
 
 These steps put the two sections above together, in order, for a gateway that answers on all three
 modems. They set up an FTDX10 on Windows, its CAT on COM6 at 38400 baud: use your own radio's
@@ -3132,7 +3168,7 @@ Click **Start**, at the top. The gateway claims its callsign at Aether and liste
 
 ![The RadioPost Gateway window with numbered marks on its parts](screens/gateway-window.png)
 
-*Figure 52. The RadioPost Gateway window.*
+*Figure 54. The RadioPost Gateway window.*
 
 1. **The gateway's callsign**, and the account it is registered under. To its left, beside
    *RadioPost Gateway*, is the version you are running.
@@ -3204,7 +3240,7 @@ While a session runs, a box shows who called, the account, since when, and the m
 
 ![The window during a session, with the Session under way box and its Disconnect button](screens/gateway-session.png)
 
-*Figure 53. A session at the gateway.*
+*Figure 55. A session at the gateway.*
 
 **Ending one session.** The box has a button that ends this session only. The gateway goes on
 answering:
@@ -3350,7 +3386,7 @@ text), each session waiting to be reported with its last try, and the last repor
 
 ![The Partners, Callers refused and Copies placed ahead panels, opened](screens/gateway-held.png)
 
-*Figure 54. What the gateway holds, its partners and the callers it refuses.*
+*Figure 56. What the gateway holds, its partners and the callers it refuses.*
 
 ### Your own mail at your gateway
 
@@ -3636,7 +3672,7 @@ on this tab.
 
 ![The Applications tab: one application waiting with its licence check, and the Decided list](screens/desk-applications.png)
 
-*Figure 55. Applications.*
+*Figure 57. Applications.*
 
 Each application shows the person's name, callsign and when they asked, the **Address** they
 want, their **Email now**, and what the post office found of the callsign:
@@ -3680,7 +3716,7 @@ the mailbox was made (*mailbox*, or *no mailbox* in red) and the applicant email
 
 ![The Accounts tab: five accounts with their names, devices and mail waiting](screens/desk-accounts.png)
 
-*Figure 56. Accounts.*
+*Figure 58. Accounts.*
 
 Every account, one a row:
 
@@ -3729,7 +3765,7 @@ gateway off the air for good, use **Unregister** on the **Gateways** tab instead
 
 ![The Gateways tab: two gateways, the account each was registered from, and Unregister](screens/desk-gateways.png)
 
-*Figure 57. Gateways.*
+*Figure 59. Gateways.*
 
 The **Gateways** tab lists each gateway registered with your post office, one a row:
 
@@ -3750,7 +3786,7 @@ gateway's operator can also unregister it from RadioPost Gateway
 
 ![The Lists tab: the county's ARES list and a net control list, each with its owners, senders, members and mailbox at the mail server](screens/desk-lists.png)
 
-*Figure 58. Lists.*
+*Figure 60. Lists.*
 
 The **Lists** tab makes your post office's lists ([section 13](#lists)). A list is an address here
 whose mail goes to its members; only its senders may write to it.
@@ -3778,7 +3814,7 @@ that exists. Use it for someone you know holds the callsign.
 
 ![The New code tab: an address, a callsign and a name filled in, the licence checked, and the code made](screens/desk-code.png)
 
-*Figure 59. Making a code.*
+*Figure 61. Making a code.*
 
 1. Open **New code**.
 2. Fill in:
@@ -3843,7 +3879,7 @@ Know only post offices whose operators you trust to check callsigns. At first no
 
 ![The Post offices tab: one post office known, one seen, none blocked](screens/desk-others.png)
 
-*Figure 60. Other post offices.*
+*Figure 62. Other post offices.*
 
 - **Known**: the post offices you know, who runs each, when its records were last fetched, and
   whether DNSSEC signed them. They are fetched again every six hours. **Forget** stops knowing one;
@@ -3864,7 +3900,7 @@ when a check turns red, and again when all pass.
 
 ![The Health tab: eleven checks passed and one amber line about backups](screens/desk-health.png)
 
-*Figure 61. Health.*
+*Figure 63. Health.*
 
 Each line is one check:
 
@@ -3893,7 +3929,7 @@ The **Server** tab lets you look after the server without logging in to it.
 
 ![The Server tab: the jobs, one with its output open, and When you need more](screens/desk-server.png)
 
-*Figure 62. Jobs and a terminal.*
+*Figure 64. Jobs and a terminal.*
 
 **Jobs** are a fixed list of tasks the server's administrator account runs for you:
 
@@ -3928,7 +3964,7 @@ says the one command to run on the server, once.
 
 ![The Backups and DKIM keys boxes on the Server tab](screens/desk-backups.png)
 
-*Figure 63. Backups and DKIM keys.*
+*Figure 65. Backups and DKIM keys.*
 
 ### Backups
 
@@ -3993,7 +4029,7 @@ box at the bottom of the Server tab looks after it from here.
 
 ![The Standby box on the Server tab, an upgrade waiting for the standby's next check-in](screens/desk-standby.png)
 
-*Figure 64. The Standby box.*
+*Figure 66. The Standby box.*
 
 Each standby shows its name and addresses, how old its copy is (the line Health shows too), and
 which RadioPost it runs, with when it last checked in. A standby checks in every 5 minutes. One
@@ -4023,7 +4059,7 @@ sending a standby copies, and its token stops working at once.
 
 ![The Settings tab: applications, licence lookups, mailboxes and this post office](screens/desk-settings.png)
 
-*Figure 65. Settings.*
+*Figure 67. Settings.*
 
 ### Applications
 
@@ -4267,7 +4303,7 @@ tap **Report a problem** or **Suggest a feature**.
 
 ![The Report a problem window: the lines that go with the report, and the client's last log lines](screens/client-problem.png)
 
-*Figure 66. Report a problem.*
+*Figure 68. Report a problem.*
 
 The window shows what goes with the report: RadioPost's version, the computer's system, the
 modem, your callsign and your post office's name, in the box *This station*. Change or delete any line. For a problem the
@@ -4583,3 +4619,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.130.0 | 2026-12-25 | Section 5.4 and section 19: a credential that ran out while the Internet was down still renews, with no code, for 30 days. |
 | 1.131.0 | 2026-12-25 | Section 33, *Backups*: Health also fails when a standby's recent mail for chosen accounts cannot be read (the server guide's section 17.4). |
 | 1.132.0 | 2026-12-25 | Section 33, *Standby* (new Figure 64; Settings and Report a problem are now Figures 65 and 66): the Server tab's **Standby** box shows each standby's copy, version and check-in, asks it to **Upgrade** or **Restart** at its next check-in, chooses its recent mail, adds and removes standbys, and saves a take-over checklist to Downloads. |
+| 1.133.0 | 2026-12-25 | Section 12, *Copy of recent mail* (new Figure 40): a user chooses to have another post office keep their last seven days of mail, sealed to their devices. Section 14, *When your post office is down* (new Figure 48; later figures renumbered): the **Held at** folder, read with the existing credential, gone when the post office answers again. |

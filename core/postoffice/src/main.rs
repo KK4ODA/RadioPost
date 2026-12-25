@@ -1039,6 +1039,79 @@ fn serve_all(dir: &std::path::Path, files: &Files) -> Result<(), String> {
     }
 }
 
+/// `held-copies`: the post office that keeps copies of this one's users' recent mail (RP-5
+/// §6.12).
+fn held_copies_command(files: &Files, a: &Args) -> Result<(), String> {
+    let body = if let Some(d) = a.one("--holder") {
+        json!({"holder": d})
+    } else if a.has("--none") {
+        json!({"holder": null})
+    } else {
+        Json::Null
+    };
+    let method = if body.is_null() { "GET" } else { "POST" };
+    let h = admin(files, method, "/held-copies", &body)?;
+    match h["holder"].as_str() {
+        None => println!("no post office holds copies of this one's mail"),
+        Some(d) => {
+            println!("copies held at {d}");
+            if h["holder_known"] != json!(true) {
+                println!("  {d} is not a known post office yet: accept it (`know`)");
+            }
+            let list = |k: &str| {
+                h[k].as_array()
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(Json::as_str)
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    })
+                    .unwrap_or_default()
+            };
+            println!("  opted in: {}", list("accounts"));
+            println!("  held at the last request: {}", list("taken"));
+            if !list("refused").is_empty() {
+                println!("  refused, the holder full: {}", list("refused"));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// `hold-for`: the post offices whose users' recent mail this one keeps (RP-5 §6.12).
+fn hold_for_command(files: &Files, a: &Args) -> Result<(), String> {
+    let body = if let Some(d) = a.one("--add") {
+        let mb = a.one("--total-mb").map(|m| m.parse::<u64>()).transpose();
+        let mb = mb.map_err(|e| format!("--total-mb: {e}"))?.unwrap_or(500);
+        json!({"add": d, "total_mb": mb})
+    } else if let Some(d) = a.one("--remove") {
+        json!({"remove": d})
+    } else if let Some(d) = a.one("--fetch") {
+        json!({"fetch": d})
+    } else {
+        Json::Null
+    };
+    let method = if body.is_null() { "GET" } else { "POST" };
+    let h = admin(files, method, "/holding", &body)?;
+    if let Some(said) = h["said"].as_str() {
+        println!("{said}");
+    }
+    for (home, e) in h["holding"].as_object().into_iter().flatten() {
+        println!(
+            "{home}: {} MB in all, {} accounts held, last answer {}{}",
+            e["total_mb"],
+            e["accounts"].as_array().map_or(0, Vec::len),
+            e["answered_at"]
+                .as_u64()
+                .map_or("never".into(), |t| t.to_string()),
+            e["error"]
+                .as_str()
+                .map_or(String::new(), |x| format!(" (error: {x})"))
+        );
+    }
+    Ok(())
+}
+
 fn run(a: &Args, command: &str) -> Result<(), String> {
     if command == "update" {
         return update();
@@ -1053,65 +1126,8 @@ fn run(a: &Args, command: &str) -> Result<(), String> {
         "serve" => serve_guarded(&dir, &files),
         "standby" => standby(&dir, &files, a),
         "take-over" => take_over(&dir, &files, a),
-        "held-copies" => {
-            let body = if let Some(d) = a.one("--holder") {
-                json!({"holder": d})
-            } else if a.has("--none") {
-                json!({"holder": null})
-            } else {
-                Json::Null
-            };
-            let method = if body.is_null() { "GET" } else { "POST" };
-            let h = admin(&files, method, "/held-copies", &body)?;
-            match h["holder"].as_str() {
-                None => println!("no post office holds copies of this one's mail"),
-                Some(d) => {
-                    println!("copies held at {d}");
-                    if h["holder_known"] != json!(true) {
-                        println!("  {d} is not a known post office yet: accept it (`know`)");
-                    }
-                    let list = |k: &str| {
-                        h[k].as_array()
-                            .map(|a| a.iter().filter_map(Json::as_str).collect::<Vec<_>>().join(", "))
-                            .unwrap_or_default()
-                    };
-                    println!("  opted in: {}", list("accounts"));
-                    println!("  held at the last request: {}", list("taken"));
-                    if !list("refused").is_empty() {
-                        println!("  refused, the holder full: {}", list("refused"));
-                    }
-                }
-            }
-            Ok(())
-        }
-        "hold-for" => {
-            let body = if let Some(d) = a.one("--add") {
-                let mb = a.one("--total-mb").map(|m| m.parse::<u64>()).transpose();
-                let mb = mb.map_err(|e| format!("--total-mb: {e}"))?.unwrap_or(500);
-                json!({"add": d, "total_mb": mb})
-            } else if let Some(d) = a.one("--remove") {
-                json!({"remove": d})
-            } else if let Some(d) = a.one("--fetch") {
-                json!({"fetch": d})
-            } else {
-                Json::Null
-            };
-            let method = if body.is_null() { "GET" } else { "POST" };
-            let h = admin(&files, method, "/holding", &body)?;
-            if let Some(said) = h["said"].as_str() {
-                println!("{said}");
-            }
-            for (home, e) in h["holding"].as_object().into_iter().flatten() {
-                println!(
-                    "{home}: {} MB in all, {} accounts held, last answer {}{}",
-                    e["total_mb"],
-                    e["accounts"].as_array().map_or(0, Vec::len),
-                    e["answered_at"].as_u64().map_or("never".into(), |t| t.to_string()),
-                    e["error"].as_str().map_or(String::new(), |x| format!(" (error: {x})"))
-                );
-            }
-            Ok(())
-        }
+        "held-copies" => held_copies_command(&files, a),
+        "hold-for" => hold_for_command(&files, a),
         "put-back-recent" => {
             put_back_recent(&dir, &files, 1);
             Ok(())

@@ -135,7 +135,9 @@ pub fn set_holder(dir: &Path, holder: Option<&str>, own: &[String]) -> Result<Js
     match holder.map(radiopost::address::lowercase) {
         Some(d) if !is_domain(&d) => return Err(format!("{d} is not a domain")),
         Some(d) if own.contains(&d) => {
-            return Err(format!("{d} is this post office: copies are held elsewhere"));
+            return Err(format!(
+                "{d} is this post office: copies are held elsewhere"
+            ));
         }
         Some(d) => {
             if h["holder"].as_str() != Some(d.as_str()) {
@@ -196,7 +198,13 @@ pub fn user_state(dir: &Path, account: &str, holder_api: Option<&str>) -> Json {
 
 /// The request a holding post office signs (its bytes are what the signature covers).
 #[must_use]
-pub fn request_text(holder: &str, home: &str, at: u64, after: &BTreeMap<String, u64>, room: u64) -> String {
+pub fn request_text(
+    holder: &str,
+    home: &str,
+    at: u64,
+    after: &BTreeMap<String, u64>,
+    room: u64,
+) -> String {
     json!({"holder": holder, "home": home, "at": at, "after": after, "room": room}).to_string()
 }
 
@@ -205,7 +213,12 @@ fn signed_by(trust: &Trust, domain: &str, text: &str, signature: &[u8], at: u64)
         keys.iter().any(|k| {
             k.not_before <= at
                 && at < k.not_after
-                && crypto::verify(crypto::context::HELD_COPIES, text.as_bytes(), signature, &k.public)
+                && crypto::verify(
+                    crypto::context::HELD_COPIES,
+                    text.as_bytes(),
+                    signature,
+                    &k.public,
+                )
         })
     })
 }
@@ -241,6 +254,35 @@ impl Snapshot {
     }
 }
 
+/// Device keys by account.
+type Devices = BTreeMap<String, Vec<[u8; 32]>>;
+
+/// The accounts that opted in split by the holder's room, in the order they opted in: those
+/// taken, those refused, and the device keys of each taken. An account with no device is left
+/// out: there would be nothing it could read.
+fn by_room(h: &Json, snapshot: &Snapshot, room: usize) -> (Vec<String>, Vec<String>, Devices) {
+    let mut taken = Vec::new();
+    let mut refused = Vec::new();
+    let mut devices = BTreeMap::new();
+    for account in strings(&h["accounts"]) {
+        let keys = snapshot.devices.get(&account).cloned().unwrap_or_default();
+        if keys.is_empty() {
+            continue;
+        }
+        if taken.len() < room {
+            devices.insert(account.clone(), keys);
+            taken.push(account);
+        } else {
+            refused.push(account);
+        }
+    }
+    (taken, refused, devices)
+}
+
+/// Reads the chosen accounts' mail since each one's time (as [`crate::recent::read`]).
+pub type ReadMail<'a> =
+    dyn Fn(&Choice, &BTreeMap<String, u64>) -> Result<BTreeMap<String, Vec<Kept>>, String> + 'a;
+
 /// Answers a holding post office's request (`body`: `request`, the text it signed, and
 /// `signature`, base64url). `read` reads the accounts' mail since each `after` (as
 /// [`crate::recent::read`]). Returns the HTTP status and the answer.
@@ -248,7 +290,7 @@ pub fn answer_fetch(
     dir: &Path,
     snapshot: &Snapshot,
     body: &Json,
-    read: &dyn Fn(&Choice, &BTreeMap<String, u64>) -> Result<BTreeMap<String, Vec<Kept>>, String>,
+    read: &ReadMail<'_>,
     at: u64,
 ) -> (u16, Json) {
     let refuse = |status: u16, why: &str| (status, json!({"error": why}));
@@ -264,7 +306,10 @@ pub fn answer_fetch(
         return refuse(410, "this post office has no copies held elsewhere");
     };
     if request["holder"].as_str() != Some(holder.as_str()) {
-        return refuse(410, "this post office's copies are held by another post office");
+        return refuse(
+            410,
+            "this post office's copies are held by another post office",
+        );
     }
     let home_domain = request["home"].as_str().unwrap_or_default();
     if !snapshot.domains.iter().any(|d| d == home_domain) {
@@ -275,24 +320,13 @@ pub fn answer_fetch(
         return refuse(403, "the request's time is not now");
     }
     if !signed_by(&snapshot.trust, &holder, text, &signature, at) {
-        return refuse(403, "the request is not signed by a key of the holding post office");
+        return refuse(
+            403,
+            "the request is not signed by a key of the holding post office",
+        );
     }
     let room = usize::try_from(request["room"].as_u64().unwrap_or(0)).unwrap_or(usize::MAX);
-    let mut taken = Vec::new();
-    let mut refused = Vec::new();
-    let mut devices = BTreeMap::new();
-    for account in strings(&h["accounts"]) {
-        let keys = snapshot.devices.get(&account).cloned().unwrap_or_default();
-        if keys.is_empty() {
-            continue; // no device to seal to: nothing it could read
-        }
-        if taken.len() < room {
-            devices.insert(account.clone(), keys);
-            taken.push(account);
-        } else {
-            refused.push(account);
-        }
-    }
+    let (taken, refused, devices) = by_room(&h, snapshot, room);
     let after: BTreeMap<String, u64> = request["after"]
         .as_object()
         .into_iter()
@@ -315,7 +349,7 @@ pub fn answer_fetch(
         Err(e) => {
             h["error"] = e.clone().into();
             let _ = save_home(dir, &h);
-            return refuse(503, &e);
+            return refuse(500, &e);
         }
     };
     let mut copies = serde_json::Map::new();
@@ -402,7 +436,9 @@ fn save_arrangements(dir: &Path, value: &Json) -> Result<(), String> {
 }
 
 fn account_file(dir: &Path, home: &str, account: &str) -> PathBuf {
-    holder_folder(dir).join(home).join(format!("{account}.json"))
+    holder_folder(dir)
+        .join(home)
+        .join(format!("{account}.json"))
 }
 
 /// The copies held for `account` from `home`.
@@ -522,11 +558,16 @@ pub fn apply(dir: &Path, home: &str, answer: &Json, at: u64) -> Result<String, S
             if c["sealed"].as_str().is_none() || list.iter().any(|h| h["id"] == id) {
                 continue;
             }
-            list.push(json!({"id": id, "received": c["received"], "bytes": c["bytes"],
-                             "sealed": c["sealed"]}));
+            list.push(
+                json!({"id": id, "received": c["received"], "bytes": c["bytes"],
+                             "sealed": c["sealed"]}),
+            );
             added += 1;
         }
-        write(&account_file(dir, home, account), &Json::Array(trim(list, at)))?;
+        write(
+            &account_file(dir, home, account),
+            &Json::Array(trim(list, at)),
+        )?;
     }
     let mut all = arrangements(dir);
     if let Some(entry) = all.get_mut(home) {
@@ -693,7 +734,14 @@ mod tests {
         let day = 86_400;
         let at = 100 * day;
         let c = |t: u64, b: u64| json!({"id": format!("{t}"), "received": t, "bytes": b});
-        let kept = trim(vec![c(at - 8 * day, 1), c(at - day, 30_000_000), c(at, 30_000_000)], at);
+        let kept = trim(
+            vec![
+                c(at - 8 * day, 1),
+                c(at - day, 30_000_000),
+                c(at, 30_000_000),
+            ],
+            at,
+        );
         assert_eq!(kept.len(), 1, "{kept:?}");
         assert_eq!(kept[0]["received"], at);
         let kept = trim(vec![c(at - 6 * day, 10), c(at - day, 20)], at);

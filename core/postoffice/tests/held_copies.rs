@@ -81,7 +81,9 @@ fn office(dir: &Path, s: &Settings, key: u8) -> Running {
 }
 
 fn known(domain: &str, api: &str, key: u8) -> Json {
-    let public = SigningKey::from_bytes(&[key; 32]).verifying_key().to_bytes();
+    let public = SigningKey::from_bytes(&[key; 32])
+        .verifying_key()
+        .to_bytes();
     json!({"domain": domain, "api": api,
            "keys": [{"public": base64url::encode(&public), "not_before": 0, "not_after": u64::MAX}]})
 }
@@ -105,7 +107,12 @@ fn admin(r: &Running, method: &str, path: &str, body: &Json) -> (u16, Json) {
 }
 
 fn enroll(r: &Running, base: &str, address: &str, device: &SigningKey) -> String {
-    let (_, made) = admin(r, "POST", "/code", &json!({"address": address, "operator": "N0CALL"}));
+    let (_, made) = admin(
+        r,
+        "POST",
+        "/code",
+        &json!({"address": address, "operator": "N0CALL"}),
+    );
     let code = made["code"].as_str().expect("a code");
     let signed = format!("{code}{base}");
     let body = json!({"address": address, "operator": "N0CALL", "code": code,
@@ -113,7 +120,10 @@ fn enroll(r: &Running, base: &str, address: &str, device: &SigningKey) -> String
         "signature": base64url::encode(&crypto::sign(context::API_ENROLL, signed.as_bytes(), device))});
     let (status, answer) = call(r, "POST", "/enroll", None, &body);
     assert_eq!(status, 200, "{answer}");
-    answer["credential"].as_str().expect("a credential").to_owned()
+    answer["credential"]
+        .as_str()
+        .expect("a credential")
+        .to_owned()
 }
 
 /// Logs in at `r` (whose base URL is `base`): the token, or the refusal.
@@ -128,7 +138,10 @@ fn login(r: &Running, base: &str, credential: &str, device: &SigningKey) -> Resu
     if status == 200 {
         Ok(answer["token"].as_str().expect("a token").to_owned())
     } else {
-        Err(format!("{status} {}", answer["name"].as_str().unwrap_or("?")))
+        Err(format!(
+            "{status} {}",
+            answer["name"].as_str().unwrap_or("?")
+        ))
     }
 }
 
@@ -273,9 +286,15 @@ fn a_holding_post_office_keeps_sealed_copies_for_the_users_who_opt_in() {
     let stand = Arc::new(Mutex::new(Stand::default()));
     let mut sent: BTreeMap<&str, Vec<Vec<u8>>> = BTreeMap::new();
     put(&stand, "a", "old.ana@elsewhere.example", now - 8 * DAY); // past seven days
-    sent.entry("a").or_default().push(put(&stand, "a", "1.ana@elsewhere.example", now - 3 * DAY));
-    sent.entry("a").or_default().push(put(&stand, "a", "2.ana@elsewhere.example", now - DAY));
-    sent.entry("b").or_default().push(put(&stand, "b", "1.bob@elsewhere.example", now - DAY));
+    sent.entry("a")
+        .or_default()
+        .push(put(&stand, "a", "1.ana@elsewhere.example", now - 3 * DAY));
+    sent.entry("a")
+        .or_default()
+        .push(put(&stand, "a", "2.ana@elsewhere.example", now - DAY));
+    sent.entry("b")
+        .or_default()
+        .push(put(&stand, "b", "1.bob@elsewhere.example", now - DAY));
     put(&stand, "c", "1.cid@elsewhere.example", now - DAY);
     put(&stand, "d", "1.dan@elsewhere.example", now - DAY);
 
@@ -313,7 +332,12 @@ fn a_holding_post_office_keeps_sealed_copies_for_the_users_who_opt_in() {
     let other_dir = scratch("other");
     let other = office(
         &other_dir,
-        &settings("other.example", OTHER, Vec::new(), MailboxSettings::default()),
+        &settings(
+            "other.example",
+            OTHER,
+            Vec::new(),
+            MailboxSettings::default(),
+        ),
         0x61,
     );
 
@@ -337,13 +361,23 @@ fn a_holding_post_office_keeps_sealed_copies_for_the_users_who_opt_in() {
     assert_eq!(state["state"], "unavailable");
 
     // the home operator names the holder; ana, bob and dan opt in, cid does not
-    let (status, h) = admin(&home, "POST", "/held-copies", &json!({"holder": "hold.example"}));
+    let (status, h) = admin(
+        &home,
+        "POST",
+        "/held-copies",
+        &json!({"holder": "hold.example"}),
+    );
     assert_eq!(status, 200, "{h}");
     assert_eq!(h["holder_known"], true);
     for (credential, device) in [(&ana_c, &ana), (&bob_c, &bob), (&dan_c, &dan)] {
         let token = login(&home, HOME, credential, device).expect("login at home");
-        let (status, state) =
-            call(&home, "PUT", "/held-copies", Some(&token), &json!({"on": true}));
+        let (status, state) = call(
+            &home,
+            "PUT",
+            "/held-copies",
+            Some(&token),
+            &json!({"on": true}),
+        );
         assert_eq!(status, 200, "{state}");
         assert_eq!(state["state"], "waiting");
         assert_eq!(state["holder"], "hold.example");
@@ -351,7 +385,12 @@ fn a_holding_post_office_keeps_sealed_copies_for_the_users_who_opt_in() {
     }
 
     // the holder takes 100 MB in all: room for two accounts
-    let (status, h) = admin(&hold, "POST", "/holding", &json!({"add": "home.example", "total_mb": 100}));
+    let (status, h) = admin(
+        &hold,
+        "POST",
+        "/holding",
+        &json!({"add": "home.example", "total_mb": 100}),
+    );
     assert_eq!(status, 200, "{h}");
     let (status, said) = admin(&hold, "POST", "/holding", &json!({"fetch": "home.example"}));
     assert_eq!(status, 200, "{said}");
@@ -387,13 +426,20 @@ fn a_holding_post_office_keeps_sealed_copies_for_the_users_who_opt_in() {
         }
     }
     let ana_list = hold_dir.join("held/home.example/ana@home.example.json");
-    let ana_list: Json = serde_json::from_slice(&std::fs::read(ana_list).expect("read")).expect("JSON");
+    let ana_list: Json =
+        serde_json::from_slice(&std::fs::read(ana_list).expect("read")).expect("JSON");
     let hold_key = SigningKey::from_bytes(&[0x51; 32]);
     for copy in ana_list.as_array().expect("copies") {
         let sealed = base64url::decode(copy["sealed"].as_str().expect("sealed")).expect("b64");
-        assert!(sealed.starts_with(radiopost_api::sealing::DEVICES_MAGIC), "not sealed");
+        assert!(
+            sealed.starts_with(radiopost_api::sealing::DEVICES_MAGIC),
+            "not sealed"
+        );
         for word in ["Net tonight", "3.590", "Meet on"] {
-            assert!(!sealed.windows(word.len()).any(|w| w == word.as_bytes()), "{word}");
+            assert!(
+                !sealed.windows(word.len()).any(|w| w == word.as_bytes()),
+                "{word}"
+            );
         }
         assert!(open_as_device(&sealed, &hold_key).is_err());
     }
@@ -434,7 +480,11 @@ fn a_holding_post_office_keeps_sealed_copies_for_the_users_who_opt_in() {
         &BTreeMap::new(),
         10,
     );
-    let forged = crypto::sign(context::HELD_COPIES, text.as_bytes(), &SigningKey::from_bytes(&[0x61; 32]));
+    let forged = crypto::sign(
+        context::HELD_COPIES,
+        text.as_bytes(),
+        &SigningKey::from_bytes(&[0x61; 32]),
+    );
     let (status, answer) = call(
         &home,
         "POST",
@@ -460,10 +510,20 @@ fn a_holding_post_office_keeps_sealed_copies_for_the_users_who_opt_in() {
 
     // C7: bob opts out: his copies go at the next round, and dan takes his room
     let bob_home = login(&home, HOME, &bob_c, &bob).expect("bob at home");
-    call(&home, "PUT", "/held-copies", Some(&bob_home), &json!({"on": false}));
+    call(
+        &home,
+        "PUT",
+        "/held-copies",
+        Some(&bob_home),
+        &json!({"on": false}),
+    );
     admin(&hold, "POST", "/holding", &json!({"fetch": "home.example"}));
     assert_eq!(held(&hold, &bob_hold).0, 404);
-    assert!(!hold_dir.join("held/home.example/bob@home.example.json").exists());
+    assert!(
+        !hold_dir
+            .join("held/home.example/bob@home.example.json")
+            .exists()
+    );
     let (_, state) = call(&home, "GET", "/held-copies", Some(&dan_home), &Json::Null);
     assert_eq!(state["state"], "on", "{state}");
 
@@ -471,15 +531,31 @@ fn a_holding_post_office_keeps_sealed_copies_for_the_users_who_opt_in() {
     admin(&home, "POST", "/held-copies", &json!({"holder": null}));
     let (status, said) = admin(&hold, "POST", "/holding", &json!({"fetch": "home.example"}));
     assert_eq!(status, 400, "{said}");
-    assert!(said["error"].as_str().is_some_and(|e| e.contains("deleted")), "{said}");
-    assert!(every_file(&hold_dir.join("held").join("home.example")).is_empty());
+    assert!(
+        said["error"]
+            .as_str()
+            .is_some_and(|e| e.contains("deleted")),
+        "{said}"
+    );
+    let left = every_file(&hold_dir.join("held").join("home.example"));
+    assert!(left.is_empty(), "{left:?}");
     assert_eq!(held(&hold, &ana_hold).0, 404);
 
     // C7: and the holding operator can end it too
-    admin(&home, "POST", "/held-copies", &json!({"holder": "hold.example"}));
+    admin(
+        &home,
+        "POST",
+        "/held-copies",
+        &json!({"holder": "hold.example"}),
+    );
     admin(&hold, "POST", "/holding", &json!({"fetch": "home.example"}));
     assert_eq!(held(&hold, &ana_hold).0, 200);
-    let (status, _) = admin(&hold, "POST", "/holding", &json!({"remove": "home.example"}));
+    let (status, _) = admin(
+        &hold,
+        "POST",
+        "/holding",
+        &json!({"remove": "home.example"}),
+    );
     assert_eq!(status, 200);
     assert!(!hold_dir.join("held").join("home.example").exists());
     assert_eq!(held(&hold, &ana_hold).0, 404);
