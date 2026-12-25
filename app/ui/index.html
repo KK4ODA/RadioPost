@@ -825,6 +825,24 @@
               <button type="button" class="quiet" id="o-dkim-cancel" title="Take the new keys back: nothing else changes" hidden>Stop</button>
             </div>
           </div>
+          <div class="card" id="o-standby-card">
+            <h2 title="A second server, at another provider, that keeps an hourly copy of the post office with its services stopped, and takes over when this one is lost (the server guide's chapter 17)">Standby</h2>
+            <p class="note">A standby asks this server for a copy every hour and checks in every 5 minutes. An update or a restart asked for here waits for its next check-in; its own jobs runner then does it. Taking over is done on the standby itself, never from here.</p>
+            <div id="o-standby"></div>
+            <details class="hint" id="o-standby-add-box">
+              <summary>Add a standby</summary>
+              <p class="note">On the standby first: <code>runuser -u radiopost -- radiopost-po --dir /var/lib/radiopost standby --key</code> prints its public key. The rest of its setting up is in the server guide, section 17.1.</p>
+              <div class="row">
+                <input id="o-standby-name" class="short" placeholder="po2" spellcheck="false" autocomplete="off" title="A short name for the standby">
+                <input id="o-standby-public" class="grow mono" placeholder="Its public key, 64 hex characters" spellcheck="false" autocomplete="off" title="What standby --key printed on the standby">
+              </div>
+              <div class="row">
+                <input id="o-standby-addresses" class="grow mono" placeholder="Its addresses: IPv4, IPv6" spellcheck="false" autocomplete="off" title="The standby's IP addresses, separated by commas: while DNS names one of them, this server stays stopped">
+                <button type="button" id="o-standby-add" title="Register the standby: its token is shown once, below">Add</button>
+              </div>
+            </details>
+            <div id="o-standby-token" hidden></div>
+          </div>
         </div>
 
         <div class="o-pane" id="o-settings" hidden>

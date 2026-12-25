@@ -124,6 +124,9 @@ usage: radiopost-po --dir DIR COMMAND
                      on the main post office: the accounts whose mail since the nightly backup
                      the standby keeps (sent each hour, 7 days and 200 MB each by default); no
                      accounts stops it
+  standby --job update|restart --name NAME
+                     on the main post office: ask a standby to update or restart; it does at its
+                     next check-in, within 5 minutes
   standby --key | --primary URL --token-file FILE | --status
                      on the standby: its key to register (made the first time), its setting up
                      (the main post office's base URL and the token it gave; a copy is taken at
@@ -744,7 +747,7 @@ fn care(dir: &std::path::Path, files: &Files, a: &Args, command: &str) -> Result
                 println!("{}", radiopost_postoffice::jobs::install(dir, &exe)?);
                 return Ok(());
             }
-            let table = radiopost_postoffice::jobs::table(dir, &exe);
+            let table = radiopost_postoffice::jobs::table_here(dir, &exe);
             for line in radiopost_postoffice::jobs::run_pending(dir, &table, serve::now) {
                 eprintln!("radiopost-po jobs: {line}");
             }
@@ -1414,6 +1417,20 @@ fn standby(dir: &std::path::Path, files: &Files, a: &Args) -> Result<(), String>
     if let Some(name) = a.one("--choose") {
         return standby_choose(files, &name, a);
     }
+    if let Some(job) = a.one("--job") {
+        let name = a.need("--name")?;
+        let answer = admin(
+            files,
+            "POST",
+            "/standby",
+            &json!({"standby": name, "job": job}),
+        )?;
+        println!(
+            "{job} asked of {name}: it starts at the standby's next check-in, within 5 minutes"
+        );
+        print_standbys(&answer);
+        return Ok(());
+    }
     if a.has("--add") || a.has("--remove") {
         let body = match (a.one("--add"), a.one("--remove")) {
             (Some(name), _) => {
@@ -1441,7 +1458,8 @@ fn standby(dir: &std::path::Path, files: &Files, a: &Args) -> Result<(), String>
         return Ok(());
     }
     if sb::settings(dir).is_some() {
-        match sb::run(dir, serve::now) {
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        match sb::run(dir, &exe, serve::now) {
             Ok(()) => return Ok(()),
             Err(why) => refuse(&why),
         }
@@ -1525,6 +1543,27 @@ fn print_standbys(answer: &Json) {
     }
     for k in list {
         println!("{}", k["health"].as_str().unwrap_or_default());
+        let jobs = &k["jobs"];
+        match jobs["version"].as_str() {
+            Some(v) => println!("  runs RadioPost {v}, checked in at {}", jobs["seen_at"]),
+            None => println!("  has not checked in for jobs (from 0.1.0-beta.84 on)"),
+        }
+        for j in jobs["jobs"].as_array().into_iter().flatten() {
+            let state = if !j["asked"].is_null() {
+                "asked, waiting for its next check-in".to_owned()
+            } else if !j["sent"].is_null() {
+                "taken by the standby, running".to_owned()
+            } else if let Some(ok) = j["last"]["ok"].as_bool() {
+                format!(
+                    "last {} at {}",
+                    if ok { "done" } else { "failed" },
+                    j["last"]["finished"]
+                )
+            } else {
+                continue;
+            };
+            println!("  {}: {state}", j["name"].as_str().unwrap_or_default());
+        }
     }
 }
 

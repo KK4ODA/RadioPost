@@ -162,6 +162,9 @@ pub fn remove(dir: &Path, name: &str) -> Result<bool, String> {
             removed |= backups::remove_key(dir, k["id"].as_str().unwrap_or_default())?;
         }
     }
+    if removed {
+        crate::standby_jobs::forget(dir, name.trim())?;
+    }
     Ok(removed)
 }
 
@@ -704,23 +707,44 @@ fn ask(primary: &str, token: &str, body: &Json) -> Result<Json, String> {
     }
 }
 
-/// Runs the standby in `dir`: a copy asked for at once and every [`FETCH_EVERY`], until it takes
-/// over.
+/// Runs the standby in `dir`: a copy asked for at once and every [`FETCH_EVERY`], and a
+/// check-in for the jobs the main post office's desk asked for every
+/// [`crate::standby_jobs::CHECK_EVERY`] ([`crate::standby_jobs::check_in`]), until it takes over.
+/// `exe` is the program its jobs update.
 ///
 /// # Errors
 ///
 /// `dir` is no standby, or it has taken over.
-pub fn run(dir: &Path, now: impl Fn() -> u64) -> Result<(), String> {
+pub fn run(dir: &Path, exe: &Path, now: impl Fn() -> u64) -> Result<(), String> {
+    let mut copied: Option<std::time::Instant> = None;
+    let mut said_jobs_error = None;
     loop {
         let settings = settings(dir).ok_or("no standby set up here")?;
         if taken_over(dir).is_some() {
             return Err("this standby has taken over: run the post office instead".into());
         }
-        match fetch_once(dir, &settings, now()) {
-            Ok(said) => eprintln!("radiopost-po: standby: {said}"),
-            Err(e) => eprintln!("radiopost-po: standby: {e}"),
+        if copied.is_none_or(|at| at.elapsed() >= FETCH_EVERY) {
+            copied = Some(std::time::Instant::now());
+            match fetch_once(dir, &settings, now()) {
+                Ok(said) => eprintln!("radiopost-po: standby: {said}"),
+                Err(e) => eprintln!("radiopost-po: standby: {e}"),
+            }
         }
-        std::thread::sleep(FETCH_EVERY);
+        match crate::standby_jobs::check_in(dir, &settings, exe) {
+            Ok(said) => {
+                said_jobs_error = None;
+                if let Some(said) = said {
+                    eprintln!("radiopost-po: standby: {said}");
+                }
+            }
+            // said once until it changes: the copy's own line says the main post office is away
+            Err(e) if said_jobs_error.as_ref() != Some(&e) => {
+                eprintln!("radiopost-po: standby: jobs: {e}");
+                said_jobs_error = Some(e);
+            }
+            Err(_) => {}
+        }
+        std::thread::sleep(crate::standby_jobs::CHECK_EVERY);
     }
 }
 

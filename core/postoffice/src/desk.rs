@@ -93,7 +93,7 @@ impl Running {
                 (method, route),
                 (
                     "GET" | "POST",
-                    "/office/health" | "/office/backup-keys" | "/office/dkim"
+                    "/office/health" | "/office/backup-keys" | "/office/dkim" | "/office/standby"
                 ) | ("GET", "/office/jobs" | "/office/backups")
                     | ("POST", "/office/backup")
             )
@@ -355,6 +355,27 @@ impl Running {
     fn desk_care(&self, method: &str, route: &str, who: &str, body: &Json) -> Option<Answer> {
         if let Some(answer) = self.desk_backup_keys(method, route, who, body) {
             return Some(answer);
+        }
+        // the standby post offices: listed with their jobs, added, removed, their recent mail
+        // chosen, and an update or a restart asked for (crate::standby_jobs)
+        if route == "/office/standby" {
+            let settings = self.settings();
+            let (base_url, domain) = (settings.base_url, settings.domains.first().cloned());
+            let mut office = self.office();
+            let answer =
+                crate::serve::admin_standby(self.files().dir(), &mut office, method, body, who);
+            if method == "POST" {
+                self.save(&office);
+            }
+            drop(office);
+            return Some(match answer {
+                Ok(mut view) => {
+                    view["primary"] = base_url.into();
+                    view["domain"] = domain.into();
+                    ok(&view)
+                }
+                Err(e) => malformed(&e),
+            });
         }
         // what the desk lists of the gateways registered; RP-5 §7.7's withdrawal is the post
         // office's own

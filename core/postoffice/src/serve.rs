@@ -504,6 +504,25 @@ impl Running {
         (200, "application/json", answer.to_string())
     }
 
+    /// A standby's check-in (`/standby/jobs`): what it ran, and the jobs waiting for it.
+    fn standby_jobs(
+        &self,
+        method: &str,
+        token: Option<&str>,
+        body: Option<&Json>,
+        at: u64,
+    ) -> (u16, &'static str, String) {
+        if method != "POST" {
+            return (405, "application/problem+json", problem_text(405));
+        }
+        let (status, answer) =
+            crate::standby_jobs::answer(self.files().dir(), token, body.unwrap_or(&Json::Null), at);
+        if status != 200 {
+            return (status, "application/problem+json", problem_text(status));
+        }
+        (200, "application/json", answer.to_string())
+    }
+
     /// Answers one API request: a public document, or [`PostOffice::handle`]'s answer.
     #[must_use]
     pub fn api(
@@ -549,6 +568,9 @@ impl Running {
         }
         if path == crate::standby::BACKUP_PATH {
             return self.standby_backup(method, token, body.as_ref(), at);
+        }
+        if path == crate::standby_jobs::JOBS_PATH {
+            return self.standby_jobs(method, token, body.as_ref(), at);
         }
         if path.starts_with("/office/")
             && let Some(answer) = self.desk(method, path, token, body.as_ref())
@@ -806,7 +828,13 @@ impl Running {
                     Err(e) => (400, json!({"error": e}).to_string()),
                 };
             }
-            (_, "/standby") => admin_standby(self.files().dir(), &mut office, method, &body),
+            (_, "/standby") => admin_standby(
+                self.files().dir(),
+                &mut office,
+                method,
+                &body,
+                "the operator's port",
+            ),
             ("POST", "/name") => {
                 let address = radiopost::address::lowercase(&text("address"));
                 office.state.names.insert(address.clone(), text("name"));
@@ -977,19 +1005,25 @@ fn admin_backup_mx(office: &mut PostOffice, method: &str, body: &Json) -> Result
     Ok(json!({"backup_mx": list, "token": token}))
 }
 
-/// The standby post offices (the resilience plan's Phase 1), for `radiopost-po standby`: `add`
-/// one by name with its `public` key and `addresses` (its token, shown once), `remove` one,
-/// `choose` the `accounts` whose recent mail one keeps (with `keep_days` and `keep_mb`), or list
-/// them.
-fn admin_standby(
+/// The standby post offices (the resilience plan's Phase 1), for `radiopost-po standby` and the
+/// desk's Server tab: `add` one by name with its `public` key and `addresses` (its token, shown
+/// once), `remove` one, `choose` the `accounts` whose recent mail one keeps (with `keep_days`
+/// and `keep_mb`), ask one (`standby`) for a `job` by `who` ([`crate::standby_jobs::ask`]), or
+/// list them, each with its jobs.
+pub(crate) fn admin_standby(
     dir: &std::path::Path,
     office: &mut PostOffice,
     method: &str,
     body: &Json,
+    who: &str,
 ) -> Result<Json, String> {
     let mut token = None;
     if method == "POST" {
-        if let Some(name) = body["add"].as_str() {
+        if let Some(job) = body["job"].as_str() {
+            let name = body["standby"].as_str().unwrap_or_default();
+            crate::standby_jobs::ask(dir, name, job, who, office.now())?;
+            eprintln!("radiopost-po: {who} asked the standby {name} for the job {job}");
+        } else if let Some(name) = body["add"].as_str() {
             let addresses: Vec<String> = body["addresses"]
                 .as_array()
                 .into_iter()
@@ -1037,7 +1071,9 @@ fn admin_standby(
                    "asked_at": k["asked_at"], "copied_at": k["copied_at"],
                    "recent": crate::recent::Choice::of(k).shown(),
                    "recent_at": k["recent_at"], "recent_error": k["recent_error"],
-                   "health": crate::standby::health_text(k, at).1})
+                   "health": crate::standby::health_text(k, at).1,
+                   "failed": crate::standby::health_text(k, at).0,
+                   "jobs": crate::standby_jobs::shown(dir, k["standby"].as_str().unwrap_or_default())})
         })
         .collect();
     Ok(json!({"standby": list, "token": token}))
