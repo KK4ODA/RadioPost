@@ -178,13 +178,43 @@ the server's health and backups.
 
 ## When the Internet is down
 
-![Before: your post office copies new mail ahead to your usual gateway. During: the gateway serves the copies and keeps what you send while the Internet is out of reach. After: it reports everything](docs/manual/fig/cutoff.svg)
+RadioPost keeps mail moving when some part of the Internet is gone. Four of the ten cases in
+[RadioPost when the Internet is missing](docs/offline/offline-cases.md):
 
-Gateways keep working. A gateway you choose holds copies of your new mail ahead of time, so you can
-still pick it up by radio when the Internet has gone. It keeps what you send, and reports it all
-when the Internet is back. Meanwhile it hands mail between its own users at once, and it can pass
-its queue by radio to a partner gateway that still reaches the Internet. The manual's
-[When the Internet is down](docs/manual/manual.md#14-when-the-internet-is-down) has the details.
+<table>
+<tr>
+<td width="50%"><img src="docs/offline/fig/case-01-no-internet.svg" alt="Case 1: a user with no Internet calls a gateway by radio; the gateway passes the mail to the post office over the Internet"></td>
+<td width="50%"><img src="docs/offline/fig/case-02-gateway-cut.svg" alt="Case 2: a gateway that has lost the Internet hands users the copies of their mail placed ahead, keeps what they send, and reports it when the Internet is back"></td>
+</tr>
+<tr>
+<td><sub><b>The user has no Internet.</b> The ordinary path: write with no Internet, call a
+gateway by radio, and the post office sends the mail on as email. On the air since November
+2026.</sub></td>
+<td><sub><b>The gateway loses its Internet.</b> It still hands users the copies of their mail
+placed with it ahead of time, keeps what they send until the Internet is back, and delivers mail
+between its own users at once. Automated tests only.</sub></td>
+</tr>
+<tr>
+<td><img src="docs/offline/fig/case-08-off-grid-station.svg" alt="Case 8: a post office and a gateway on one computer with no Internet, users joining by radio or on the station's Wi-Fi"></td>
+<td><img src="docs/offline/fig/case-10-post-office-link.svg" alt="Case 10: two post offices with no Internet exchange mail by radio through their gateways"></td>
+</tr>
+<tr>
+<td><sub><b>A whole post office on one computer.</b> RadioPost Gateway runs a post office of its
+own for a club or a field station with no Internet at all; users join by radio or on its Wi-Fi.
+Automated tests only, on Linux.</sub></td>
+<td><sub><b>Two post offices linked by radio.</b> When the Internet is gone, mail for the other
+post office goes by radio through the gateways, in windows the operators agree. Automated tests
+only, from 0.1.0-beta.87.</sub></td>
+</tr>
+</table>
+
+The other six: gateways that pass mail along by radio (RP-7, a draft), station to station with
+no gateway (on the air), a standby server that takes over from the post office (it keeps hourly
+copies on real servers; a take-over has not been drilled), recent mail read at another post
+office, the Internet that comes and goes, and joining a post office by radio. Each case has its
+schematic, what the user, the gateway and the post office do, how far it has been tested, and its
+limits. The manual's
+[When the Internet is down](docs/manual/manual.md#14-when-the-internet-is-down) has the steps.
 
 ## Coming: an offline library beside your mail
 
@@ -467,7 +497,15 @@ Rust, each checked against the test vectors:
   Internet, calling it inside the partner's windows.
 * **The post office service**, beside a mail server, with ordinary email both ways
   ([running a post office](docs/user/post-office.md)). The project's own post office,
-  `radiopost.org`, is live.
+  `radiopost.org`, is live. Its mail out waits and retries while the Internet is down; a standby
+  server at another hosting company keeps an hourly copy and can take over; a second post office
+  can hold users' recent mail, sealed to their devices; and two post offices with no Internet can
+  pass mail by radio. Only the standby's copies run on real servers so far; the rest pass
+  automated tests ([the offline cases](docs/offline/offline-cases.md)).
+* **A station with no Internet**: RadioPost Gateway runs a post office of its own on one
+  computer, for a club or a field station, with users joining by radio or on its Wi-Fi.
+* **Country rules** from Aether's rules files, so a gateway applies the third-party and
+  forwarding rules of its country, and safe mode where no file exists yet.
 * **The conformance tester** ([its outline](docs/design/01-conformance.md)), which checks a client,
   a gateway, a post office or an adapter, whoever wrote it.
 
