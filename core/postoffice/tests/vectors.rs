@@ -1291,3 +1291,171 @@ fn a_lapsed_credential_renews_for_thirty_days() {
     office.state.revoked.push(serial);
     assert_eq!(login_raw(&mut office, lapsed, &credential, &device).0, 422);
 }
+
+/// hampost.org as `office-link.json` finds it: cut off, its key, the post offices it knows, and
+/// its users Ana and Bo.
+fn link_office(w: &World) -> PostOffice {
+    let config = Config {
+        domains: vec!["hampost.org".into()],
+        base_url: PO_HAMPOST.into(),
+        key: SigningKey::from_bytes(&w.seeds["po:hampost.org"]),
+        trust: w.trust.clone(),
+        operators: Vec::new(),
+        applications_open: false,
+        device_grants: true,
+        automatic_approval: false,
+        mail_server: true,
+        compress: false,
+    };
+    let state = State {
+        next_serial: 1,
+        ..State::default()
+    };
+    let mut office = PostOffice::new(config, state, Box::new(stream));
+    for address in ["ana@hampost.org", "bo@hampost.org"] {
+        office.state.accounts.insert(address.into());
+    }
+    office
+}
+
+/// RP-5 §5.10, RP-7 §4.5: `office-link.json`'s post office side, replayed exactly. N1CALL-10
+/// hands in what a post office link brought; the same message again is `duplicate`, filed
+/// once; a message to Bo and a Gmail address is filed for Bo alone; proofs that do not cover
+/// their message are refused at their first failure; a user's token is refused.
+#[test]
+fn mail_from_another_post_office_is_filed_once_for_its_own_accounts() {
+    let w = world();
+    let mut office = link_office(&w);
+    let steps = vectors("office-link.json")["post_office"]
+        .as_array()
+        .expect("steps")
+        .clone();
+    replay(&mut office, &steps, "office link", |_, _| {});
+    let names: Vec<&String> = office.state.mailboxes.keys().collect();
+    assert_eq!(names, ["ana@hampost.org", "bo@hampost.org"]);
+    for (address, held) in &office.state.mailboxes {
+        assert_eq!(held.len(), 1, "{address} has its message once");
+    }
+}
+
+/// RP-5 §5.10, RP-6 §4: a message that comes by both roads, a radio link and email, is filed
+/// once, whichever comes first.
+#[test]
+fn a_message_by_both_roads_is_filed_once() {
+    let w = world();
+    let file = vectors("office-link.json");
+    let canonical = unhex(
+        file["messages"]["shelter3-to-bo-and-gmail"]
+            .as_str()
+            .expect("hex"),
+    );
+    let mut air = vec![0];
+    air.extend(&canonical);
+    let message = Message::from_air(&air).expect("a message");
+    let steps = file["post_office"].as_array().expect("steps");
+    let to_bo = steps
+        .iter()
+        .position(|s| {
+            s["note"]
+                .as_str()
+                .is_some_and(|n| n.starts_with("Shelter 3's message to Bo"))
+        })
+        .expect("the step for Bo");
+
+    // the radio link first: the email that follows is not filed again
+    let mut office = link_office(&w);
+    replay(&mut office, &steps[..=to_bo + 1], "both roads", |_, _| {});
+    assert_eq!(
+        office.email_arrived("bo@hampost.org", &message, false, None),
+        1
+    );
+    assert_eq!(office.state.mailboxes["bo@hampost.org"].len(), 1);
+
+    // email first: the radio link's copy is `duplicate`
+    let mut office = link_office(&w);
+    assert_eq!(
+        office.email_arrived("bo@hampost.org", &message, false, None),
+        1
+    );
+    let login: Vec<Json> = steps[..2].to_vec();
+    replay(&mut office, &login, "both roads, login", |_, _| {});
+    let token = steps[1]["response"]["body"]["token"]
+        .as_str()
+        .expect("a token");
+    let r = &steps[to_bo + 1]["request"];
+    // at the first login's time, while its token is good
+    let got = office.handle(
+        steps[1]["at"].as_u64().expect("at") + 10,
+        &request("POST", "/relayed", Some(token), r.get("body").cloned()),
+    );
+    let results = &got.body.expect("a body")["results"];
+    assert_eq!(results[0]["status"], "duplicate", "{results}");
+    assert_eq!(office.state.mailboxes["bo@hampost.org"].len(), 1);
+}
+
+/// RP-5 §5.10 over the Internet: radiopost.org hands Shelter 3's message to hampost.org with a
+/// JWS over the body's SHA-256 and the time. A body other than the one signed, a clock more than
+/// 600 s off, hampost.org's own key, and a known post office signing another's user's mail are
+/// refused.
+#[test]
+fn another_post_office_hands_mail_in_over_the_internet_signed_with_its_key() {
+    let w = world();
+    let file = vectors("office-link.json");
+    let steps = file["post_office"].as_array().expect("steps");
+    let to_bo = steps
+        .iter()
+        .position(|s| {
+            s["note"]
+                .as_str()
+                .is_some_and(|n| n.starts_with("Shelter 3's message to Bo"))
+        })
+        .expect("the step for Bo");
+    let body = steps[to_bo + 1]["request"]["body"].clone();
+    let raw = serde_json::to_vec(&body).expect("json");
+    let now = steps[to_bo + 1]["at"].as_u64().expect("at");
+    let sign = |seed: &[u8; 32], raw: &[u8], time: u64| {
+        let digest = radiopost::cbor::hex(&crypto::sha256(raw));
+        let payload = serde_json::json!({"sha256": digest, "time": time}).to_string();
+        radiopost::jws::sign(payload.as_bytes(), &SigningKey::from_bytes(seed))
+    };
+    let radiopost_org = w.seeds["po:radiopost.org"];
+    let status = |answer: &radiopost_postoffice::office::Response, n: usize| {
+        answer.body.as_ref().expect("a body")["results"][n]["status"].clone()
+    };
+
+    let mut office = link_office(&w);
+    let good = office.relayed_signed(now, &sign(&radiopost_org, &raw, now), &raw);
+    assert_eq!(good.status, 200, "{:?}", good.body);
+    assert_eq!(status(&good, 0), "accepted");
+    assert_eq!(status(&good, 1), "refused", "nobody@ is no account");
+    assert_eq!(office.state.mailboxes["bo@hampost.org"].len(), 1);
+    let again = office.relayed_signed(now + 5, &sign(&radiopost_org, &raw, now + 5), &raw);
+    assert_eq!(status(&again, 0), "duplicate");
+
+    let mut office = link_office(&w);
+    let mut other = raw.clone();
+    other.push(b' ');
+    let changed = office.relayed_signed(now, &sign(&radiopost_org, &raw, now), &other);
+    assert_eq!(changed.status, 401, "a body other than the one signed");
+    let late = office.relayed_signed(now, &sign(&radiopost_org, &raw, now - 601), &raw);
+    assert_eq!(late.body.expect("a body")["name"], "time-skew");
+    let own = office.relayed_signed(now, &sign(&w.seeds["po:hampost.org"], &raw, now), &raw);
+    assert_eq!(own.status, 401, "its own key hands in nothing");
+    let stranger = [9u8; 32];
+    office.config.trust.keys.insert(
+        "other.example".into(),
+        vec![PostOfficeKey {
+            public: SigningKey::from_bytes(&stranger).verifying_key().to_bytes(),
+            not_before: 0,
+            not_after: u64::MAX,
+        }],
+    );
+    let theirs = office.relayed_signed(now, &sign(&stranger, &raw, now), &raw);
+    assert_eq!(theirs.status, 200);
+    let named = theirs.body.expect("a body")["results"][0]["name"].clone();
+    assert_eq!(
+        named, "not-authorized",
+        "radiopost.org's user, not other.example's"
+    );
+    assert!(!office.state.mailboxes.contains_key("bo@hampost.org"));
+}

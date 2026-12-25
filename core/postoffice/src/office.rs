@@ -180,7 +180,7 @@ pub fn problem(code: ErrorCode, status: Option<u16>) -> Response {
     )
 }
 
-fn refused(id: &str, code: ErrorCode, text: &str) -> Json {
+pub(crate) fn refused(id: &str, code: ErrorCode, text: &str) -> Json {
     json!({"id": id, "status": "refused", "code": code.code(), "name": code.to_string(),
            "text": text})
 }
@@ -1170,7 +1170,9 @@ impl PostOffice {
     }
 
     /// A message made from an email (RP-6 §2.4, §3.3, §4) arrives for an account: it gets the
-    /// next serial, and the email's `Message-ID` is kept. Returns the serial.
+    /// next serial, and the email's `Message-ID` is kept. Returns the serial. A message the
+    /// account's mailbox holds already, as when it came by a radio link first (RP-5 §5.10), is
+    /// filed once: its serial is the one it has.
     pub fn email_arrived(
         &mut self,
         address: &str,
@@ -1178,6 +1180,15 @@ impl PostOffice {
         third_party: bool,
         message_id: Option<&str>,
     ) -> u64 {
+        let id = message.content_id().text();
+        if let Some(held) = self
+            .state
+            .mailboxes
+            .get(&address::lowercase(address))
+            .and_then(|b| b.iter().find(|w| w.id == id))
+        {
+            return held.serial;
+        }
         let air = crate::air_form(message, self.config.compress);
         let field = |k| message.map().get(k);
         let subject = field(key::SUBJECT)
@@ -1331,7 +1342,7 @@ impl PostOffice {
         }
         let gateway_route = matches!(
             parts[0],
-            "sessions" | "reports" | "copies" | "status" | "radio-applications"
+            "sessions" | "reports" | "copies" | "status" | "radio-applications" | "relayed"
         );
         if route != "/credentials" && gateway_route != user.gateway() {
             return problem(ErrorCode::NotAuthorized, None);
@@ -1343,6 +1354,7 @@ impl PostOffice {
                 return self.apply_by_radio(&gateway, body);
             }
             ("POST", "/reports") => return self.reports(&user, body),
+            ("POST", "/relayed") => return self.relayed(body),
             ("GET", "/copies") => return self.poll(&user, query),
             ("POST", "/copies/ack") => return self.ack(&user, body),
             (m @ ("PUT" | "DELETE"), "/status") => return self.status_report(&user, m, body),

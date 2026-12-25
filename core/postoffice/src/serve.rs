@@ -758,6 +758,24 @@ impl Running {
         )
     }
 
+    /// RP-5 §5.10 over the Internet: another post office's `POST /relayed`, signed with its key
+    /// (`Authorization: RadioPost-JWS <jws>`), answered from the body exactly as it came.
+    pub fn api_signed(&self, method: &str, path: &str, jws: &str, body: &[u8]) -> (u16, String) {
+        let base = self.base_path();
+        let relayed = path.strip_prefix(&base) == Some("/relayed");
+        if method != "POST" || !relayed {
+            return (401, problem_text(401));
+        }
+        let mut office = self.office();
+        let answer = office.relayed_signed(now(), jws, body);
+        self.save(&office);
+        drop(office);
+        (
+            answer.status,
+            answer.body.map(|b| b.to_string()).unwrap_or_default(),
+        )
+    }
+
     /// What the service does once [`PostOffice::handle`] has answered, outside its lock and its
     /// replayed answer: lookups and aftercare (`crate::aftercare`), and the members the desk's
     /// answers gain from the service. `begins` is the address a code began an account for.
@@ -1399,17 +1417,29 @@ pub fn serve_on(
             std::thread::spawn(move || {
                 let mut body = Vec::new();
                 let _ = request.as_reader().take(32 << 20).read_to_end(&mut body);
-                let token = request
+                let authorization = request
                     .headers()
                     .iter()
                     .find(|h| h.field.equiv("Authorization"))
-                    .and_then(|h| h.value.as_str().strip_prefix("Bearer ").map(str::to_owned));
-                let (status, kind, text) = r.api(
-                    method_of(request.method()),
-                    request.url(),
-                    token.as_deref(),
-                    &body,
-                );
+                    .map(|h| h.value.as_str().to_owned());
+                let token = authorization
+                    .as_deref()
+                    .and_then(|a| a.strip_prefix("Bearer "));
+                let signed = authorization
+                    .as_deref()
+                    .and_then(|a| a.strip_prefix("RadioPost-JWS "));
+                let (status, kind, text) = if let Some(jws) = signed {
+                    let (status, text) =
+                        r.api_signed(method_of(request.method()), request.url(), jws, &body);
+                    let kind = if status >= 400 {
+                        "application/problem+json"
+                    } else {
+                        "application/json"
+                    };
+                    (status, kind, text)
+                } else {
+                    r.api(method_of(request.method()), request.url(), token, &body)
+                };
                 let mut answer = Http::from_string(text).with_status_code(status);
                 if status != 204 {
                     answer = answer.with_header(header("Content-Type", kind));
