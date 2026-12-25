@@ -149,13 +149,23 @@ pub fn trust_post_office(store: &Store, domain: &str) -> Trusted {
 
 /// Its own post office's keys, as DNS and the info document give them now (RP-1 §7.3): a
 /// rotated key is followed, and a revoked one dropped. Held keys stay when neither can be read.
+/// Without DNS, a new key is followed once the home's credential is signed with it, at its next
+/// renewal.
 fn follow(store: &Store, domain: &str, held: &[PostOfficeKey]) -> Trusted {
     let dns = radiopost_api::keys(RESOLVER, domain);
     let info = store
         .post_office
         .as_deref()
         .and_then(|base| fetch(base, "/info").ok());
-    match radiopost::credential::followed_keys(&dns, info.as_deref(), held) {
+    let followed =
+        radiopost::credential::followed_keys(&dns, info.as_deref(), held).or_else(|| {
+            // no DNS, and no held key signed the document: the key that signed this home's
+            // credential, renewed since the post office's new key, anchors it (RP-1 §7.3)
+            let credential = store.credential().ok()?;
+            let keys = radiopost::credential::anchored_keys(&credential, info.as_deref()?);
+            (dns.is_empty() && !keys.is_empty()).then_some(keys)
+        });
+    match followed {
         Some(keys) if !keys.is_empty() && !same_keys(&keys, held) => {
             match store.replace_trust(domain, &keys) {
                 Ok(()) => Trusted::Followed(keys.len()),
@@ -532,7 +542,10 @@ fn ask(store: &Store, method: &str, path: &str, body: Option<&Value>) -> Result<
 /// The post office could not be reached or refused.
 pub fn renew(store: &Store) -> Result<String, Error> {
     let bytes = renewal(store)?;
-    Ok(described(&store.set_credential(&bytes)?))
+    let body = store.set_credential(&bytes)?;
+    // a contact: the post office's keys followed, should it have a new one (RP-1 §7.3)
+    let _ = trust_post_office(store, &domain_of(&body.address));
+    Ok(described(&body))
 }
 
 /// RP-5 §6.2: a new credential for this device, as the post office issued it, not yet kept: the

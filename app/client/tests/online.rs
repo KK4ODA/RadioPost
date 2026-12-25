@@ -328,6 +328,96 @@ fn a_home_enrolled_without_dns_trusts_its_post_office_from_the_info_document() {
     assert_eq!(radiopost::cbor::hex(&keys[0].public), public);
 }
 
+/// RP-1 §7.3, §7.4: the post office takes a new key and lists both. The home, enrolled before and
+/// with no DNS here, follows it once its renewed credential is signed with it, and then checks the
+/// gateway list, which the new key signs. Once the old key is revoked, the home drops it.
+#[test]
+fn a_home_follows_its_post_offices_new_key_and_drops_the_revoked_one() {
+    let dir = scratch("follow-keys");
+    let (running, base, old) = post_office(&dir.join("po"));
+    let (_, answer) = running.admin(
+        "POST",
+        "/code",
+        json!({"address": "wd5ema@test.example", "operator": "WD5EMA",
+               "flags": ["send", "receive"]})
+        .to_string()
+        .as_bytes(),
+    );
+    let code = serde_json::from_str::<serde_json::Value>(&answer).expect("JSON")["code"]
+        .as_str()
+        .expect("a code")
+        .to_owned();
+    let home = dir.join("home");
+    radiopost(
+        &home,
+        &[
+            "enroll",
+            "--address",
+            "wd5ema@test.example",
+            "--operator",
+            "WD5EMA",
+            "--code",
+            &code,
+            "--post-office",
+            &base,
+        ],
+    )
+    .expect("enrolled");
+    let held = || -> Vec<String> {
+        let trust = Store::open(&home).expect("home").trust().expect("trust");
+        let mut keys: Vec<String> = trust.keys["test.example"]
+            .iter()
+            .map(|k| radiopost::cbor::hex(&k.public))
+            .collect();
+        keys.sort();
+        keys
+    };
+    assert_eq!(held(), [old.clone()]);
+
+    let (status, answer) = running.admin("POST", "/keys", br#"{"new": true}"#);
+    assert_eq!(status, 200, "{answer}");
+    let keys: serde_json::Value = serde_json::from_str(&answer).expect("JSON");
+    let signing = |k: &serde_json::Value| k["signing"] == true;
+    let new_key = keys["keys"]
+        .as_array()
+        .expect("keys")
+        .iter()
+        .find(|k| signing(k))
+        .expect("one signs");
+    let new = radiopost::cbor::hex(
+        &radiopost::base64url::decode(new_key["public"].as_str().expect("public")).expect("b64"),
+    );
+    let old_kid = keys["keys"]
+        .as_array()
+        .expect("keys")
+        .iter()
+        .find(|k| !signing(k))
+        .expect("the former")["kid"]
+        .as_str()
+        .expect("kid")
+        .to_owned();
+
+    // before: the list, signed by the new key, does not check against the old key alone
+    assert!(radiopost(&home, &["gateways", "--refresh"]).is_err());
+    assert_eq!(held(), [old.clone()]);
+    // the renewal is signed with the new key, which anchors the info document listing both
+    radiopost(&home, &["renew"]).expect("renewed with the old credential");
+    radiopost(&home, &["gateways", "--refresh"]).expect("the list checks after the new key");
+    let mut both = vec![old.clone(), new.clone()];
+    both.sort();
+    assert_eq!(held(), both);
+
+    let (status, answer) = running.admin(
+        "POST",
+        "/keys",
+        json!({"revoke": old_kid}).to_string().as_bytes(),
+    );
+    assert_eq!(status, 200, "{answer}");
+    radiopost(&home, &["renew"]).expect("renewed with the new key");
+    assert_eq!(held(), [new.clone()], "the revoked key dropped");
+    radiopost(&home, &["gateways", "--refresh"]).expect("still checks");
+}
+
 #[test]
 fn a_device_adds_another_with_a_grant() {
     let dir = scratch("grant");

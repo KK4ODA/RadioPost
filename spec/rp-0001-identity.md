@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | **Status** | Stable |
-| **Version** | 1.4.0 |
-| **Updated** | 2026-12-24 |
+| **Version** | 1.5.0 |
+| **Updated** | 2026-12-25 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | **Depends on** | RP-0 |
@@ -306,6 +306,15 @@ have to have signed the client's credential. This trusts no more than HTTPS to t
 the credential was issued. It covers the client's own post office only; another's keys still come
 from DNS or from a key its user adds.
 
+A client SHOULD refresh its own post office's keys at each contact with that post office over the
+Internet (enrolment, renewal, the gateway list): the keys DNS gives, with the keys an info document
+signed by one of them adds (§7.2), replace those it held, so it follows a new key (§7.4) and drops
+a key no longer listed, a revoked one included (§8). With no keys in DNS, only an info document
+signed by a key it holds, or by the key that signed its current credential, changes them; so a
+client that learns its keys that way follows a new key once a renewal hands it a credential the
+new key signed. When neither can be read, it keeps what it holds. A key its user added by hand is
+the user's choice and is not replaced.
+
 Its operator can block any post office, which the gateway then treats as unknown
 (`unknown-post-office`), or limit the gateway to the post offices the operator names. Anyone can
 set up a post office, and a dishonest one could issue credentials for callsigns its users do not
@@ -435,3 +444,4 @@ A serial MAY be dropped from the list once the credential it names has expired.
 | 1.2.0 | 2026-11-24 | §6.3 step 2: the statement's `address` is the credential's by RP-0 §6.2, whatever the case of its ASCII letters; it had read as exact equality, so a statement written in lowercase (RP-0 1.5.0 §6.2) under a credential issued with capitals would have been refused. Test vectors: the credential `issued-in-capitals` and a `statements.json` case. MINOR, announced (RP-0 §8.4): a verifier should compare the addresses so; nothing is taken that is not the credential's account. |
 | 1.3.0 | 2026-12-14 | §7.3: a client whose DNS gives no keys for its own post office may take them from the info document at the URL it enrolled at, anchored on the key that signed its credential, as a gateway does. From the FM trial of 2026-12-14, where DNS over HTTPS failed on one computer and a station of its own post office was refused `unknown-post-office`. MINOR, announced (RP-0 §8.4): nothing on the air or in the API changes. |
 | 1.4.0 | 2026-12-24 | §7.6: a key's fingerprint, and a client that keeps a key heard from a gateway only once its user has checked the fingerprint against a copy that came another way. For enrolling by radio (RP-3 1.2.0 §5.11; design `09-enrolling-by-radio.md`). Test vectors: `applications-radio.json`. MINOR, announced (RP-0 §8.4): nothing changes for a client that learns its keys from DNS. |
+| 1.5.0 | 2026-12-25 | §7.3: a client refreshes its own post office's keys at each contact: it follows a new key and drops one no longer listed, a revoked key included; without DNS, a new key once a renewal hands it a credential that key signed; a key its user added by hand stays. Until now a client never replaced a key it held. For key rotation (design `11-key-rotation.md`). MINOR, announced (RP-0 §8.4): a client that does not refresh works until its post office drops the old key. |

@@ -430,13 +430,25 @@ mod anchored {
         )
         .expect("checked");
         assert_eq!(both.len(), 2);
-        assert_eq!((both[1].not_before, both[1].not_after), (100, 900), "the document's dates");
+        assert_eq!(
+            (both[1].not_before, both[1].not_after),
+            (100, 900),
+            "the document's dates"
+        );
         // the old key revoked: in neither, so it goes
-        let after = followed_keys(&[public(&new)], Some(&info(&[&new], &new)), &both).expect("checked");
-        assert_eq!(after.iter().map(|k| k.public).collect::<Vec<_>>(), [public(&new)]);
+        let after =
+            followed_keys(&[public(&new)], Some(&info(&[&new], &new)), &both).expect("checked");
+        assert_eq!(
+            after.iter().map(|k| k.public).collect::<Vec<_>>(),
+            [public(&new)]
+        );
         // a key only in the info document, announced before DNS spread (RP-1 §7.2)
-        let early = followed_keys(&[public(&old)], Some(&info(&[&old, &new], &old)), &[held(&old)])
-            .expect("checked");
+        let early = followed_keys(
+            &[public(&old)],
+            Some(&info(&[&old, &new], &old)),
+            &[held(&old)],
+        )
+        .expect("checked");
         assert_eq!(early.len(), 2);
         // a document no DNS key signed adds nothing
         let forged = followed_keys(&[public(&old)], Some(&info(&[&new], &new)), &[held(&old)])
@@ -450,7 +462,10 @@ mod anchored {
         let by_held = followed_keys(&[], Some(&info(&[&new, &old], &old)), &[held(&old)])
             .expect("checked by the held key");
         assert_eq!(by_held.len(), 2);
-        assert_eq!(followed_keys(&[], Some(&info(&[&other], &other)), &[held(&old)]), None);
+        assert_eq!(
+            followed_keys(&[], Some(&info(&[&other], &other)), &[held(&old)]),
+            None
+        );
         assert_eq!(followed_keys(&[], None, &[held(&old)]), None);
     }
 }
