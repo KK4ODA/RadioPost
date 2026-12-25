@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted (the resilience plan's Phase 4); §2 and §3 built, §4 awaiting the author |
-| **Version** | 0.1.0 |
+| **Status** | Accepted (the resilience plan's Phase 4); built |
+| **Version** | 0.2.0 |
 | **Updated** | 2026-12-25 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
@@ -61,7 +61,7 @@ other domains still waits, and Health says *no mail server here* as a note.
 Tested: `tests/vectors.rs` replays the lists story with no mail server; the list's message waits
 for the two outside members only. A planted fault (the filter off) fails it.
 
-## 4. A credential that ran out during an outage (awaiting the author)
+## 4. A credential that ran out during an outage
 
 RP-5 §6.2 says an expired credential cannot log in, so it cannot be renewed: the device enrolls
 again. A client renews over the Internet in its credential's last 30 days, every hour while its
@@ -81,11 +81,13 @@ Two ways:
   user's own Internet or power cut, and adds a record to keep.
 
 A widens nothing a thief could not do already: a stolen device key with a live credential renews
-today, and revoking the device stops both. It changes RP-5 §3.2 and §6.2 (MINOR), so it waits for
-the author on a branch, on top of design 11 §5's renewal-only token.
+today, and revoking the device stops both. It changes RP-5 §3.2 and §6.2 (MINOR). The author chose A on 2026-12-25, and it is built (RP-5
+1.14.0): the post office's `LAPSE_GRACE_S` is 30 days, and the grace holds over the Internet only.
+A gateway refuses an expired credential by radio, as before.
 
 ## Change log
 
 | Version | Date | Changes |
 |---|---|---|
 | 0.1.0 | 2026-12-25 | Criteria I1 to I4; Mail out held, retried and dropped; no copies for a station's own users; the lapsed credential's two ways. |
+| 0.2.0 | 2026-12-25 | Status: built. §4: the author chose A; built in RP-5 1.14.0, over the Internet only. |
