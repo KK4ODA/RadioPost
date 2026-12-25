@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.139.0 |
+| **Version** | 1.140.0 |
 | **Updated** | 2026-12-25 |
 | **Describes** | RadioPost 0.1.0-beta.86 |
 | **Licence** | CC BY 4.0 |
@@ -3962,7 +3962,14 @@ Each row has two buttons:
 
 A station with no Internet ([section 21](#a-station-with-no-internet)) has no mail server:
 mail for its own users is not listed here, since they read it by radio, and mail for other
-domains waits until you drop it.
+domains waits until you drop it, or until a radio link carries it.
+
+A recipient at a post office you have a radio link to ([section 34](#radio-links)) is also handed
+to your gateway when the message has waited 15 minutes. A second row then says *by radio*, with
+your gateway that calls and the other post office's gateway that answers. That row has no
+buttons. The first row stays, and the post office goes on trying the Internet: whichever road
+delivers the message first takes the recipient off both rows. The message's other recipients
+keep their own row.
 
 ## 30. Other post offices
 
@@ -4176,7 +4183,7 @@ sending a standby copies, and its token stops working at once.
 
 ## 34. Settings
 
-![The Settings tab: applications, licence lookups, mailboxes and this post office](screens/desk-settings.png)
+![The Settings tab: applications, licence lookups, mailboxes, radio links and this post office](screens/desk-settings.png)
 
 *Figure 67. Settings.*
 
@@ -4225,6 +4232,33 @@ The mail server refuses email for an account with no mailbox, so each account ne
 
 Click **Save**, then **Check**: it asks the mail server without making anything. The line under
 it says whether welcome emails can go out.
+
+### Radio links
+
+A radio link carries mail to another post office by radio when the Internet does not, for
+example between two stations with no Internet, each with its own post office. Know the other post
+office first, on the **Post offices** tab ([section 30](#30-other-post-offices)): by DNS, or by
+the fingerprint on its operator's card.
+
+Fill in the row from the other operator's card:
+
+- the other post office's domain;
+- your gateway, registered here, which makes the call;
+- the other post office's gateway, the partner, which answers;
+- the partner's channel (**Dial, MHz**) and its window: how often it opens (**Every, min**), how
+  many minutes into each period it opens, counted from midnight UTC (**At, min**), and how long it
+  stays open (**Open, min**).
+
+Click **Save link**. There is one link a post office: saving another for the same domain
+replaces it. **Remove** (click twice) takes a link away; mail for that post office then stays in
+**Mail out**.
+
+Mail for a linked post office goes by email first. A recipient there still in **Mail out** 15
+minutes after the message was queued also goes to your gateway, and **Waiting** counts it. Only
+mail your users sent by radio goes this way: it carries their signed proof, which the other post
+office checks.
+Your gateway calls the partner in every one of its windows, even with nothing to send, since the
+partner may hold mail for your users.
 
 ### This post office
 
@@ -4745,3 +4779,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.137.0 | 2026-12-25 | Section 9: a reply the post office trimmed shows the message it answers, when this computer holds it (wishlist W4). |
 | 1.138.0 | 2026-12-25 | Setup, Mail as files, and the reader's Save as email: mail written as and read from `.eml` files (wishlist W5). |
 | 1.139.0 | 2026-12-25 | Section 13, *Role mailboxes you keep* (new), and section 27, *Accounts*: the post office's operator names trustees of a role mailbox, and a trustee makes codes for its volunteers and removes them (wishlist W11). |
+| 1.140.0 | 2026-12-25 | Section 34, *Radio links* (new): a post office carries mail to another post office by radio when the Internet does not; the link is set from the other operator's card, and mail still waiting after 15 minutes also goes to your gateway, while email goes on trying. Section 29: such a recipient gets a second row, *by radio*. Figure 65 retaken. |

@@ -510,6 +510,12 @@ pub struct State {
     pub list_messages: Vec<crate::lists::ListMessage>,
     /// The last `list` item placed at each gateway for each list (RP-5 §5.8).
     pub list_placed: BTreeMap<String, BTreeMap<String, crate::lists::Placed>>,
+    /// Its radio links to other post offices (RP-5 §7.10), by domain.
+    pub radio_links: Vec<crate::links::RadioLink>,
+    /// Recipients placed at a link's gateway, waiting for the session (RP-7 §4.5).
+    pub relayed: Vec<crate::links::Relayed>,
+    /// The last `link` item placed at each gateway for each domain (RP-5 §5.8).
+    pub links_placed: BTreeMap<String, BTreeMap<String, Json>>,
     /// Each role mailbox's trustees, in lowercase, as the operators named them (RP-5 §7.9).
     pub trustees: BTreeMap<String, Vec<String>>,
 }
@@ -922,7 +928,7 @@ impl PostOffice {
 
     /// RP-7 §4.1: each gateway counted cut off for the first time has the copies it never
     /// acknowledged forwarded, as it may not hold them; those it acknowledged it holds.
-    fn sweep(&mut self) {
+    pub(crate) fn sweep(&mut self) {
         let newly: Vec<String> = self
             .state
             .last_poll
@@ -954,6 +960,9 @@ impl PostOffice {
         }
         // RP-5 §5.8: the gateways in each list's reach told who is on it
         self.place_lists();
+        // RP-5 §7.10: the links' gateways told of them, and mail waiting for a link placed
+        self.place_links();
+        self.place_relays();
     }
 
     /// RP-7 §4.1, §4.2: a copy for the cut-off gateway `cut`, placed as a forward item with the
@@ -2388,6 +2397,10 @@ impl PostOffice {
             }
             // a route names it as `via` (RP-7 §6.1)
             if self.state.routes.iter().any(|r| r.via == callsign) {
+                return true;
+            }
+            // a radio link names it as this post office's gateway (RP-5 §7.10)
+            if self.links_place_at(callsign) {
                 return true;
             }
         }

@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.24.0 |
+| **Version** | 1.25.0 |
 | **Updated** | 2026-12-25 |
 | **Describes** | RadioPost 0.1.0-beta.86 |
 | **Licence** | CC BY 4.0 |
@@ -975,6 +975,33 @@ current devices, so a device you revoke reads nothing more at the holder after i
 A user who turns copies off is left out of the next answer, and the holder deletes their copies.
 Health has a line on each side: the time of the holder's last request on yours, the last answer
 from each post office on the holder's. It turns red after 26 hours without one.
+### 13.3 A radio link to another post office
+
+A radio link carries mail for another post office's users by radio when the Internet does not.
+Know the other post office first (13 or 13.1), and register your own gateway with your post office.
+The other operator gives you their gateway's callsign, its channel and its window. Then:
+
+```
+radiopost-po --dir /var/lib/radiopost radio-link --domain hampost.org --gateway KK4ODA-1 \
+  --partner N0CALL-5 --dial 7101000 --every 3600 --at 600 --length 900
+radiopost-po --dir /var/lib/radiopost radio-links
+radiopost-po --dir /var/lib/radiopost radio-link --remove hampost.org
+```
+
+`--gateway` is your gateway, which calls; `--partner` the other post office's, which answers.
+`--dial` is the partner's channel in hertz; `--every`, `--at` and `--length` its window in
+seconds: here 15 minutes from 10 minutes past every hour, counted from midnight UTC. A second
+`radio-link` for the same domain replaces the first. The desk does the same under *Settings,
+Radio links*.
+
+Mail for the domain goes by email first. A recipient there still in the outgoing mail 15 minutes
+after the message was queued is also handed to your gateway, with its sender's signed proof, and
+stays in the outgoing mail: whichever road delivers it first takes it off both. Only mail your
+users sent by radio goes this way. `outgoing` lists what was handed over under `relayed`. Your gateway calls the
+partner in each of its windows, even with nothing to send.
+
+The session itself (the two gateways exchanging the mail) is being built: until it is, mail
+handed to the gateway waits there.
 
 ## 14. Routes for a cut-off area
 
@@ -1635,6 +1662,7 @@ All are `radiopost-po --dir /var/lib/radiopost COMMAND`, but `install` and `upda
 | `held-copies [--holder D \| --none]` | Name the other post office that keeps your users' recent mail, stop it, or show it (section 13.2). |
 | `hold-for [--add D [--total-mb N] \| --remove D \| --fetch D]` | Keep another post office's users' recent mail, end it, ask now, or list them (section 13.2). |
 | `know --domain D [--fingerprint F]`, `post-offices [--block D \| --unblock D \| --forget D \| --refresh]` | Other post offices (chapter 13). |
+| `radio-link --domain D --gateway CALL --partner CALL --dial HZ --every S --at S --length S`, `radio-link --remove D`, `radio-links` | Radio links to other post offices (13.3). |
 | `route --via CALL --users-at CALL,…`, `routes` | Routes for a cut-off area (chapter 14). |
 | `lists`, `list --make ADDR --name NAME --owner ADDR,…`, `list --remove ADDR` | The lists: each one's name, owners, senders, members and gateways; make one with its first owners, or remove one (chapter 9). |
 | `trustees ADDR [--set ADDR,…]` | A role mailbox's trustees, said or named; `--set ""` names none (chapter 9). |
@@ -1758,3 +1786,4 @@ drawn by `tools/figures/server.py`; its screenshots of the desk are the user's m
 | 1.22.0 | 2026-12-25 | 13.1: a post office with no Internet known by the fingerprint of its key (`know --fingerprint`); DNS, once reached, confirms its keys or stops it. Chapter 21 says so. |
 | 1.23.0 | 2026-12-25 | 13.2: copies of recent mail kept at another post office, sealed to each user's devices (`held-copies --holder`, `hold-for --add`, RP-5 1.15.0 §6.12); chapter 21: both commands. |
 | 1.24.0 | 2026-12-25 | Chapter 9: trustees of a role mailbox, who make its volunteers' codes and revoke their credentials (`radiopost-po trustees`, the Accounts tab's **Trustees**); chapter 21 adds `trustees`. |
+| 1.25.0 | 2026-12-25 | 13.3 (new): radio links to other post offices (`radio-link`, `radio-links`): mail for a linked domain goes by email first and also to your gateway after 15 minutes. Chapter 21 says so. |
