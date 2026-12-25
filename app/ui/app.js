@@ -2090,7 +2090,34 @@ function showCallsigns(s) {
   $("callsign-add").hidden = !s.me || Boolean(s.shared);
   $("callsign-remove").hidden = chosen.id === 1 || (s.shared && !(s.signed_in && s.signed_in.user));
   $("callsign-tools").hidden = $("callsign-add").hidden && $("callsign-remove").hidden;
+  showSsids(s);
 }
+
+// the SSIDs this computer answers P2P calls at (wishlist W45), filled while not being edited
+let ssidsShown = null;
+function showSsids(s) {
+  $("ssids").hidden = !s.me || Boolean(s.shared);
+  const kept = (s.ssids || []).join(", ");
+  if (kept !== ssidsShown && document.activeElement !== $("ssids-text")) {
+    ssidsShown = kept;
+    $("ssids-text").value = kept;
+  }
+}
+
+$("ssids").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  try {
+    const r = await api("ssids", {answer_at: $("ssids-text").value});
+    ssidsShown = r.ssids.join(", ");
+    $("ssids-text").value = ssidsShown;
+    const listening = $("listen").getAttribute("aria-pressed") === "true";
+    toast(r.ssids.length
+      ? `P2P calls to ${r.ssids.join(", ")} are answered here${listening ? " once Listen starts again" : ""}.`
+      : "No SSIDs: P2P calls are answered at your callsigns alone.");
+  } catch (err) {
+    toast(err.message, true);
+  }
+});
 
 // what the page held of the callsign before: its application's state, the desk, a half-filled form
 function forgetCallsign() {

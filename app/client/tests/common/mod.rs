@@ -120,11 +120,33 @@ fn loopback_full(
     loopback_caps(dial_hz, call_timeout, modem, false)
 }
 
+/// The loopback adapter shared by several programs on each side (RP-4 §1.1), as Aether is: a
+/// callsign one holds is refused to the others `claimed`.
+pub fn loopback_shared() -> (Server, SocketAddr, SocketAddr) {
+    loopback_sharing(
+        None,
+        Duration::from_secs(10),
+        "the loopback adapter",
+        false,
+        true,
+    )
+}
+
 fn loopback_caps(
     dial_hz: Option<u64>,
     call_timeout: Duration,
     modem: &str,
     beacons: bool,
+) -> (Server, SocketAddr, SocketAddr) {
+    loopback_sharing(dial_hz, call_timeout, modem, beacons, false)
+}
+
+fn loopback_sharing(
+    dial_hz: Option<u64>,
+    call_timeout: Duration,
+    modem: &str,
+    beacons: bool,
+    shared: bool,
 ) -> (Server, SocketAddr, SocketAddr) {
     let caps = Caps {
         bandwidths: vec![500, 2300],
@@ -135,7 +157,7 @@ fn loopback_caps(
         busy: true,
         regulatory: false,
         max_queue: 65536,
-        shared: false,
+        shared,
         dial: dial_hz.is_some(),
         scan: false,
         call_s: false,
