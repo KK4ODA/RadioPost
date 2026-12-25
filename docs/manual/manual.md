@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.137.0 |
+| **Version** | 1.138.0 |
 | **Updated** | 2026-12-25 |
 | **Describes** | RadioPost 0.1.0-beta.85 |
 | **Licence** | CC BY 4.0 |
@@ -1332,6 +1332,8 @@ Click a message in the **Inbox** to read it.
   So its **Subject**, **Date** and **Time** stay the original's (sent as a form again, they would
   be your message's own), and the station it reaches shows it as text, not as a form. The labels
   go on the air too, so it takes a little longer than the form did.
+- **Save as email** saves it in your **Downloads** folder as an email file (`.eml`), for any mail
+  program to open ([Mail as files](#mail-as-files)).
 - **Print** prints it. To make a PDF, choose *Save as PDF* (on Windows, *Microsoft Print to
   PDF*) as the printer. A message prints as it shows, without the buttons. An ICS form prints as
   FEMA's paper form (ICS 202, 204, 205, 205A, 206, 208, 210, 211, 213, 213 RR and 214), its
@@ -2215,6 +2217,24 @@ their labels, and gives the form to any station that asks for it.
 ![Setup's Forms kept here: two forms of groups' own, each with Export and Remove, and Import a form](screens/client-forms-kept.png)
 
 *Figure 45. Forms kept here.*
+
+### Mail as files
+
+Your mail as email files (`.eml`), which any mail program opens: Thunderbird, Outlook, Apple Mail.
+Each message is written as the email your post office would make of it, with its files and the
+line RadioPost puts at the end of every email. A form is written as its text. RadioPost keeps its
+own copy of every message; these files are copies, for reading elsewhere and for backups.
+
+- **Export all mail** writes every message in your **Inbox**, **Sent** and **Outbox** to a new
+  folder in **Downloads**, named *RadioPost mail* and the date, with a folder for each. Each file
+  is named by the message's date and subject.
+- **Import email files…** reads `.eml` files in. Mail you sent goes to **Sent**, the rest to the
+  **Inbox**. A message RadioPost already holds is not read in twice: exported and imported again
+  on this computer, nothing changes. A reply still answers the message it answered when that
+  message is here, or is read in with it. A form comes back as its text, and the line at the end
+  of every email is taken off.
+
+To save one message, open it and click **Save as email** ([section 9](#9-reading-your-mail)).
 
 ### This device's key, Credential, Post offices trusted
 
@@ -4690,3 +4710,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.135.0 | 2026-12-25 | Section 12, *Copy of recent mail* (new Figure 40): a user chooses to have another post office keep their last seven days of mail, sealed to their devices. Section 14, *When your post office is down* (new Figure 48; later figures renumbered): the **Held at** folder, read with the existing credential, gone when the post office answers again. |
 | 1.136.0 | 2026-12-25 | Section 7: a photo attached is made a JPEG 640 pixels on its long side (**Send photos full size** keeps it as it is), and the composer and the outbox say how long they take on the air (wishlist W3). |
 | 1.137.0 | 2026-12-25 | Section 9: a reply the post office trimmed shows the message it answers, when this computer holds it (wishlist W4). |
+| 1.138.0 | 2026-12-25 | Setup, Mail as files, and the reader's Save as email: mail written as and read from `.eml` files (wishlist W5). |

@@ -43,6 +43,14 @@ unicode-normalization = "0.1"
 # the device grant as a QR code, for a phone to scan (RP-5 §6.10)
 qrcode = { version = "0.14", default-features = false }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+# mail as .eml files (wishlist W5): written and read as the post office writes and reads email
+# (RP-6 §3.1, §2.4), by its own code
+radiopost-postoffice = { path = "../../core/postoffice", optional = true }
+
+[features]
+# mail as .eml files (wishlist W5); the Android app, which has no panel, leaves it out
+default = ["eml"]
+eml = ["dep:radiopost-postoffice"]
 
 [dev-dependencies]
 radiopost-tester = { path = "../../core/tester" }
