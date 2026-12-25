@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Stable |
-| **Version** | 1.5.0 |
+| **Version** | 1.6.0 |
 | **Updated** | 2026-12-25 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
@@ -354,6 +354,10 @@ each it keeps what it found: the records, whether DNSSEC signed them, the info d
 operators accept a seen post office, or block it so that it is not offered again. A post office
 only seen is unknown (`unknown-post-office`), and its mail is ordinary email.
 
+**Known by fingerprint.** A post office that cannot reach the other's DNS may know it by the
+fingerprint of its key instead (§7.6). It then holds what it hears on the air in place of the DNS
+records, until DNS confirms or stops it.
+
 **Why an operator decides here.** A gateway trusts a post office it finds in DNS (§7.3), because
 the user who called is on the air, under their own licence. Mail at the door comes from the
 Internet, where anyone can publish a record. Knowing a post office takes its word that its users
@@ -383,6 +387,26 @@ A client that is given a key it found neither in DNS (§7.1) nor in an info docu
 user says it matches. A key kept so is trusted as one from DNS, for its own post office, until the
 client reaches DNS or the info document and finds the keys there. A client that cannot show the
 fingerprint MUST NOT keep the key.
+
+**A post office known by fingerprint.** Two post offices cut off from the Internet may still know
+each other (§7.5) and pass mail by radio. Their operators then exchange their keys'
+fingerprints another way, and each operator types the other's, with its domain. A post office known
+so:
+
+1. holds no key for it at first, so nothing of it is checked;
+2. keeps a key offered for that domain on the air only when the key's fingerprint is one
+   typed, or when an info document (§7.2) signed by a key it already holds lists the key; it
+   refuses every other key, and says so to its operators;
+3. trusts the keys it kept as keys from DNS, for that domain alone (§7.5);
+4. looks the domain up in DNS (§7.1) whenever it can, as for any post office it knows. When DNS
+   lists every key it kept, and at least one key it lists has a typed fingerprint, DNS **confirms**
+   them, and the domain is from then on known as by DNS. When DNS gives keys of which none matches,
+   the post office MUST stop: it checks nothing with that domain's keys, and keeps no key offered
+   for it, until its operators type the fingerprint again or forget the domain. It tells them so at
+   once (its health check fails). A domain with no API record, or DNS not reached, changes nothing.
+
+A post office its operators know by DNS is never also known by fingerprint: typing a fingerprint
+replaces what it held for the domain.
 
 Test vectors: `vectors/applications-radio.json`, `fingerprints`.
 
@@ -445,3 +469,4 @@ A serial MAY be dropped from the list once the credential it names has expired.
 | 1.3.0 | 2026-12-14 | §7.3: a client whose DNS gives no keys for its own post office may take them from the info document at the URL it enrolled at, anchored on the key that signed its credential, as a gateway does. From the FM trial of 2026-12-14, where DNS over HTTPS failed on one computer and a station of its own post office was refused `unknown-post-office`. MINOR, announced (RP-0 §8.4): nothing on the air or in the API changes. |
 | 1.4.0 | 2026-12-24 | §7.6: a key's fingerprint, and a client that keeps a key heard from a gateway only once its user has checked the fingerprint against a copy that came another way. For enrolling by radio (RP-3 1.2.0 §5.11; design `09-enrolling-by-radio.md`). Test vectors: `applications-radio.json`. MINOR, announced (RP-0 §8.4): nothing changes for a client that learns its keys from DNS. |
 | 1.5.0 | 2026-12-25 | §7.3: a client refreshes its own post office's keys at each contact: it follows a new key and drops one no longer listed, a revoked key included; without DNS, a new key once a renewal hands it a credential that key signed; a key its user added by hand stays. Until now a client never replaced a key it held. For key rotation (design `11-key-rotation.md`). MINOR, announced (RP-0 §8.4): a client that does not refresh works until its post office drops the old key. |
+| 1.6.0 | 2026-12-25 | §7.5, §7.6: a post office known by the fingerprint of its key, for two post offices cut off from the Internet that pass mail by radio: it keeps a key heard on the air only when the fingerprint matches or a key it holds signed it, and DNS, once reached, confirms the keys or stops the domain. MINOR, announced (RP-0 §8.4): nothing changes for a post office known by DNS. |

@@ -6316,6 +6316,17 @@ function postButton(text, title, body, sure) {
   return b;
 }
 
+// RP-1 §7.6: a post office known by fingerprint says what DNS made of the keys heard on the air
+function fetchedText(p) {
+  if (p.source === "fingerprint") {
+    const heard = p.keys_held ? `by fingerprint, ${p.keys_held} key${p.keys_held === 1 ? "" : "s"} heard on the air` : "by fingerprint, no key heard yet";
+    if (p.dns === "agrees") return `by DNS, ${p.found ? day(p.found) : "confirmed"}`;
+    if (p.dns === "differs") return "Stopped: its DNS gives other keys";
+    return p.dns === "none" ? `${heard}; not in DNS` : heard;
+  }
+  return p.found ? day(p.found) : p.typed ? "its key typed, not fetched yet" : "not yet";
+}
+
 async function renderOthers(given) {
   const v = given || await desk("GET", "/office/post-offices");
   const who = (p) => [p.operator, p.country].filter(Boolean).join(", ") || "\u2014";
@@ -6328,7 +6339,8 @@ async function renderOthers(given) {
   $("o-known").replaceChildren(...known.map((p) => el("tr", {},
     name(p, "The last fetch failed, and what was held is kept"),
     el("td", {"data-label": "Run by", text: who(p)}),
-    el("td", {"data-label": "Fetched", text: p.found ? day(p.found) : p.typed ? "its key typed, not fetched yet" : "not yet"}),
+    el("td", {"data-label": "Fetched", class: p.dns === "differs" ? "trouble" : "", text: fetchedText(p),
+      title: p.source === "fingerprint" ? `By fingerprint ${(p.fingerprints || []).join(", ")}` : ""}),
     el("td", {"data-label": "DNSSEC", text: signed(p)}),
     el("td", {class: "acts"},
       postButton("Forget", "Know it no more; it may be met and seen again", {forget: p.domain}, "Click again to forget it"),
@@ -6367,6 +6379,23 @@ async function knowPost() {
     await renderOthers(await desk("POST", "/office/post-offices", {accept: domain}));
     $("o-know").value = "";
     toast(`${domain} known: its records are being fetched`);
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+
+async function knowByFingerprint() {
+  const domain = $("o-know").value.trim().toLowerCase();
+  const fingerprints = $("o-know-fp").value.split(",").map((f) => f.trim()).filter(Boolean);
+  if (!domain || !fingerprints.length) {
+    toast("Type its domain above and the fingerprint of its key", true);
+    return;
+  }
+  try {
+    await renderOthers(await desk("POST", "/office/post-offices", {fingerprint: {domain, fingerprints}}));
+    $("o-know").value = "";
+    $("o-know-fp").value = "";
+    toast(`${domain} known by fingerprint: its keys are kept when its station sends them and they match`);
   } catch (e) {
     toast(e.message, true);
   }
@@ -8157,6 +8186,7 @@ function wire() {
   }
   $("o-filter").addEventListener("input", drawAccounts);
   $("o-know-add").addEventListener("click", knowPost);
+  $("o-know-fp-add").addEventListener("click", knowByFingerprint);
   $("o-know").addEventListener("keydown", (e) => { if (e.key === "Enter") knowPost(); });
   $("o-know-fetch").addEventListener("click", () => decidePost({refresh: true}));
   $("o-code").addEventListener("submit", makeCode);

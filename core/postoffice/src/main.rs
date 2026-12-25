@@ -43,6 +43,11 @@ usage: radiopost-po --dir DIR COMMAND
   know --domain D --public KEY [--api URL] [--not-before T --not-after T]
                      know one by a key typed here, for one not in DNS yet (restart to take
                      effect); what is fetched of it later serves first
+  know --domain D --fingerprint \"XXXX XXXX XXXX XXXX[, ...]\"
+                     know one by the fingerprint of its key (RP-1 §7.6), read from its station
+                     card or heard on a voice net: its keys come on the air when the stations
+                     talk and are kept only when they match; DNS, when it is reached, confirms
+                     them or stops it
   post-offices [--block D | --unblock D | --forget D | --refresh]
                      the post offices known, seen (met, and not known) and blocked; block one,
                      unblock it, forget one known, or fetch the known ones again
@@ -516,6 +521,9 @@ fn know(files: &Files, a: &Args) -> Result<(), String> {
     if a.has("--public") {
         return know_typed(files, a, &domain);
     }
+    if a.has("--fingerprint") {
+        return know_fingerprint(files, a, &domain);
+    }
     let settings = files.settings()?;
     let resolver = a
         .one("--resolver")
@@ -597,6 +605,27 @@ fn post_offices(files: &Files, a: &Args) -> Result<(), String> {
         let error = k["error"]
             .as_str()
             .map_or_else(String::new, |e| format!("  last try failed: {e}"));
+        if k["source"] == "fingerprint" {
+            let dns = match k["dns"].as_str() {
+                Some("agrees") => "confirmed by DNS",
+                Some("differs") => "STOPPED: DNS gives other keys",
+                Some("none") => "not in DNS",
+                _ => "DNS not reached",
+            };
+            println!(
+                "  {}  by fingerprint {}  {} key(s) heard on the air  {dns}{error}",
+                k["domain"].as_str().unwrap_or(""),
+                k["fingerprints"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Json::as_str)
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                k["keys_held"].as_u64().unwrap_or(0),
+            );
+            continue;
+        }
         println!(
             "  {}  {}  fetched {}{error}",
             k["domain"].as_str().unwrap_or(""),
@@ -633,6 +662,52 @@ fn post_offices(files: &Files, a: &Args) -> Result<(), String> {
         } else {
             blocked.join(", ")
         }
+    );
+    Ok(())
+}
+
+/// `know --fingerprint`: another post office known by the fingerprints of its keys (RP-1 §7.6).
+fn know_fingerprint(files: &Files, a: &Args, domain: &str) -> Result<(), String> {
+    let typed: Vec<String> = a
+        .need("--fingerprint")?
+        .split(',')
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .map(str::to_owned)
+        .collect();
+    let fingerprints: Vec<String> = typed
+        .iter()
+        .filter_map(|t| known::fingerprint_of(t))
+        .collect();
+    if fingerprints.is_empty() || fingerprints.len() != typed.len() {
+        return Err(
+            "--fingerprint takes 16 hex digits a key, as the station card prints them".into(),
+        );
+    }
+    let body = json!({"fingerprint": {"domain": domain, "fingerprints": fingerprints}});
+    match admin(files, "POST", "/post-offices", &body) {
+        Ok(_) => {}
+        Err(e) if e.starts_with("the post office is not running") => {
+            let mut settings = files.settings()?;
+            settings
+                .known
+                .retain(|k| k.get("domain").and_then(Json::as_str) != Some(domain));
+            settings
+                .known
+                .push(json!({"domain": domain, "source": "fingerprint",
+                "fingerprints": fingerprints, "keys": []}));
+            settings.blocked.retain(|b| b != domain);
+            files.write(
+                "config.json",
+                &serde_json::to_string_pretty(&settings).map_err(|e| e.to_string())?,
+            )?;
+        }
+        Err(e) => return Err(e),
+    }
+    println!(
+        "{domain} known by fingerprint {}. Its keys are kept when its station sends them on the \
+         air and they match.",
+        fingerprints.join(", ")
     );
     Ok(())
 }
@@ -1170,10 +1245,11 @@ fn key_command(files: &Files, a: &Args) -> Result<(), String> {
         };
         if k["signing"].as_bool() == Some(true) {
             println!(
-                "key {}  signs now  valid {} to {}",
+                "key {}  signs now  valid {} to {}  fingerprint {}",
                 k["kid"].as_str().unwrap_or("?"),
                 day("not_before"),
-                day("not_after")
+                day("not_after"),
+                k["fingerprint"].as_str().unwrap_or("?")
             );
         } else {
             println!(

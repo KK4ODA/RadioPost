@@ -114,6 +114,107 @@ pub struct Fetched {
     pub tried: u64,
     /// Why the last try failed, when it did.
     pub error: Option<String>,
+    /// For a post office known by fingerprint (RP-1 §7.6), what its DNS last said of the keys held
+    /// for it: `agrees` (they are listed), `differs` (others are: nothing is checked with its keys
+    /// until its operators decide), or `none` (its domain has no records). None until DNS answers.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dns: Option<String>,
+}
+
+/// How a known post office's keys came, as `config.json`'s `known` entry says in `source`: `dns`
+/// (the default: fetched from DNS and its info document), `typed` (keys typed with
+/// `know --public`), or `fingerprint` (keys heard on the air and kept only when one of the
+/// entry's typed `fingerprints` matches, RP-1 §7.6).
+#[must_use]
+pub fn source_of(entry: &Json) -> &str {
+    match entry.get("source").and_then(Json::as_str) {
+        Some(s) => s,
+        None if entry["keys"].as_array().is_some_and(|k| !k.is_empty()) => "typed",
+        None => "dns",
+    }
+}
+
+/// RP-1 §7.6: a fingerprint as typed, with any spaces, hyphens or capitals, written as the spec
+/// writes it (`fbbd 5f5c 4b59 770c`); none when it is not 16 hex digits.
+#[must_use]
+pub fn fingerprint_of(text: &str) -> Option<String> {
+    let digits: String = text
+        .chars()
+        .filter(|c| !c.is_whitespace() && *c != '-' && *c != ':')
+        .map(|c| c.to_ascii_lowercase())
+        .collect();
+    if digits.len() != 16 || !digits.chars().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    Some(
+        (0..4)
+            .map(|i| &digits[i * 4..i * 4 + 4])
+            .collect::<Vec<_>>()
+            .join(" "),
+    )
+}
+
+/// RP-1 §7.6: the keys offered whose fingerprint is one of those typed.
+#[must_use]
+pub fn kept_by_fingerprint(fingerprints: &[String], offered: &[[u8; 32]]) -> Vec<[u8; 32]> {
+    offered
+        .iter()
+        .filter(|k| fingerprints.contains(&crypto::fingerprint(k)))
+        .copied()
+        .collect()
+}
+
+/// RP-1 §7.6: what DNS says of a post office known by fingerprint, from the keys RP-1 §7.2 accepts
+/// for it there (`in_dns`). `none` when it gives none; `agrees` when it lists every key held and,
+/// if none is held yet, one with a fingerprint typed; `differs` otherwise.
+#[must_use]
+pub fn dns_verdict(
+    fingerprints: &[String],
+    held: &[[u8; 32]],
+    in_dns: &[[u8; 32]],
+) -> &'static str {
+    if in_dns.is_empty() {
+        return "none";
+    }
+    let listed = held.iter().all(|k| in_dns.contains(k));
+    let checked = !held.is_empty() || !kept_by_fingerprint(fingerprints, in_dns).is_empty();
+    if listed && checked {
+        "agrees"
+    } else {
+        "differs"
+    }
+}
+
+/// The 32-byte keys of a `known` entry's `keys`.
+#[must_use]
+pub fn entry_keys(entry: &Json) -> Vec<[u8; 32]> {
+    entry["keys"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|k| base64url::decode(k["public"].as_str()?)?.try_into().ok())
+        .collect()
+}
+
+/// The fingerprints typed for a `known` entry.
+#[must_use]
+pub fn entry_fingerprints(entry: &Json) -> Vec<String> {
+    entry["fingerprints"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|f| fingerprint_of(f.as_str()?))
+        .collect()
+}
+
+/// What became of keys offered on the air for a post office known by fingerprint.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Offered {
+    /// Keys kept now (new ones only).
+    pub kept: usize,
+    /// Keys refused: no typed fingerprint matches, and no info document signed by a key held lists
+    /// them.
+    pub refused: usize,
 }
 
 /// A post office met and not known (RP-1 §7.5).
@@ -151,6 +252,12 @@ pub enum Lookup {
         /// The domains its list of post offices names.
         listed: Vec<String>,
     },
+}
+
+/// A key as a `known` entry keeps it: its ID, the key, and no validity period.
+fn key_json(public: &[u8; 32]) -> Json {
+    json!({"kid": radiopost::cbor::hex(&crypto::kid(public)), "public": base64url::encode(public),
+           "not_before": 0, "not_after": u64::MAX})
 }
 
 pub(crate) fn unhex(text: &str) -> Option<Vec<u8>> {
@@ -516,8 +623,55 @@ impl Running {
     /// Fetches a known post office now, and keeps what was found when it is whole; otherwise
     /// keeps what it held and says why (RP-1 §7.5). The post offices its list names are met.
     pub fn refresh(&self, domain: &str) {
-        let at = now();
-        match fetch(&self.resolver(), domain, at) {
+        let lookup = fetch(&self.resolver(), domain, now());
+        self.answered(domain, lookup);
+        self.refresh_list(domain);
+    }
+
+    /// What a lookup of a known post office gave, kept (RP-1 §7.5). For one known by fingerprint
+    /// (§7.6), DNS confirms the keys held or stops it: keys of its own are taken from DNS only
+    /// when they list every key held.
+    pub fn answered(&self, domain: &str, lookup: Lookup) {
+        let entry = self.known_entry(domain);
+        if entry
+            .as_ref()
+            .is_some_and(|e| source_of(e) == "fingerprint")
+        {
+            let entry = entry.unwrap_or_default();
+            let in_dns: Vec<[u8; 32]> = match &lookup {
+                Lookup::Failed(_) | Lookup::NoRecord => Vec::new(),
+                Lookup::Found { found, .. } => {
+                    found.trust_keys().iter().map(|k| k.public).collect()
+                }
+            };
+            if !matches!(lookup, Lookup::Failed(_)) {
+                let verdict =
+                    dns_verdict(&entry_fingerprints(&entry), &entry_keys(&entry), &in_dns);
+                let before = self.set_dns(domain, verdict);
+                if verdict == "differs" && before.as_deref() != Some("differs") {
+                    eprintln!(
+                        "radiopost-po: {domain}: DNS gives other keys than those held by \
+                         fingerprint; nothing is checked with its keys until its operators decide \
+                         (RP-1 §7.6)"
+                    );
+                }
+                if verdict != "agrees" {
+                    if verdict == "none" {
+                        let mut office = self.office();
+                        let e = office
+                            .state
+                            .post_offices
+                            .entry(domain.to_owned())
+                            .or_default();
+                        e.tried = now();
+                        e.error = None;
+                        self.save(&office);
+                    }
+                    return;
+                }
+            }
+        }
+        match lookup {
             Lookup::Found {
                 found,
                 error: None,
@@ -533,7 +687,163 @@ impl Running {
             Lookup::NoRecord => self.not_learned(domain, "no API record in DNS (RP-1 §7.1)"),
             Lookup::Failed(e) => self.not_learned(domain, &format!("DNS did not answer: {e}")),
         }
-        self.refresh_list(domain);
+    }
+
+    /// The `known` entry its operators typed for `domain`, when it is known.
+    fn known_entry(&self, domain: &str) -> Option<Json> {
+        self.settings()
+            .known
+            .iter()
+            .find(|k| k["domain"].as_str().map(str::to_lowercase).as_deref() == Some(domain))
+            .cloned()
+    }
+
+    /// Keeps what DNS said of a post office known by fingerprint; returns what it said before.
+    fn set_dns(&self, domain: &str, verdict: &str) -> Option<String> {
+        let mut office = self.office();
+        let e = office
+            .state
+            .post_offices
+            .entry(domain.to_owned())
+            .or_default();
+        let before = e.dns.replace(verdict.to_owned());
+        self.save(&office);
+        before
+    }
+
+    /// RP-1 §7.6: another post office known by fingerprints its operator read from a card or heard
+    /// on a voice net, typed here. Its keys come on the air (RP-3 `keys`) and are kept only when
+    /// one of these matches; keys already held that still match are kept. Returns what was done,
+    /// for the log.
+    ///
+    /// # Errors
+    ///
+    /// 400 for a domain that is not one or is its own, or no fingerprint that reads as one; 500
+    /// when `config.json` could not be written.
+    pub fn know_by_fingerprint(&self, domain: &str, typed: &[String]) -> Result<String, u16> {
+        let domain = domain.trim().trim_end_matches('.').to_lowercase();
+        let fingerprints: Vec<String> = typed.iter().filter_map(|f| fingerprint_of(f)).collect();
+        if !is_domain(&domain)
+            || fingerprints.is_empty()
+            || fingerprints.len() != typed.len()
+            || self
+                .settings()
+                .domains
+                .iter()
+                .any(|d| d.eq_ignore_ascii_case(&domain))
+        {
+            return Err(400);
+        }
+        let held = self
+            .known_entry(&domain)
+            .map(|e| kept_by_fingerprint(&fingerprints, &entry_keys(&e)))
+            .unwrap_or_default();
+        let entry = json!({"domain": domain, "source": "fingerprint",
+            "fingerprints": fingerprints, "keys": held.iter().map(key_json).collect::<Vec<_>>()});
+        self.change_settings(|s| {
+            s.blocked.retain(|b| b != &domain);
+            s.known
+                .retain(|k| k["domain"].as_str().map(str::to_lowercase) != Some(domain.clone()));
+            s.known.push(entry);
+        })
+        .map_err(|e| {
+            eprintln!("radiopost-po: cannot save config.json: {e}");
+            500u16
+        })?;
+        let mut office = self.office();
+        office.state.seen.remove(&domain);
+        office.state.post_offices.remove(&domain);
+        office.state.listed.remove(&domain);
+        self.save(&office);
+        Ok(format!("{domain}: known by fingerprint"))
+    }
+
+    /// RP-1 §7.6: keys a post office known by fingerprint sent on the air (RP-3 `keys`), with its
+    /// info document when it sent one. A key is kept when a typed fingerprint matches it, or when
+    /// the info document, signed by a key held, lists it (RP-1 §7.2: a key it rotated while off
+    /// the Internet). Nothing is kept while its DNS gives other keys, and a post office known
+    /// another way keeps the keys DNS gives it.
+    ///
+    /// # Errors
+    ///
+    /// 404 for a post office it does not know; 500 when `config.json` could not be written.
+    pub fn offered_keys(
+        &self,
+        domain: &str,
+        offered: &[[u8; 32]],
+        info: Option<&str>,
+    ) -> Result<Offered, u16> {
+        let domain = domain.to_lowercase();
+        let entry = self.known_entry(&domain).ok_or(404u16)?;
+        let mut unique: Vec<[u8; 32]> = Vec::new();
+        for k in offered {
+            if !unique.contains(k) {
+                unique.push(*k);
+            }
+        }
+        let held = entry_keys(&entry);
+        let fresh: Vec<[u8; 32]> = unique.into_iter().filter(|k| !held.contains(k)).collect();
+        let stopped = self
+            .office()
+            .state
+            .post_offices
+            .get(&domain)
+            .and_then(|f| f.dns.as_deref())
+            == Some("differs");
+        if source_of(&entry) != "fingerprint" || stopped {
+            return Ok(Offered {
+                kept: 0,
+                refused: fresh.len(),
+            });
+        }
+        let by_fingerprint = kept_by_fingerprint(&entry_fingerprints(&entry), &fresh);
+        let held_map: HashMap<String, [u8; 32]> = held
+            .iter()
+            .map(|k| (radiopost::cbor::hex(&crypto::kid(k)), *k))
+            .collect();
+        let by_info: Vec<[u8; 32]> = if held.is_empty() {
+            Vec::new()
+        } else {
+            jws::accepted_keys(&held_map, info)
+                .into_values()
+                .filter(|k| fresh.contains(k))
+                .collect()
+        };
+        let kept: Vec<[u8; 32]> = fresh
+            .iter()
+            .filter(|k| by_fingerprint.contains(k) || by_info.contains(k))
+            .copied()
+            .collect();
+        let refused = fresh.len() - kept.len();
+        if refused > 0 {
+            eprintln!(
+                "radiopost-po: {domain}: {refused} key(s) heard on the air match no fingerprint \
+                 typed for it: refused (RP-1 §7.6)"
+            );
+        }
+        if !kept.is_empty() {
+            self.change_settings(|s| {
+                if let Some(e) = s.known.iter_mut().find(|k| {
+                    k["domain"].as_str().map(str::to_lowercase).as_deref() == Some(&domain)
+                }) {
+                    let mut keys = e["keys"].as_array().cloned().unwrap_or_default();
+                    keys.extend(kept.iter().map(key_json));
+                    e["keys"] = Json::Array(keys);
+                }
+            })
+            .map_err(|e| {
+                eprintln!("radiopost-po: cannot save config.json: {e}");
+                500u16
+            })?;
+            eprintln!(
+                "radiopost-po: {domain}: {} key(s) heard on the air kept by fingerprint (RP-1 §7.6)",
+                kept.len()
+            );
+        }
+        Ok(Offered {
+            kept: kept.len(),
+            refused,
+        })
     }
 
     /// RP-5 §4.4, §5.8: a known post office's gateway list, fetched at its API and checked with
@@ -684,10 +994,19 @@ impl Running {
                 entry["domain"] = json!(d);
                 entry["tried"] = json!(fetched.tried);
                 entry["error"] = json!(fetched.error);
-                entry["typed"] = json!(settings.known.iter().any(|k| {
-                    k["domain"].as_str() == Some(d)
-                        && k["keys"].as_array().is_some_and(|a| !a.is_empty())
-                }));
+                let typed = settings
+                    .known
+                    .iter()
+                    .find(|k| k["domain"].as_str().map(str::to_lowercase).as_deref() == Some(d));
+                let source = typed.map_or("dns", source_of);
+                entry["typed"] = json!(source == "typed");
+                entry["source"] = json!(source);
+                entry["dns"] = json!(fetched.dns);
+                if source == "fingerprint" {
+                    let t = typed.cloned().unwrap_or_default();
+                    entry["fingerprints"] = json!(entry_fingerprints(&t));
+                    entry["keys_held"] = json!(entry_keys(&t).len());
+                }
                 entry["gateways"] = json!(office.state.listed.get(d).map(|l| l.gateways.len()));
                 entry
             })
@@ -855,5 +1174,36 @@ mod tests {
             .map(|(a, b)| (a.to_owned(), b.to_owned()))
             .collect();
         assert!(assemble("hampost.org", &[key], false, None, None, 1).is_none());
+    }
+
+    #[test]
+    fn a_fingerprint_is_read_however_it_was_typed() {
+        let k = [9u8; 32];
+        let printed = crypto::fingerprint(&k);
+        assert_eq!(fingerprint_of(&printed).as_deref(), Some(printed.as_str()));
+        assert_eq!(
+            fingerprint_of(&printed.to_uppercase().replace(' ', "-")).as_deref(),
+            Some(printed.as_str())
+        );
+        assert_eq!(
+            fingerprint_of(&printed.replace(' ', "")).as_deref(),
+            Some(printed.as_str())
+        );
+        assert_eq!(fingerprint_of("fbbd 5f5c 4b59"), None);
+        assert_eq!(fingerprint_of("fbbd 5f5c 4b59 770g"), None);
+        assert_eq!(fingerprint_of("fbbd 5f5c 4b59 770c 00"), None);
+    }
+
+    #[test]
+    fn dns_confirms_the_keys_held_or_stops_them() {
+        let (held, other) = ([9u8; 32], [8u8; 32]);
+        let typed = vec![crypto::fingerprint(&held)];
+        assert_eq!(dns_verdict(&typed, &[held], &[]), "none");
+        assert_eq!(dns_verdict(&typed, &[held], &[held]), "agrees");
+        assert_eq!(dns_verdict(&typed, &[held], &[held, other]), "agrees");
+        assert_eq!(dns_verdict(&typed, &[held], &[other]), "differs");
+        // nothing heard yet: DNS must give a key with a fingerprint typed
+        assert_eq!(dns_verdict(&typed, &[], &[held]), "agrees");
+        assert_eq!(dns_verdict(&typed, &[], &[other]), "differs");
     }
 }
