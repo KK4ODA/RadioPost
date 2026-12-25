@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.24.0 |
+| **Version** | 1.25.0 |
 | **Updated** | 2026-12-25 |
 | **Describes** | RadioPost 0.1.0-beta.85 |
 | **Licence** | CC BY 4.0 |
@@ -983,8 +983,14 @@ stays in the outgoing mail: whichever road delivers it first takes it off both. 
 users sent by radio goes this way. `outgoing` lists what was handed over under `relayed`. Your gateway calls the
 partner in each of its windows, even with nothing to send.
 
-The session itself (the two gateways exchanging the mail) is being built: until it is, mail
-handed to the gateway waits there.
+Mail from the other post office reaches yours through your gateway, or over the Internet signed
+with the other post office's key. Your post office files it only after it checks the sender's signed
+proof, as it checks a user's at a gateway, and only for your own accounts: a recipient elsewhere
+(a Gmail address, say) is left to the other post office. A message that arrives by both roads, by
+email and by radio, is filed once.
+
+The gateway's side of the session (the two gateways calling and exchanging the mail) is being
+built: until it is, mail handed to the gateway waits there.
 
 ## 14. Routes for a cut-off area
 
@@ -1768,3 +1774,4 @@ drawn by `tools/figures/server.py`; its screenshots of the desk are the user's m
 | 1.22.0 | 2026-12-25 | 13.1: a post office with no Internet known by the fingerprint of its key (`know --fingerprint`); DNS, once reached, confirms its keys or stops it. Chapter 21 says so. |
 | 1.23.0 | 2026-12-25 | 13.2: copies of recent mail kept at another post office, sealed to each user's devices (`held-copies --holder`, `hold-for --add`, RP-5 1.15.0 §6.12); chapter 21: both commands. |
 | 1.24.0 | 2026-12-25 | 13.3 (new): radio links to other post offices (`radio-link`, `radio-links`): mail for a linked domain goes by email first and also to your gateway after 15 minutes. Chapter 21 says so. |
+| 1.25.0 | 2026-12-25 | 13.3: what your post office checks in mail from a linked post office (the sender's proof, your own accounts only) and that mail arriving by both email and radio is filed once. |
