@@ -4,6 +4,7 @@
 //! and a domain's post office found in DNS (RP-1 §7.1) by DNS over HTTPS.
 
 pub mod near;
+pub mod passcode;
 pub mod sealing;
 
 use std::collections::HashMap;

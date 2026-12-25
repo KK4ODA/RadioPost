@@ -35,6 +35,7 @@
 /// its window say, dated, and any panic.
 pub const LOG_FILE: &str = "radiopost.log";
 
+pub mod accounts;
 pub mod addresses;
 pub mod alerts;
 pub mod backups;

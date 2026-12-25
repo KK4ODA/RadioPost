@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.125.0 |
+| **Version** | 1.126.0 |
 | **Updated** | 2026-12-24 |
 | **Describes** | RadioPost 0.1.0-beta.82 |
 | **Licence** | CC BY 4.0 |
@@ -3468,6 +3468,30 @@ When you make the station, **Start the station when this computer starts** (in t
 ticked: the computer then starts RadioPost Gateway when you sign in, and it answers, so the station
 comes back by itself after a power cut. It is Setup's **Start with the computer**.
 
+**Users reading their mail at the station's computer.** A user with no computer of their own can
+read their mail in the RadioPost app on the station's computer. First, in the app's Setup, turn on
+**Share this computer**: click **Share this computer…**, type a passcode for each callsign on this
+computer, twice (six characters at least), and click **Share this computer**. From then on the app
+opens on *Who is using RadioPost?*: each person clicks their own account and types its passcode,
+the operator included. Signed in, the app shows that account only, with no list of callsigns at
+the top. **Sign out** at the top hands the computer to the next person; ten minutes with nothing
+clicked or typed signs out by itself.
+
+To add a user, make a code for them in the **Users** box as for anyone else. Then, at the station's
+computer, click **Add a user here** (on *Who is using RadioPost?*, or in Setup's **Share this
+computer** box) and type their **Name**, **Callsign**, **Address** and **Code**, and a **Passcode**
+of their choosing, twice. The account gets a key of its own, made on this computer and enrolled at
+the station's post office, and its own address list. A user added this way calls the station's
+gateway over its local link with no radio, as a laptop on the Wi-Fi does; the post office desk,
+alerts and backups are the operator's alone.
+
+Each account's key is kept sealed with its passcode, so nobody at the program can read or send as
+another account. The passcode does not hide mail from someone who reads this computer's files
+directly. Five wrong passcodes in a row make the app wait 30 seconds before it takes another try,
+and longer after more. Nobody can recover a forgotten passcode: revoke that user's device in the
+**Users** box, make them a new code and add them again. **Stop sharing…** asks every account's
+passcode and puts the computer back as it was.
+
 ## 22. Partners: forwarding by radio
 
 A partner is another gateway, named by its callsign, that this one can reach by radio. While this
@@ -4495,3 +4519,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.123.0 | 2026-12-24 | Section 21: the **Backups** box of the station's Users page, **Restore a station from a backup**, and **Start the station when this computer starts**. Section 18 and section 19, *Left on its own*: Setup's **Start with the computer**. Figure 48 retaken. |
 | 1.124.0 | 2026-12-24 | Section 5.7: **A station near me** in Getting started. Section 21: a station is named `radiopost-station.local` unless the operator types another, and announces itself on its networks. Figure 4 retaken. |
 | 1.125.0 | 2026-12-24 | Section 21: a station's gateway answers its local link on the station's Wi-Fi (port 8623), and a laptop there calls it with no radio. Section 5.7 points to it. |
+| 1.126.0 | 2026-12-24 | Section 21, *Users reading their mail at the station's computer*: Setup's **Share this computer**, *Who is using RadioPost?* with a passcode for each account, **Sign out**, **Add a user here**, and what a passcode protects. |

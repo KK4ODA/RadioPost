@@ -847,3 +847,15 @@ ul.checks li .fix { display: block; color: var(--muted); font-size: 13px; }
 
 /* the device grant's QR code: its own pixels, never smoothed, at most a phone's reach across */
 .grant-qr { display: block; width: 216px; height: auto; image-rendering: pixelated; margin: 0.5rem 0; }
+
+/* the shared computer's sign-in (design 10 §13) */
+.signin { position: fixed; inset: 0; z-index: 50; background: var(--bg); overflow: auto;
+          display: flex; justify-content: center; align-items: flex-start; padding: 8vh 16px; }
+.signin[hidden] { display: none; }
+.signin-box { width: min(440px, 100%); display: flex; flex-direction: column; gap: 12px; }
+.signin-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.signin-list button { width: 100%; text-align: left; padding: 10px 12px; }
+.signin-list .sub { color: var(--muted); font-size: 0.9em; margin-left: 8px; }
+.signin-who { font-weight: 600; margin: 0 0 8px; }
+#sign-out { margin-left: 8px; }
+#share-codes label { display: block; }
