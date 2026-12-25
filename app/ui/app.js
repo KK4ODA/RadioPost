@@ -123,13 +123,15 @@ function when(seconds) {
 
 function show(view) {
   for (const id of ["list-view", "waiting-view", "gateways-view", "addresses-view", "alerts-view",
-                    "reports-view", "reader", "composer", "setup", "start", "office"]) {
+                    "reports-view", "held-view", "reader", "composer", "setup", "start",
+                    "office"]) {
     $(id).hidden = id !== view;
   }
   // a circle's keyword shown stays shown only while Alerts and reports is
   if (view !== "alerts-view") shownKeywords.clear();
   // the usual gateways are read afresh each time, for the callsign in use now
   if (view === "setup") {
+    loadHeldSetup();
     loadUsual();
     loadPlaces(true);
     loadTerrainSetup();
@@ -2478,6 +2480,77 @@ async function openWaiting() {
   show("waiting-view");
 }
 
+// -- copies of recent mail held at another post office (RP-5 §6.12) ----------------------------
+
+let heldData = null;
+const HELD_EVERY_MS = 5 * 60 * 1000;
+
+// The folder shows only while the user's own post office does not answer; nothing is merged.
+async function checkHeld() {
+  try {
+    heldData = await api("held");
+  } catch {
+    heldData = null;
+  }
+  const showing = Boolean(heldData && !heldData.home && heldData.holder);
+  $("held-folder").hidden = !showing;
+  if (showing) {
+    $("held-name").textContent = `Held at ${heldData.holder}`;
+    $("n-held").textContent = (heldData.held || []).length || "";
+  } else if (folder === "held") {
+    openFolder("inbox");
+  }
+}
+
+function openHeld() {
+  folder = "held";
+  markFolder("held");
+  const d = heldData || {};
+  $("held-title").textContent = `Held at ${d.holder || "another post office"}`;
+  $("held-note").textContent = d.held
+    ? `Your post office does not answer (${d.home_said || "no answer"}). These copies of your last `
+      + `days' mail come from ${d.holder}, opened with this device's key. They go when your post `
+      + "office answers again; your mailbox kept its own mail."
+    : `${d.said || "Nothing could be read from the holder."}`;
+  $("held-text").hidden = true;
+  $("held-rows").replaceChildren(...(d.held || []).map((m) => {
+    const tr = document.createElement("tr");
+    for (const text of [m.from, m.subject || "(no subject)", when(m.received)]) {
+      const td = document.createElement("td");
+      td.textContent = text;
+      tr.append(td);
+    }
+    tr.addEventListener("click", () => {
+      $("held-text").textContent = `From: ${m.from}\nTo: ${m.to}\nDate: ${m.date}\n`
+        + `Subject: ${m.subject}\n\n${m.text}`;
+      $("held-text").hidden = false;
+    });
+    return tr;
+  }));
+  show("held-view");
+}
+
+const HELD_WORDS = {
+  off: "Off.",
+  on: "On: copies are kept.",
+  waiting: "On: waiting for the other post office's next hourly visit.",
+  refused: "Refused: the other post office has no room for more accounts. Your operator can ask it for more.",
+  unavailable: "Your post office's operator has named no other post office to keep copies.",
+};
+
+async function loadHeldSetup() {
+  try {
+    const s = await api("held-copies");
+    $("held-card").hidden = false;
+    $("held-holder").textContent = s.holder || "another post office";
+    $("held-on").checked = Boolean(s.on);
+    $("held-on").disabled = !s.holder;
+    $("held-state").textContent = HELD_WORDS[s.state] || s.state;
+  } catch (e) {
+    $("held-state").textContent = e.message;
+  }
+}
+
 // -- the Gateways page (choosing a gateway, §16.1): its views, and the marks laid over the lists --
 
 let gatewaysData = null;
@@ -3605,6 +3678,7 @@ function rowActions(m, name) {
 
 async function openFolder(name) {
   if (name === "waiting") return openWaiting();
+  if (name === "held") return openHeld();
   if (name === "addresses") return openAddresses();
   if (name === "alerts") return openAlerts();
   if (name === "reports") return openReports();
@@ -7978,6 +8052,17 @@ function wire() {
   for (const b of document.querySelectorAll("[data-folder]")) {
     b.addEventListener("click", () => openFolder(b.dataset.folder));
   }
+  $("held-on").addEventListener("change", async () => {
+    try {
+      const s = await api("held-copies", {on: $("held-on").checked});
+      $("held-state").textContent = HELD_WORDS[s.state] || s.state;
+    } catch (e) {
+      $("held-on").checked = !$("held-on").checked;
+      toast(e.message, true);
+    }
+  });
+  checkHeld();
+  setInterval(checkHeld, HELD_EVERY_MS);
   $("write").addEventListener("click", () => {
     if (popOut({})) return;
     // a reply left half written stays; a new message starts empty

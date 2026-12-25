@@ -703,6 +703,22 @@ REPORTS.splice(1, 0, {id: "c4d2e19a7b30f566", folder: "circle", out: true, state
 const REPEATING = {circle: "Riverside net", to: null, template: fpOf("position-report"), every_s: 900,
                    next_at: T + 600, until: T + 4 * 3600 - 300};
 
+// copies of recent mail held at another post office (RP-5 §6.12): the user's state, and the
+// folder while the home post office does not answer
+const HELD_STATE = {holder: "hampost.org", holder_api: "https://po.hampost.org/rp/v1", on: true,
+                    state: "on", keep_days: 7, keep_mb: 50, asked_at: T - 1200};
+const HELD_AWAY = {home: false, home_said: "the post office: unreachable", holder: "hampost.org",
+  answered_at: T - 2400, held: [
+    {id: "a1", received: T - 86400 * 2, from: "Riverside ARES <ares@riverside.example>",
+     to: "n0call@radiopost.org", subject: "Net tonight moved to 3.590 MHz",
+     date: new Date((T - 86400 * 2) * 1000).toUTCString(), text: "The net meets at 8 pm on 3.590 MHz.\n"},
+    {id: "a2", received: T - 86400, from: "Maria Lopez <maria@example.com>",
+     to: "n0call@radiopost.org", subject: "Shelter supplies",
+     date: new Date((T - 86400) * 1000).toUTCString(), text: "Cots arrive at the school by noon.\n"},
+    {id: "a3", received: T - 5400, from: "jim@hampost.org", to: "n0call@radiopost.org",
+     subject: "Road closures", date: new Date((T - 5400) * 1000).toUTCString(),
+     text: "Route 9 is closed north of the bridge.\n"}]};
+
 // a form's position field, filled from the GPS in use (/api/form-position), and what it goes as
 const FORM_POSITION = {text: "33.78123, -84.38765", says: "From the GPS, 4 s ago."};
 const FORM_POSITION_SHOWN = {value: [337812300, -843876500], shown: "33.78123, -84.38765 (EM73ts)"};
@@ -757,6 +773,8 @@ function clientApi(world) {
       case "forget": return FORGET;
       case "settings": return {usual_gateways: ["KK4ODA-1"], radio_skips_read: false};
       case "accept": return {entries: ["maria@example.com", "jim@hampost.org", "@hampost.org"]};
+      case "held-copies": return HELD_STATE;
+      case "held": return world.homeAway ? HELD_AWAY : {home: true, state: HELD_STATE};
       case "addresses": return {entries: ADDRESSES};
       case "lists": return body && body.who ? LIST_WHO
         : {lists: LISTS, fetched: T - 3600, me: ME.address};
@@ -1034,7 +1052,7 @@ function clientWorld(over = {}) {
           hf: over.hf || false, called: over.called || false,
           alerts: over.alerts || ALERT_LOG, formsKept: over.formsKept || false,
           repeat: over.repeat || false, aether: over.aether || null,
-          noPlace: over.noPlace || false};
+          noPlace: over.noPlace || false, homeAway: over.homeAway || false};
 }
 
 // the desk on one tab, as KK4ODA, an operator of radiopost.org
@@ -1643,6 +1661,27 @@ const SHOTS = {
     await page.waitForTimeout(400);
     await page.evaluate(() => document.getElementById("terrain-setup").scrollIntoView());
     await shot(page, "client-terrain-setup", "#terrain-setup");
+    await context.close();
+  },
+
+  async "client-held-setup"(browser) {
+    const {page, context} = await open(browser, {ui: CLIENT_UI, api: clientApi(clientWorld()),
+                                                 height: 1800});
+    await page.click("#setup-open");
+    await page.waitForTimeout(400);
+    await page.evaluate(() => document.getElementById("held-card").scrollIntoView());
+    await shot(page, "client-held-setup", "#held-card");
+    await context.close();
+  },
+
+  async "client-held-folder"(browser) {
+    const {page, context} = await open(browser, {ui: CLIENT_UI,
+                                                 api: clientApi(clientWorld({homeAway: true}))});
+    await page.waitForSelector("#held-folder:not([hidden])");
+    await page.click("[data-folder=held]");
+    await page.click("#held-rows tr:nth-child(1)");
+    await page.waitForTimeout(300);
+    await shot(page, "client-held-folder");
     await context.close();
   },
 

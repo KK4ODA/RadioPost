@@ -504,6 +504,131 @@ impl Running {
         (200, "application/json", answer.to_string())
     }
 
+    /// A holding post office asking for its copies (`/held-copies/fetch`, RP-5 §6.12).
+    fn held_fetch(
+        &self,
+        method: &str,
+        body: Option<&Json>,
+        at: u64,
+    ) -> (u16, &'static str, String) {
+        if method != "POST" {
+            return (405, "application/problem+json", problem_text(405));
+        }
+        let dir = self.files().dir();
+        let snapshot = crate::held_copies::Snapshot::of(dir, &self.office());
+        let mailboxes = self.settings().mailboxes;
+        let (status, answer) = crate::held_copies::answer_fetch(
+            dir,
+            &snapshot,
+            body.unwrap_or(&Json::Null),
+            &|choice, after| crate::recent::read(&mailboxes, choice, after, at),
+            at,
+        );
+        if status == 200 {
+            (200, "application/json", answer.to_string())
+        } else {
+            let mut p = serde_json::from_str::<Json>(&problem_text(status)).unwrap_or(Json::Null);
+            p["detail"] = answer["error"].clone();
+            (status, "application/problem+json", p.to_string())
+        }
+    }
+
+    /// Where another post office's API is: its entry in the known post offices, else what was
+    /// found of it in DNS.
+    pub(crate) fn api_of(&self, domain: &str) -> Option<String> {
+        let settings = self.settings();
+        if let Some(api) = settings
+            .known
+            .iter()
+            .find(|k| k["domain"].as_str() == Some(domain))
+            .and_then(|k| k["api"].as_str())
+        {
+            return Some(api.to_owned());
+        }
+        self.office()
+            .state
+            .post_offices
+            .get(domain)
+            .and_then(|p| p.found.as_ref())
+            .map(|f| f.api.clone())
+            .filter(|a| !a.is_empty())
+    }
+
+    /// A user's own requests about held copies: how it stands and opting in or out at the home
+    /// post office (`/held-copies`), the copies at the holding one (`/held-copies/held`).
+    fn held_user(
+        &self,
+        method: &str,
+        path: &str,
+        token: Option<&str>,
+        body: Option<&Json>,
+    ) -> (u16, &'static str, String) {
+        let (holder, own) = {
+            let office = self.office();
+            (office.token_holder(token), office.config.domains.clone())
+        };
+        let Some(holder) = holder else {
+            return (401, "application/problem+json", problem_text(401));
+        };
+        let dir = self.files().dir();
+        if path == crate::held_copies::HELD_PATH {
+            if method != "GET" {
+                return (405, "application/problem+json", problem_text(405));
+            }
+            return match crate::held_copies::held_for(dir, &holder.address, &holder.device) {
+                Some(j) => (200, "application/json", j.to_string()),
+                None => (404, "application/problem+json", problem_text(404)),
+            };
+        }
+        let domain = holder.address.rsplit_once('@').map_or("", |(_, d)| d);
+        if !own.iter().any(|d| d == domain) {
+            return (404, "application/problem+json", problem_text(404));
+        }
+        match method {
+            "GET" => {}
+            "PUT" => {
+                let Some(on) = body.and_then(|b| b["on"].as_bool()) else {
+                    return (400, "application/problem+json", problem_text(400));
+                };
+                if let Err(e) = crate::held_copies::opt(dir, &holder.address, on) {
+                    eprintln!("radiopost-po: held copies: {e}");
+                    return (500, "application/problem+json", problem_text(500));
+                }
+                eprintln!(
+                    "radiopost-po: held copies: {} opted {}",
+                    holder.address,
+                    if on { "in" } else { "out" }
+                );
+            }
+            _ => return (405, "application/problem+json", problem_text(405)),
+        }
+        let holder_domain = crate::held_copies::home(dir)["holder"]
+            .as_str()
+            .map(str::to_owned);
+        let api = holder_domain.as_deref().and_then(|d| self.api_of(d));
+        let state = crate::held_copies::user_state(dir, &holder.address, api.as_deref());
+        (200, "application/json", state.to_string())
+    }
+
+    /// Asks the home post office `home` for its copies now, as the hourly round does.
+    ///
+    /// # Errors
+    ///
+    /// Its API is not known, or [`crate::held_copies::fetch_once`]'s.
+    pub fn hold_fetch(&self, home: &str) -> Result<String, String> {
+        let api = self
+            .api_of(home)
+            .ok_or_else(|| format!("{home} is not a known post office with an API address"))?;
+        let (key, own) = {
+            let office = self.office();
+            (
+                office.config.key.clone(),
+                office.config.domains.first().cloned().unwrap_or_default(),
+            )
+        };
+        crate::held_copies::fetch_once(self.files().dir(), &key, &own, home, &api, now())
+    }
+
     /// A standby's check-in (`/standby/jobs`): what it ran, and the jobs waiting for it.
     fn standby_jobs(
         &self,
@@ -571,6 +696,12 @@ impl Running {
         }
         if path == crate::standby_jobs::JOBS_PATH {
             return self.standby_jobs(method, token, body.as_ref(), at);
+        }
+        if path == crate::held_copies::FETCH_PATH {
+            return self.held_fetch(method, body.as_ref(), at);
+        }
+        if path == crate::held_copies::USER_PATH || path == crate::held_copies::HELD_PATH {
+            return self.held_user(method, path, token, body.as_ref());
         }
         if path.starts_with("/office/")
             && let Some(answer) = self.desk(method, path, token, body.as_ref())
@@ -835,6 +966,59 @@ impl Running {
                 &body,
                 "the operator's port",
             ),
+            (_, "/held-copies") => {
+                let dir = self.files().dir();
+                if method == "POST" {
+                    let holder = body["holder"].as_str();
+                    if let Err(e) =
+                        crate::held_copies::set_holder(dir, holder, &office.config.domains)
+                    {
+                        return (400, json!({"error": e}).to_string());
+                    }
+                }
+                let mut h = crate::held_copies::home(dir);
+                let known = h["holder"]
+                    .as_str()
+                    .is_some_and(|d| office.trust().keys.get(d).is_some_and(|k| !k.is_empty()));
+                h["holder_known"] = known.into();
+                Ok(h)
+            }
+            (_, "/holding") => {
+                let dir = self.files().dir();
+                let own = office.config.domains.clone();
+                let at = office.now();
+                if method == "POST" {
+                    let made = if let Some(home) = body["add"].as_str() {
+                        if office.trust().keys.get(home).is_none_or(Vec::is_empty) {
+                            Err(format!(
+                                "{home} is not a known post office: accept it first (`know`)"
+                            ))
+                        } else {
+                            let mb = body["total_mb"].as_u64().unwrap_or(500);
+                            crate::held_copies::add(dir, home, mb, &own, at).map(|_| ())
+                        }
+                    } else if let Some(home) = body["remove"].as_str() {
+                        crate::held_copies::remove(dir, home).map(|_| ())
+                    } else if let Some(home) = body["fetch"].as_str() {
+                        drop(office);
+                        return match self.hold_fetch(home) {
+                            Ok(said) => (
+                                200,
+                                json!({"said": said,
+                                "holding": crate::held_copies::arrangements(dir)})
+                                .to_string(),
+                            ),
+                            Err(e) => (400, json!({"error": e}).to_string()),
+                        };
+                    } else {
+                        Ok(())
+                    };
+                    if let Err(e) = made {
+                        return (400, json!({"error": e}).to_string());
+                    }
+                }
+                Ok(json!({"holding": crate::held_copies::arrangements(dir)}))
+            }
             ("POST", "/name") => {
                 let address = radiopost::address::lowercase(&text("address"));
                 office.state.names.insert(address.clone(), text("name"));
@@ -1119,9 +1303,23 @@ fn long_poll(method: &str, path: &str) -> u64 {
         .min(60)
 }
 
+/// A problem body (RP-5 §1) for the routes this file answers itself, its code chosen by the
+/// status: RP-5 §1's table, `refused-by-policy` for 410 (RP-5 §6.12), `unknown-message` else.
 fn problem_text(status: u16) -> String {
-    json!({"type": "about:blank", "title": "Not found", "status": status,
-           "code": 15, "name": "unknown-message"})
+    use radiopost::error::ErrorCode;
+    let code = match status {
+        400 => ErrorCode::Malformed,
+        401 | 403 => ErrorCode::NotAuthorized,
+        410 => ErrorCode::RefusedByPolicy,
+        500 => ErrorCode::Internal,
+        _ => ErrorCode::UnknownMessage,
+    };
+    let name = code.to_string();
+    let title = name.replace('-', " ");
+    let title =
+        title.get(..1).map_or(String::new(), str::to_uppercase) + title.get(1..).unwrap_or("");
+    json!({"type": "about:blank", "title": title, "status": status,
+           "code": code.code(), "name": name})
     .to_string()
 }
 
@@ -1170,6 +1368,7 @@ pub fn serve_on(
     crate::health::start(&running);
     crate::known::start(&running);
     crate::seen::start(&running);
+    start_holding(&running);
     let api = Server::from_listener(api, None).map_err(|e| format!("the API's port: {e}"))?;
     let ops = Server::http(admin).map_err(|e| format!("{admin}: {e}"))?;
     let api_at = api.server_addr().to_string();
@@ -1223,6 +1422,29 @@ pub fn serve_on(
         }
     });
     Ok((api_at, ops_at))
+}
+
+/// Asks each home post office this one holds copies for, at once and every
+/// [`crate::held_copies::FETCH_EVERY`], until the process ends.
+fn start_holding(running: &Arc<Running>) {
+    let r = Arc::clone(running);
+    std::thread::spawn(move || {
+        loop {
+            let all = crate::held_copies::arrangements(r.files().dir());
+            for home in all
+                .as_object()
+                .into_iter()
+                .flatten()
+                .map(|(h, _)| h.clone())
+            {
+                match r.hold_fetch(&home) {
+                    Ok(said) => eprintln!("radiopost-po: holding copies: {said}"),
+                    Err(e) => eprintln!("radiopost-po: holding copies: {e}"),
+                }
+            }
+            std::thread::sleep(crate::held_copies::FETCH_EVERY);
+        }
+    });
 }
 
 /// Serves the door to the mail server's MTA hooks on `addr` (RP-6 §2.1). Returns the address

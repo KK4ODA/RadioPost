@@ -1434,6 +1434,39 @@ impl PostOffice {
             .collect()
     }
 
+    /// The holder of a valid bearer token that serves more than renewal (RP-5 §2, §3.2).
+    #[must_use]
+    pub fn token_holder(&self, token: Option<&str>) -> Option<Holder> {
+        self.authorise(token).filter(|h| !h.renew_only)
+    }
+
+    /// The device keys of `account`'s credentials that are neither expired nor revoked, each
+    /// once, in the order they were issued: what its held copies are sealed to (RP-5 §6.12).
+    #[must_use]
+    pub fn devices_of(&self, account: &str) -> Vec<[u8; 32]> {
+        let mut out: Vec<[u8; 32]> = Vec::new();
+        for (serial, issued) in &self.state.credentials {
+            if !radiopost::address::same(&issued.address, account)
+                || issued.expires <= self.now
+                || issued.flags & flags::GATEWAY != 0
+                || self.state.revoked.contains(serial)
+            {
+                continue;
+            }
+            let bytes: Vec<u8> = (0..issued.device.len())
+                .step_by(2)
+                .filter_map(|i| u8::from_str_radix(issued.device.get(i..i + 2)?, 16).ok())
+                .collect();
+            let Ok(key) = <[u8; 32]>::try_from(bytes) else {
+                continue;
+            };
+            if !out.contains(&key) {
+                out.push(key);
+            }
+        }
+        out
+    }
+
     /// RP-5 §2: the holder of a valid bearer token.
     fn authorise(&self, token: Option<&str>) -> Option<Holder> {
         let held = self.state.tokens.get(token?)?;
