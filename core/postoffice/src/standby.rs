@@ -30,7 +30,10 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value as Json, json};
 
+use std::collections::BTreeMap;
+
 use crate::backups;
+use crate::recent::{self, Choice, Kept};
 
 /// Where a standby asks the main post office for its copy (a `POST` with its token).
 pub const BACKUP_PATH: &str = "/standby/backup";
@@ -80,7 +83,8 @@ pub fn add(
         let ip: std::net::IpAddr = a.parse().map_err(|_| format!("{a} is not an IP address"))?;
         kept.push(ip.to_string());
     }
-    // a name added again replaces the standby before it
+    // a name added again replaces the standby before it, keeping its choice of accounts
+    let before = list(dir).into_iter().find(|k| k["standby"] == name);
     remove(dir, name)?;
     let id = backups::add_key(dir, public, &format!("standby {name}"), "standby", at)?;
     let token = radiopost::base64url::encode(random);
@@ -90,7 +94,60 @@ pub fn add(
         &json!({"standby": name, "token_hash": crate::backup_mx::token_hash(&token),
                 "addresses": kept}),
     )?;
+    if let Some(before) = before {
+        backups::set_key_fields(dir, &id, &Choice::of(&before).shown())?;
+    }
     Ok(token)
+}
+
+/// Chooses the accounts whose recent mail the standby `name` keeps (design 12), and how much of
+/// each: days and megabytes, the defaults where `None`. No accounts stops it. Each account must
+/// be one of `known`.
+///
+/// # Errors
+///
+/// No such standby, an account the post office does not hold, a cap of 0, or the list could
+/// not be written.
+pub fn choose(
+    dir: &Path,
+    name: &str,
+    accounts: &[String],
+    keep_days: Option<u64>,
+    keep_mb: Option<u64>,
+    known: &std::collections::BTreeSet<String>,
+) -> Result<(), String> {
+    let standby = list(dir)
+        .into_iter()
+        .find(|k| k["standby"] == name.trim())
+        .ok_or_else(|| format!("no standby called {name}"))?;
+    let mut chosen: Vec<String> = Vec::new();
+    for a in accounts
+        .iter()
+        .map(|a| radiopost::address::lowercase(a.trim()))
+    {
+        if a.is_empty() || chosen.contains(&a) {
+            continue;
+        }
+        if !known.contains(&a) {
+            return Err(format!("{a} is no account here"));
+        }
+        chosen.push(a);
+    }
+    let before = Choice::of(&standby);
+    let choice = Choice {
+        accounts: chosen,
+        keep_days: keep_days.unwrap_or(before.keep_days),
+        keep_mb: keep_mb.unwrap_or(before.keep_mb),
+    };
+    if choice.keep_days == 0 || choice.keep_mb == 0 {
+        return Err("keep at least a day and a megabyte".into());
+    }
+    backups::set_key_fields(
+        dir,
+        standby["id"].as_str().unwrap_or_default(),
+        &choice.shown(),
+    )?;
+    Ok(())
 }
 
 /// Forgets the standby `name`. Whether there was one.
@@ -124,7 +181,13 @@ pub fn list(dir: &Path) -> Vec<Json> {
 /// base64url), its `digest`, and the mailboxes' backup it carries (`mail`, or none when the
 /// standby holds the newest already).
 #[must_use]
-pub fn answer(dir: &Path, token: Option<&str>, body: &Json, at: u64) -> (u16, Json) {
+pub fn answer(
+    dir: &Path,
+    token: Option<&str>,
+    body: &Json,
+    recent: &recent::Reader<'_>,
+    at: u64,
+) -> (u16, Json) {
     let hash = token.map(crate::backup_mx::token_hash);
     let Some(standby) = list(dir)
         .into_iter()
@@ -140,14 +203,18 @@ pub fn answer(dir: &Path, token: Option<&str>, body: &Json, at: u64) -> (u16, Js
         .map(|(n, _, _)| n);
     let needs_mail = newest_mail.is_some() && body["mail"].as_str() != newest_mail.as_deref();
     let mut said = json!({"asked_at": at});
-    let reply = if body["have"].as_str() == Some(digest.as_str()) && !needs_mail {
+    let public =
+        radiopost_api::sealing::public_from_hex(standby["public"].as_str().unwrap_or_default());
+    let recent_part = recent_for(&standby, body, recent, public.as_ref().ok());
+    said["recent_error"] = recent_part["recent_error"].clone();
+    if recent_part["recent"].is_string() {
+        said["recent_at"] = at.into();
+    }
+    let mut reply = if body["have"].as_str() == Some(digest.as_str()) && !needs_mail {
         json!({"changed": false, "digest": digest, "mail": newest_mail})
     } else {
         let sealed = backups::archive(dir, needs_mail).and_then(|zip| {
-            let public = radiopost_api::sealing::public_from_hex(
-                standby["public"].as_str().unwrap_or_default(),
-            )?;
-            radiopost_api::sealing::seal(&zip, &public)
+            radiopost_api::sealing::seal(&zip, public.as_ref().map_err(Clone::clone)?)
         });
         match sealed {
             Ok(sealed) => {
@@ -160,10 +227,50 @@ pub fn answer(dir: &Path, token: Option<&str>, body: &Json, at: u64) -> (u16, Js
             Err(e) => return (500, json!({"error": e})),
         }
     };
+    for (k, v) in recent_part.as_object().into_iter().flatten() {
+        reply[k] = v.clone();
+    }
     if let Err(e) = backups::set_key_fields(dir, &id, &said) {
         eprintln!("radiopost-po: the standby's visit could not be written down: {e}");
     }
     (200, reply)
+}
+
+/// The recent mail part of an answer to `standby` (design 12): its choice (`recent_choice`), and
+/// the chosen accounts' messages since what it holds (`body`'s `recent_after`) sealed to its key
+/// (`recent`, base64url), or why they could not be read (`recent_error`). Nothing when it has no
+/// accounts chosen.
+fn recent_for(
+    standby: &Json,
+    body: &Json,
+    read: &recent::Reader<'_>,
+    public: Option<&[u8; 32]>,
+) -> Json {
+    let choice = Choice::of(standby);
+    let mut part = json!({"recent_choice": choice.shown()});
+    if choice.accounts.is_empty() {
+        return part;
+    }
+    let after: BTreeMap<String, u64> = body["recent_after"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter_map(|(a, t)| Some((a.clone(), t.as_u64()?)))
+        .collect();
+    let sealed = read(&choice, &after).and_then(|came| {
+        if came.values().all(Vec::is_empty) {
+            return Ok(None);
+        }
+        let text = serde_json::to_vec(&came).map_err(|e| e.to_string())?;
+        let public = public.ok_or("the standby's key is not usable")?;
+        radiopost_api::sealing::seal(&text, public).map(Some)
+    });
+    match sealed {
+        Ok(Some(sealed)) => part["recent"] = radiopost::base64url::encode(&sealed).into(),
+        Ok(None) => {}
+        Err(e) => part["recent_error"] = e.into(),
+    }
+    part
 }
 
 /// What Health says of one standby at `at`: whether it asked in the last [`STALE_AFTER_S`].
@@ -183,6 +290,27 @@ pub fn health_text(standby: &Json, at: u64) -> (bool, String) {
     let copied = standby["copied_at"].as_u64().map_or_else(String::new, |c| {
         format!(", its copy from {} ago", hours(at.saturating_sub(c)))
     });
+    let choice = Choice::of(standby);
+    let copied = if choice.accounts.is_empty() {
+        copied
+    } else {
+        let recent = standby["recent_at"].as_u64().map_or_else(
+            || "none yet".to_owned(),
+            |t| format!("last sent {} ago", hours(at.saturating_sub(t))),
+        );
+        format!(
+            "{copied}; recent mail of {} ({} days, {} MB each): {recent}",
+            choice.accounts.join(", "),
+            choice.keep_days,
+            choice.keep_mb
+        )
+    };
+    if let Some(e) = standby["recent_error"].as_str() {
+        return (
+            true,
+            format!("standby {name}: recent mail could not be read here{copied}: {e}"),
+        );
+    }
     if ago > STALE_AFTER_S {
         (
             true,
@@ -352,7 +480,7 @@ pub fn key(dir: &Path) -> Result<radiopost_api::sealing::KeyPair, String> {
     Ok(keys)
 }
 
-fn write_private(path: &Path, data: &[u8]) -> Result<(), String> {
+pub(crate) fn write_private(path: &Path, data: &[u8]) -> Result<(), String> {
     use std::io::Write as _;
     let part = path.with_extension("part");
     let mut options = std::fs::OpenOptions::new();
@@ -430,7 +558,7 @@ fn save_status(dir: &Path, status: &Json) -> Result<(), String> {
 #[must_use]
 pub fn request(dir: &Path) -> Json {
     let s = status(dir);
-    json!({"have": s["digest"], "mail": s["mail"]})
+    json!({"have": s["digest"], "mail": s["mail"], "recent_after": recent::newest(dir)})
 }
 
 /// Takes the main post office's `answer` in: a copy changed is opened with the standby's key and
@@ -447,9 +575,12 @@ pub fn apply(dir: &Path, answer: &Json, at: u64) -> Result<String, String> {
     let mut s = status(dir);
     s["checked_at"] = at.into();
     s["error"] = Json::Null;
+    let recent_said = take_recent(dir, answer, &mut s, at)?;
     if answer["changed"] != true {
         save_status(dir, &s)?;
-        return Ok("the copy held is the main post office's".into());
+        return Ok(format!(
+            "the copy held is the main post office's{recent_said}"
+        ));
     }
     let sealed = answer["sealed"]
         .as_str()
@@ -495,7 +626,34 @@ pub fn apply(dir: &Path, answer: &Json, at: u64) -> Result<String, String> {
     s["digest"] = answer["digest"].clone();
     s["copied_at"] = at.into();
     save_status(dir, &s)?;
+    said.push_str(&recent_said);
     Ok(said)
+}
+
+/// Takes in an answer's recent mail (design 12): the messages it carries, opened with the
+/// standby's key, kept per account to the choice it names. Writes what is kept into the status's
+/// `recent` and a refusal into `recent_error`; returns what to add to the line said.
+fn take_recent(dir: &Path, answer: &Json, s: &mut Json, at: u64) -> Result<String, String> {
+    if !answer["recent_choice"].is_object() {
+        return Ok(String::new());
+    }
+    let choice = Choice::of(&answer["recent_choice"]);
+    let came: BTreeMap<String, Vec<Kept>> = match answer["recent"].as_str() {
+        Some(text) => {
+            let sealed = radiopost::base64url::decode(text).ok_or("the recent mail is damaged")?;
+            let opened = radiopost_api::sealing::open(&sealed, &key(dir)?)?;
+            serde_json::from_slice(&opened).map_err(|e| format!("the recent mail: {e}"))?
+        }
+        None => BTreeMap::new(),
+    };
+    let new: usize = came.values().map(Vec::len).sum();
+    s["recent"] = recent::take(dir, came, &choice, at)?;
+    s["recent_error"] = answer["recent_error"].clone();
+    Ok(match answer["recent_error"].as_str() {
+        Some(e) => format!("; recent mail not read at the main post office: {e}"),
+        None if new > 0 => format!("; {new} recent messages kept"),
+        None => String::new(),
+    })
 }
 
 /// Asks the main post office once, and takes its answer in ([`apply`]); a failure is written down
@@ -665,7 +823,7 @@ pub fn take_over(
     let age = |k: &str| hours(at.saturating_sub(s[k].as_u64().unwrap_or(at)));
     done.push(format!(
         "taken over with the copy that came {} ago (the main post office last answered {} ago): \
-         mail it took after that is not here",
+         mail it took after that is not here, but for the recent mail kept for chosen accounts",
         age("copied_at"),
         age("checked_at")
     ));
@@ -730,7 +888,13 @@ mod tests {
         let spare = standby("spare1");
         let token = paired(&main, &spare);
 
-        let (code, first) = answer(&main, Some(&token), &request(&spare), 2000);
+        let (code, first) = answer(
+            &main,
+            Some(&token),
+            &request(&spare),
+            &|_, _| Ok(BTreeMap::new()),
+            2000,
+        );
         assert_eq!(code, 200);
         assert_eq!(first["changed"], true);
         apply(&spare, &first, 2000).expect("taken in");
@@ -743,7 +907,13 @@ mod tests {
         }
 
         // nothing changed: nothing sent, the visit still written down
-        let (_, again) = answer(&main, Some(&token), &request(&spare), 3000);
+        let (_, again) = answer(
+            &main,
+            Some(&token),
+            &request(&spare),
+            &|_, _| Ok(BTreeMap::new()),
+            3000,
+        );
         assert_eq!(again["changed"], false);
         assert!(again.get("sealed").is_none());
         apply(&spare, &again, 3000).expect("taken in");
@@ -758,7 +928,13 @@ mod tests {
         // an attachment let go of on the main goes from the standby too
         std::fs::remove_file(main.join("held/ab12")).expect("removed");
         std::fs::write(main.join("state.json"), "{\"next_serial\": 10}").expect("written");
-        let (_, third) = answer(&main, Some(&token), &request(&spare), 4000);
+        let (_, third) = answer(
+            &main,
+            Some(&token),
+            &request(&spare),
+            &|_, _| Ok(BTreeMap::new()),
+            4000,
+        );
         assert_eq!(third["changed"], true);
         apply(&spare, &third, 4000).expect("taken in");
         assert!(!spare.join("held/ab12").exists());
@@ -773,8 +949,21 @@ mod tests {
         let main = office("main2");
         let spare = standby("spare2");
         paired(&main, &spare);
-        assert_eq!(answer(&main, Some("another"), &json!({}), 2000).0, 401);
-        assert_eq!(answer(&main, None, &json!({}), 2000).0, 401);
+        assert_eq!(
+            answer(
+                &main,
+                Some("another"),
+                &json!({}),
+                &|_, _| Ok(BTreeMap::new()),
+                2000
+            )
+            .0,
+            401
+        );
+        assert_eq!(
+            answer(&main, None, &json!({}), &|_, _| Ok(BTreeMap::new()), 2000).0,
+            401
+        );
         // a computer registered for backups, not as a standby, has no token
         let pc = radiopost_api::sealing::KeyPair::generate().expect("a key");
         backups::add_key(
@@ -799,7 +988,13 @@ mod tests {
             b"a tarball",
         )
         .expect("written");
-        let (_, first) = answer(&main, Some(&token), &request(&spare), 2000);
+        let (_, first) = answer(
+            &main,
+            Some(&token),
+            &request(&spare),
+            &|_, _| Ok(BTreeMap::new()),
+            2000,
+        );
         assert_eq!(first["mail"], "stalwart-2026-12-24.tar.gz");
         apply(&spare, &first, 2000).expect("taken in");
         assert_eq!(
@@ -808,7 +1003,13 @@ mod tests {
         );
         // the state changes; the mailboxes do not: the copy comes without them
         std::fs::write(main.join("state.json"), "{\"next_serial\": 11}").expect("written");
-        let (_, second) = answer(&main, Some(&token), &request(&spare), 3000);
+        let (_, second) = answer(
+            &main,
+            Some(&token),
+            &request(&spare),
+            &|_, _| Ok(BTreeMap::new()),
+            3000,
+        );
         assert_eq!(second["changed"], true);
         assert_eq!(second["mail"], Json::Null);
         apply(&spare, &second, 3000).expect("taken in");
@@ -825,7 +1026,13 @@ mod tests {
         let main = office("main4");
         let spare = standby("spare4");
         let token = paired(&main, &spare);
-        let (_, first) = answer(&main, Some(&token), &request(&spare), 2000);
+        let (_, first) = answer(
+            &main,
+            Some(&token),
+            &request(&spare),
+            &|_, _| Ok(BTreeMap::new()),
+            2000,
+        );
         apply(&spare, &first, 2000).expect("taken in");
         let mut bad = first.clone();
         bad["sealed"] = radiopost::base64url::encode(b"not sealed").into();
@@ -846,7 +1053,13 @@ mod tests {
         let none = take_over(&spare, |_| Ok(false), None, &[], 1500).expect_err("no copy");
         assert!(none.contains("no copy"), "{none}");
 
-        let (_, first) = answer(&main, Some(&token), &request(&spare), 2000);
+        let (_, first) = answer(
+            &main,
+            Some(&token),
+            &request(&spare),
+            &|_, _| Ok(BTreeMap::new()),
+            2000,
+        );
         apply(&spare, &first, 2000).expect("taken in");
 
         let asked = std::cell::RefCell::new(Vec::new());
@@ -880,7 +1093,13 @@ mod tests {
         assert_eq!(taken_over(&spare), Some(4000));
         assert!(refuses_to_serve(&spare).is_none());
         // and takes no more copies
-        let (_, later) = answer(&main, Some(&token), &request(&spare), 5000);
+        let (_, later) = answer(
+            &main,
+            Some(&token),
+            &request(&spare),
+            &|_, _| Ok(BTreeMap::new()),
+            5000,
+        );
         assert!(apply(&spare, &later, 5000).is_err());
         assert!(take_over(&spare, |_| Ok(false), None, &[], 6000).is_err());
     }
@@ -979,5 +1198,66 @@ mod tests {
         assert!(named_here("http://[::1]:8770/rp/v1").is_some());
         assert!(named_here("https://192.0.2.7/rp/v1").is_none());
         assert!(main_answers("http://localhost:9/rp/v1").is_err());
+    }
+
+    /// Design 12, M1 and M2: the main post office hands a standby the recent mail of the
+    /// accounts chosen for it, asking only after what it holds, sealed; the standby keeps it per
+    /// account and asks after the newest; an unread mail server is said on both sides.
+    #[test]
+    fn a_standby_keeps_the_recent_mail_of_chosen_accounts() {
+        let main = office("main-recent");
+        let spare = standby("spare-recent");
+        let token = paired(&main, &spare);
+        let known = ["a@x.org".to_owned(), "b@x.org".to_owned()].into();
+        assert!(choose(&main, "po2", &["c@x.org".into()], None, None, &known).is_err());
+        choose(&main, "po2", &["A@x.org".into()], Some(3), None, &known).expect("chosen");
+        let kept = |id: &str, at: u64| Kept {
+            message_id: id.into(),
+            received: at,
+            raw: radiopost::base64url::encode(format!("Message-ID: <{id}>\r\n\r\nhi").as_bytes()),
+        };
+        let asked = std::cell::RefCell::new(Vec::new());
+        let reader = |c: &Choice, after: &BTreeMap<String, u64>| {
+            asked.borrow_mut().push((c.clone(), after.clone()));
+            Ok(BTreeMap::from([(
+                "a@x.org".to_owned(),
+                vec![kept("m1@x", 1900), kept("m2@x", 1950)]
+                    .into_iter()
+                    .filter(|k| k.received > after.get("a@x.org").copied().unwrap_or(0))
+                    .collect(),
+            )]))
+        };
+        let (_, first) = answer(&main, Some(&token), &request(&spare), &reader, 2000);
+        assert!(first["recent"].is_string(), "{first}");
+        assert_eq!(first["recent_choice"]["keep_days"], 3);
+        let said = apply(&spare, &first, 2000).expect("taken in");
+        assert!(said.contains("2 recent messages kept"), "{said}");
+        assert_eq!(status(&spare)["recent"]["a@x.org"]["messages"], 2);
+        assert_eq!(request(&spare)["recent_after"]["a@x.org"], 1950);
+
+        // the next hour: asked after what it holds; nothing new sends nothing
+        let (_, again) = answer(&main, Some(&token), &request(&spare), &reader, 3000);
+        assert_eq!(asked.borrow()[1].1["a@x.org"], 1950);
+        assert!(again.get("recent").is_none() && again["changed"] == false);
+        apply(&spare, &again, 3000).expect("taken in");
+        assert_eq!(recent::held(&spare)["a@x.org"].len(), 2);
+
+        // a mail server that cannot be read is said at the main and at the standby
+        let refusing = |_: &Choice, _: &BTreeMap<String, u64>| Err("Stalwart refused".to_owned());
+        let (_, third) = answer(&main, Some(&token), &request(&spare), &refusing, 4000);
+        let (warn, line) = health_text(&list(&main)[0], 4000);
+        assert!(warn && line.contains("Stalwart refused"), "{line}");
+        let said = apply(&spare, &third, 4000).expect("taken in");
+        assert!(said.contains("Stalwart refused"), "{said}");
+        assert_eq!(
+            recent::held(&spare)["a@x.org"].len(),
+            2,
+            "what is kept stays"
+        );
+
+        // registered again (a new token), its choice stays
+        let public = radiopost::cbor::hex(&key(&spare).expect("a key").public());
+        add(&main, "po2", &public, &[], &[8; 32], 5000).expect("registered");
+        assert_eq!(Choice::of(&list(&main)[0]).accounts, ["a@x.org"]);
     }
 }

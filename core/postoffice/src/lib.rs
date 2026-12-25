@@ -28,6 +28,7 @@ pub mod notices;
 pub mod office;
 pub mod operator;
 pub mod qrz;
+pub mod recent;
 pub mod seen;
 pub mod serve;
 pub mod standby;
