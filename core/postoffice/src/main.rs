@@ -129,7 +129,10 @@ usage: radiopost-po --dir DIR COMMAND
                      on the standby (as root): refused while the main post office answers; the
                      mailboxes put back, the standby's service stopped and the post office's
                      started. Then point the post office's name at this server in DNS
-  outgoing           the mail waiting to go on by email
+  outgoing [--hold ID | --retry ID | --drop ID]
+                     the mail waiting to go on by email, with when each was queued; or one
+                     message held (not tried until retried), retried now with its three days
+                     counted afresh, or dropped
   status             accounts, gateways, codes, sessions
   check [--dkim SELECTOR,…] [--resolver URL]
                      the post office checked from outside: its DNS records, reverse DNS, the API
@@ -220,6 +223,7 @@ fn init(files: &Files, a: &Args) -> Result<(), String> {
         lookups: radiopost_postoffice::lookups::LookupSettings::default(),
         mailboxes: radiopost_postoffice::mailboxes::MailboxSettings::default(),
         health: radiopost_postoffice::serve::HealthSettings::default(),
+        mail_server: true,
         compress: true,
     };
     let hex: String = radiopost::cbor::hex(&seed);
@@ -1107,17 +1111,32 @@ fn run(a: &Args, command: &str) -> Result<(), String> {
         "lists" | "list" => lists(&files, a, command),
         "backup-mx" => backup_mx(&files, a),
         "backup-door" => backup_door(&dir, a),
-        "outgoing" | "status" => {
-            let answer = admin(&files, "GET", &format!("/{command}"), &Json::Null)?;
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&answer).unwrap_or_default()
-            );
-            Ok(())
-        }
+        "outgoing" | "status" => outgoing_or_status(&files, a, command),
         "check" => check(&files, a),
         _ => Err(format!("unknown command {command}\n{USAGE}")),
     }
+}
+
+/// `outgoing` and `status`; `outgoing --hold|--retry|--drop ID` acts on one message (design 13
+/// §2).
+fn outgoing_or_status(files: &Files, a: &Args, command: &str) -> Result<(), String> {
+    let act = ["hold", "retry", "drop"]
+        .into_iter()
+        .find_map(|act| a.one(&format!("--{act}")).map(|id| (act, id)));
+    let answer = match act {
+        Some((action, id)) if command == "outgoing" => admin(
+            files,
+            "POST",
+            "/outgoing",
+            &json!({"id": id, "action": action}),
+        )?,
+        _ => admin(files, "GET", &format!("/{command}"), &Json::Null)?,
+    };
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&answer).unwrap_or_default()
+    );
+    Ok(())
 }
 
 /// `key`: the post office's own keys, replaced or revoked by the running service (RP-1 §7.4, §8).

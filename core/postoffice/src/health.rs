@@ -134,8 +134,23 @@ impl Running {
             None => out.push(line(Verdict::Note, "disk: `df` did not answer".into())),
         }
         out.extend(self.dkim_lines(at));
-        let oldest = self.office().state.outgoing.iter().map(|o| o.queued).min();
+        let mail_server = self.settings().mail_server;
+        let (oldest, held) = {
+            let office = self.office();
+            let held = office.state.outgoing.iter().filter(|o| o.held).count();
+            (crate::email::oldest_tried(&office.state.outgoing), held)
+        };
+        if held > 0 {
+            out.push(line(
+                Verdict::Note,
+                format!("email out: {held} held by an operator (Mail out)"),
+            ));
+        }
         match oldest {
+            Some(_) if !mail_server => out.push(line(
+                Verdict::Note,
+                "email out: no mail server here; mail for other domains waits".into(),
+            )),
             Some(q) if q > 0 && at.saturating_sub(q) > 7200 => out.push(line(
                 Verdict::Fail,
                 format!(

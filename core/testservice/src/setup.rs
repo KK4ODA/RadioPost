@@ -67,6 +67,7 @@ pub fn post_office(settings: &Settings, url: &str) -> Result<Arc<Running>, Strin
         lookups: radiopost_postoffice::lookups::LookupSettings::default(),
         mailboxes: radiopost_postoffice::mailboxes::MailboxSettings::default(),
         health: serve::HealthSettings::default(),
+        mail_server: true,
         compress: true,
     };
     files.write(

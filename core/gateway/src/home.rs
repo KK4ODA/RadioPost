@@ -422,6 +422,7 @@ fn post_office_settings(
         lookups: radiopost_postoffice::lookups::LookupSettings::default(),
         mailboxes: radiopost_postoffice::mailboxes::MailboxSettings::default(),
         health: serve::HealthSettings::default(),
+        mail_server: true,
         compress: true,
     }
 }

@@ -252,6 +252,7 @@ fn settings(stalwart: String, smtp: &MailServer) -> Settings {
             ..MailboxSettings::default()
         },
         health: radiopost_postoffice::serve::HealthSettings::default(),
+        mail_server: true,
         compress: true,
     }
 }

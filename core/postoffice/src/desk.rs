@@ -78,7 +78,8 @@ impl Running {
             ("GET", "/office/outgoing" | "/office/gateways")
                 | (
                     "POST",
-                    "/office/name"
+                    "/office/outgoing"
+                        | "/office/name"
                         | "/office/lookup"
                         | "/office/licences"
                         | "/office/mailboxes/check"
@@ -114,6 +115,7 @@ impl Running {
         let text = |k: &str| body.get(k).and_then(Json::as_str).unwrap_or("").to_owned();
         Some(match (method, route) {
             ("GET", "/office/outgoing") => ok(&self.outgoing_shown()),
+            ("POST", "/office/outgoing") => self.mail_out(&who, &text("id"), &text("action")),
             ("POST", "/office/name") => {
                 let (address, name) = (
                     radiopost::address::lowercase(&text("address")),
@@ -691,6 +693,21 @@ impl Running {
         }
     }
 
+    /// An operator's hand on Mail out (`POST /office/outgoing`, design 13 §2): hold, retry or
+    /// drop every entry of one message.
+    fn mail_out(&self, who: &str, id: &str, action: &str) -> Answer {
+        let mut office = self.office();
+        match crate::email::act_on_outgoing(&mut office.state.outgoing, id, action, now()) {
+            Ok(done) => {
+                self.save(&office);
+                eprintln!("radiopost-po: {who}: {action} {id} for {}", done["to"]);
+                ok(&done)
+            }
+            Err((404, _)) => refused(ErrorCode::UnknownMessage, 404),
+            Err(_) => refused(ErrorCode::Malformed, 400),
+        }
+    }
+
     /// What waits to go on by email, as operators see it: a list's copies left out (RP-6 §2.7).
     pub(crate) fn outgoing_shown(&self) -> Json {
         let shown: Vec<Json> = self
@@ -710,6 +727,9 @@ impl Running {
         status["version"] = json!(env!("CARGO_PKG_VERSION"));
         status["update"] = json!(self.update_status());
         status["outgoing"] = json!(office.state.outgoing.len());
+        // the age of Mail out: the oldest entry still tried, and how many are held
+        status["outgoing_oldest"] = json!(crate::email::oldest_tried(&office.state.outgoing));
+        status["outgoing_held"] = json!(office.state.outgoing.iter().filter(|o| o.held).count());
         status["seen"] = json!(office.state.seen.len()); // RP-1 §7.5: for the operators to decide
         status["applications_open"] = json!(settings.info.applications.as_deref() == Some("open"));
         status["operators"] = json!(settings.operators());
