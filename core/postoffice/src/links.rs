@@ -1,0 +1,459 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+//! Radio links between post offices (RP-5 §7.9, RP-7 §4.5): mail for another post office's
+//! domain goes over the Internet first, and by radio once it has waited [`RADIO_AFTER_S`].
+//!
+//! An operator sets a link at the desk (*Settings, Radio links*) or on the operator's port: the
+//! other post office's domain, which must be known (RP-1 §7.5, §7.6), the partner gateway that
+//! answers for it, the partner's window (RP-7 §5), typed from the other operator's card, and this
+//! post office's own gateway, registered here, which makes the call. A link is placed at the own
+//! gateway as a `link` item (RP-5 §5.8), so the gateway knows when to call even with nothing to
+//! send; recipients at the domain that are still in *Mail out* after [`RADIO_AFTER_S`] are taken
+//! out of it and placed there as a `relay` item. What a `relay` item carries waits in
+//! [`State::relayed`](crate::office::State) until the session hands it over.
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Value as Json, json};
+
+use crate::office::PostOffice;
+
+/// How long mail for a linked domain waits for the Internet before it goes by radio: 15 minutes
+/// (decision D4 of the design; the same as RP-7 §4.1's cut-off).
+pub const RADIO_AFTER_S: u64 = 900;
+
+/// When a partner listens (RP-7 §5): a dial, and a window that opens `at_s` into each period of
+/// `every_s` and stays open `length_s`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LinkWindow {
+    /// The dial frequency, hertz.
+    pub dial_hz: u64,
+    /// How often it opens, seconds.
+    pub every_s: u64,
+    /// When in each period it opens, seconds.
+    pub at_s: u64,
+    /// How long it stays open, seconds.
+    pub length_s: u64,
+}
+
+impl LinkWindow {
+    /// Its JSON for a `link` item: RP-7 §5's window with its channel.
+    #[must_use]
+    pub fn json(&self) -> Json {
+        json!({"dial_hz": self.dial_hz, "every_s": self.every_s, "at_s": self.at_s,
+               "length_s": self.length_s})
+    }
+}
+
+/// A radio link to another post office.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RadioLink {
+    /// The other post office's domain, in lowercase.
+    pub domain: String,
+    /// The gateway that answers for it, which this post office's gateway calls.
+    pub partner: String,
+    /// When the partner listens.
+    pub window: LinkWindow,
+    /// This post office's own gateway, registered here, that makes the call.
+    pub gateway: String,
+}
+
+/// Recipients taken out of *Mail out* and placed at the own gateway, waiting for the session.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Relayed {
+    /// The message's content ID.
+    pub id: String,
+    /// The recipients it carries, all at `domain`.
+    pub to: Vec<String>,
+    /// The linked domain.
+    pub domain: String,
+    /// The gateway it was placed at.
+    pub gateway: String,
+    /// The partner it goes to.
+    pub partner: String,
+    /// When it was placed, Unix seconds.
+    pub placed: u64,
+}
+
+fn number(body: &Json, key: &str) -> Option<u64> {
+    body.get(key).and_then(Json::as_u64)
+}
+
+fn callsign_of(body: &Json, key: &str) -> String {
+    body.get(key)
+        .and_then(Json::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_ascii_uppercase()
+}
+
+impl PostOffice {
+    /// The radio links, as the desk and the operator's port show them, each with the mail that
+    /// waits for it.
+    #[must_use]
+    pub fn radio_links_view(&self) -> Json {
+        let links: Vec<Json> = self
+            .state
+            .radio_links
+            .iter()
+            .map(|l| {
+                let waiting = self
+                    .state
+                    .relayed
+                    .iter()
+                    .filter(|r| r.domain == l.domain)
+                    .map(|r| r.to.len())
+                    .sum::<usize>();
+                let mut shown = serde_json::to_value(l).unwrap_or_default();
+                shown["waiting"] = json!(waiting);
+                shown
+            })
+            .collect();
+        json!({"radio_links": links, "relayed": self.state.relayed})
+    }
+
+    /// Sets a radio link whole by its domain, or removes it (`{"remove": domain}`): the links
+    /// after, or the HTTP status and why not.
+    ///
+    /// # Errors
+    ///
+    /// `400` when the domain is this post office's own or not known, the partner or the gateway
+    /// is no callsign, the gateway is not registered here, or the window is no window.
+    pub fn set_radio_link(&mut self, body: &Json) -> Result<Json, (u16, String)> {
+        if let Some(domain) = body.get("remove").and_then(Json::as_str) {
+            let domain = domain.trim().to_ascii_lowercase();
+            self.state.radio_links.retain(|l| l.domain != domain);
+            self.place_links();
+            return Ok(self.radio_links_view());
+        }
+        let domain = body
+            .get("domain")
+            .and_then(Json::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_ascii_lowercase();
+        if domain.is_empty() || self.config.domains.contains(&domain) {
+            return Err((400, "a link names another post office's domain".into()));
+        }
+        if !self.config.trust.keys.contains_key(&domain) {
+            return Err((
+                400,
+                format!("{domain} is not known: know it first, by DNS or by fingerprint"),
+            ));
+        }
+        let partner = callsign_of(body, "partner");
+        if !radiopost::callsign::valid(&partner) {
+            return Err((400, "the partner is a gateway's callsign".into()));
+        }
+        let gateway = callsign_of(body, "gateway");
+        if !self.state.gateways.contains_key(&gateway) {
+            return Err((
+                400,
+                format!("{gateway:?} is no gateway registered here: register it first"),
+            ));
+        }
+        if gateway == partner {
+            return Err((400, "the partner is the other post office's gateway".into()));
+        }
+        let window = LinkWindow {
+            dial_hz: number(body, "dial_hz").unwrap_or(0),
+            every_s: number(body, "every_s").unwrap_or(0),
+            at_s: number(body, "at_s").unwrap_or(0),
+            length_s: number(body, "length_s").unwrap_or(0),
+        };
+        if window.dial_hz == 0
+            || window.every_s == 0
+            || window.length_s == 0
+            || window.length_s > window.every_s
+            || window.at_s >= window.every_s
+        {
+            return Err((
+                400,
+                "a window has a dial, and opens inside its period for no longer than it".into(),
+            ));
+        }
+        self.state.radio_links.retain(|l| l.domain != domain);
+        self.state.radio_links.push(RadioLink {
+            domain,
+            partner,
+            window,
+            gateway,
+        });
+        self.state
+            .radio_links
+            .sort_by(|a, b| a.domain.cmp(&b.domain));
+        self.place_links();
+        Ok(self.radio_links_view())
+    }
+
+    /// Whether a link names `callsign` as this post office's gateway: then it places items there
+    /// (RP-5 §5.8).
+    pub(crate) fn links_place_at(&self, callsign: &str) -> bool {
+        self.state.radio_links.iter().any(|l| l.gateway == callsign)
+    }
+
+    /// RP-5 §5.8: each link's gateway told of it, once a link changes; a gateway no link names
+    /// any more is told each link it held is gone (a `link` item with no window).
+    pub(crate) fn place_links(&mut self) {
+        let mut wanted: Vec<(String, String, Json)> = Vec::new();
+        for l in &self.state.radio_links {
+            let item = json!({"kind": "link", "domain": l.domain, "partner": l.partner,
+                              "window": l.window.json()});
+            wanted.push((l.gateway.clone(), l.domain.clone(), item));
+        }
+        let mut gone: Vec<(String, String)> = Vec::new();
+        for (gateway, held) in &self.state.links_placed {
+            for domain in held.keys() {
+                if !wanted.iter().any(|(g, d, _)| g == gateway && d == domain) {
+                    gone.push((gateway.clone(), domain.clone()));
+                }
+            }
+        }
+        for (gateway, domain) in gone {
+            let item = json!({"kind": "link", "domain": domain, "window": null});
+            self.state
+                .copies
+                .entry(gateway.clone())
+                .or_default()
+                .push(item);
+            if let Some(held) = self.state.links_placed.get_mut(&gateway) {
+                held.remove(&domain);
+            }
+        }
+        self.state.links_placed.retain(|_, held| !held.is_empty());
+        for (gateway, domain, item) in wanted {
+            let before = self
+                .state
+                .links_placed
+                .get(&gateway)
+                .and_then(|h| h.get(&domain));
+            if before != Some(&item) {
+                self.state
+                    .copies
+                    .entry(gateway.clone())
+                    .or_default()
+                    .push(item.clone());
+                self.state
+                    .links_placed
+                    .entry(gateway)
+                    .or_default()
+                    .insert(domain, item);
+            }
+        }
+    }
+
+    /// Decision D4: a recipient at a linked domain still in *Mail out* [`RADIO_AFTER_S`] after
+    /// its message was queued, and not held by an operator, is taken out of it and placed at the
+    /// link's gateway in a `relay` item. Other recipients stay in *Mail out*. A list's copy of an
+    /// email (RP-6 §2.7) is no RadioPost message and stays.
+    pub(crate) fn place_relays(&mut self) {
+        if self.state.radio_links.is_empty() {
+            return;
+        }
+        let now = self.now();
+        let links = self.state.radio_links.clone();
+        let mut placed: Vec<(RadioLink, String, String, Vec<String>)> = Vec::new();
+        for item in &mut self.state.outgoing {
+            if item.held || item.email.is_some() || now < item.queued + RADIO_AFTER_S {
+                continue;
+            }
+            for link in &links {
+                let (by_radio, left): (Vec<String>, Vec<String>) = item
+                    .to
+                    .iter()
+                    .cloned()
+                    .partition(|r| crate::mail::domain_of(r) == link.domain);
+                if by_radio.is_empty() {
+                    continue;
+                }
+                item.to = left;
+                placed.push((link.clone(), item.id.clone(), item.air.clone(), by_radio));
+            }
+        }
+        self.state.outgoing.retain(|o| !o.to.is_empty());
+        for (link, id, air, to) in placed {
+            self.state
+                .copies
+                .entry(link.gateway.clone())
+                .or_default()
+                .push(json!({"kind": "relay", "id": id, "air": air, "to": to,
+                             "domain": link.domain, "partner": link.partner}));
+            self.state.relayed.push(Relayed {
+                id,
+                to,
+                domain: link.domain,
+                gateway: link.gateway,
+                partner: link.partner,
+                placed: now,
+            });
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+
+    use ed25519_dalek::SigningKey;
+    use radiopost::credential::{PostOfficeKey, Trust};
+    use serde_json::{Value as Json, json};
+
+    use crate::office::{Config, Outgoing, PostOffice, State};
+
+    use super::RADIO_AFTER_S;
+
+    fn office() -> PostOffice {
+        let key = SigningKey::from_bytes(&[7; 32]);
+        let mut keys = HashMap::new();
+        let other = PostOfficeKey {
+            public: SigningKey::from_bytes(&[8; 32]).verifying_key().to_bytes(),
+            not_before: 0,
+            not_after: u64::MAX,
+        };
+        keys.insert("field.example".to_owned(), vec![other]);
+        let config = Config {
+            domains: vec!["home.example".into()],
+            base_url: "http://127.0.0.1:1/rp/v1".into(),
+            key,
+            trust: Trust {
+                keys,
+                revoked: HashMap::new(),
+            },
+            operators: vec!["KK4ODA".into()],
+            applications_open: false,
+            device_grants: false,
+            automatic_approval: false,
+            compress: false,
+            mail_server: false,
+        };
+        let mut state = State::default();
+        state
+            .gateways
+            .insert("KK4ODA-1".into(), json!({"callsign": "KK4ODA-1"}));
+        PostOffice::new(config, state, Box::new(|_, n| vec![0; n]))
+    }
+
+    fn link() -> Json {
+        json!({"domain": "Field.Example", "partner": "n0call-5", "gateway": "kk4oda-1",
+               "dial_hz": 7_101_000, "every_s": 3600, "at_s": 600, "length_s": 900})
+    }
+
+    fn items(office: &PostOffice, kind: &str) -> Vec<Json> {
+        office
+            .state
+            .copies
+            .get("KK4ODA-1")
+            .into_iter()
+            .flatten()
+            .filter(|i| i["kind"] == kind)
+            .cloned()
+            .collect()
+    }
+
+    #[test]
+    fn a_link_is_refused_without_a_known_domain_a_registered_gateway_or_a_window() {
+        let mut o = office();
+        let mut bad = link();
+        bad["domain"] = json!("stranger.example");
+        assert_eq!(o.set_radio_link(&bad).map_err(|e| e.0), Err(400));
+        let mut bad = link();
+        bad["domain"] = json!("home.example");
+        assert_eq!(o.set_radio_link(&bad).map_err(|e| e.0), Err(400));
+        let mut bad = link();
+        bad["gateway"] = json!("W1AW-1");
+        assert_eq!(o.set_radio_link(&bad).map_err(|e| e.0), Err(400));
+        let mut bad = link();
+        bad["length_s"] = json!(4000);
+        assert_eq!(o.set_radio_link(&bad).map_err(|e| e.0), Err(400));
+        let mut bad = link();
+        bad["dial_hz"] = json!(0);
+        assert_eq!(o.set_radio_link(&bad).map_err(|e| e.0), Err(400));
+        assert!(o.state.radio_links.is_empty(), "{:?}", o.state.radio_links);
+        assert!(items(&o, "link").is_empty(), "{:?}", items(&o, "link"));
+    }
+
+    #[test]
+    fn the_gateway_is_told_of_a_link_once_and_of_its_removal() {
+        let mut o = office();
+        o.set_radio_link(&link()).expect("a link");
+        assert_eq!(o.state.radio_links[0].domain, "field.example");
+        assert_eq!(o.state.radio_links[0].partner, "N0CALL-5");
+        assert!(o.links_place_at("KK4ODA-1"));
+        o.place_links();
+        o.set_radio_link(&link()).expect("the same link");
+        let told = items(&o, "link");
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert_eq!(told[0]["window"]["every_s"], 3600);
+        o.set_radio_link(&json!({"remove": "field.example"}))
+            .expect("removed");
+        let told = items(&o, "link");
+        assert_eq!(told.len(), 2);
+        assert!(told[1]["window"].is_null());
+        assert!(!o.links_place_at("KK4ODA-1"));
+    }
+
+    #[test]
+    fn mail_for_a_linked_domain_goes_by_radio_only_after_fifteen_minutes() {
+        let mut o = office();
+        o.set_radio_link(&link()).expect("a link");
+        o.state.outgoing.push(Outgoing {
+            id: "cid-1".into(),
+            air: "AAAA".into(),
+            to: vec![
+                "bo@field.example".into(),
+                "someone@gmail.com".into(),
+                "al@other.example".into(),
+            ],
+            route: None,
+            queued: 1000,
+            email: None,
+            envelope_from: None,
+            held: false,
+        });
+        o.at(1000 + RADIO_AFTER_S - 1);
+        o.place_relays();
+        assert!(items(&o, "relay").is_empty(), "the Internet goes first");
+        assert_eq!(o.state.outgoing[0].to.len(), 3);
+        o.at(1000 + RADIO_AFTER_S);
+        o.place_relays();
+        let relays = items(&o, "relay");
+        assert_eq!(relays.len(), 1);
+        assert_eq!(relays[0]["to"], json!(["bo@field.example"]));
+        assert_eq!(relays[0]["partner"], "N0CALL-5");
+        assert_eq!(relays[0]["air"], "AAAA");
+        assert_eq!(
+            o.state.outgoing[0].to,
+            ["someone@gmail.com", "al@other.example"],
+            "other recipients stay in Mail out"
+        );
+        assert_eq!(o.state.relayed.len(), 1);
+        o.place_relays();
+        assert_eq!(items(&o, "relay").len(), 1, "placed once");
+    }
+
+    #[test]
+    fn held_mail_and_mail_with_no_link_stay_in_mail_out() {
+        let mut o = office();
+        o.set_radio_link(&link()).expect("a link");
+        for (id, held, to) in [
+            ("held", true, "bo@field.example"),
+            ("other", false, "al@other.example"),
+        ] {
+            o.state.outgoing.push(Outgoing {
+                id: id.into(),
+                air: "AAAA".into(),
+                to: vec![to.into()],
+                route: None,
+                queued: 0,
+                email: None,
+                envelope_from: None,
+                held,
+            });
+        }
+        o.at(10 * RADIO_AFTER_S);
+        o.place_relays();
+        assert!(items(&o, "relay").is_empty(), "{:?}", items(&o, "relay"));
+        assert_eq!(o.state.outgoing.len(), 2);
+    }
+}

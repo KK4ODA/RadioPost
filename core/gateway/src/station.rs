@@ -172,10 +172,11 @@ pub struct PartnerSettings {
 
 impl Settings {
     /// Whether it polls the post offices for items placed at it (RP-5 §5.8): when its record
-    /// holds copies, or lists windows.
+    /// holds copies or lists windows, or it runs its own post office (station mode).
     #[must_use]
     pub fn polls(&self) -> bool {
-        self.copies.is_some() || !self.windows.is_empty()
+        // a station's own post office may name it for a radio link (RP-5 §7.9)
+        self.copies.is_some() || !self.windows.is_empty() || self.station.is_some()
     }
 
     /// Whether `callsign` is one of its partners.

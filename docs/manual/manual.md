@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.134.0 |
+| **Version** | 1.135.0 |
 | **Updated** | 2026-12-25 |
 | **Describes** | RadioPost 0.1.0-beta.84 |
 | **Licence** | CC BY 4.0 |
@@ -3856,7 +3856,12 @@ Each row has two buttons:
 
 A station with no Internet ([section 21](#a-station-with-no-internet)) has no mail server:
 mail for its own users is not listed here, since they read it by radio, and mail for other
-domains waits until you drop it.
+domains waits until you drop it, or until a radio link carries it.
+
+A recipient at a post office you have a radio link to ([section 34](#radio-links)) leaves this
+list when the message has waited 15 minutes. Its row then says *by radio*, with your gateway
+that calls and the other post office's gateway that answers. It has no buttons: the mail now
+waits at your gateway for the next session. The message's other recipients keep their own row.
 
 ## 30. Other post offices
 
@@ -4070,7 +4075,7 @@ sending a standby copies, and its token stops working at once.
 
 ## 34. Settings
 
-![The Settings tab: applications, licence lookups, mailboxes and this post office](screens/desk-settings.png)
+![The Settings tab: applications, licence lookups, mailboxes, radio links and this post office](screens/desk-settings.png)
 
 *Figure 65. Settings.*
 
@@ -4119,6 +4124,31 @@ The mail server refuses email for an account with no mailbox, so each account ne
 
 Click **Save**, then **Check**: it asks the mail server without making anything. The line under
 it says whether welcome emails can go out.
+
+### Radio links
+
+A radio link carries mail to another post office by radio when the Internet does not, for
+example between two stations with no Internet, each with its own post office. Know the other post
+office first, on the **Post offices** tab ([section 30](#30-other-post-offices)): by DNS, or by
+the fingerprint on its operator's card.
+
+Fill in the row from the other operator's card:
+
+- the other post office's domain;
+- your gateway, registered here, which makes the call;
+- the other post office's gateway, the partner, which answers;
+- the partner's channel (**Dial, MHz**) and its window: how often it opens (**Every, min**), how
+  many minutes into each period it opens, counted from midnight UTC (**At, min**), and how long it
+  stays open (**Open, min**).
+
+Click **Save link**. There is one link a post office: saving another for the same domain
+replaces it. **Remove** (click twice) takes a link away; mail for that post office then stays in
+**Mail out**.
+
+Mail for a linked post office goes by email first. A recipient there still in **Mail out** 15
+minutes after the message was queued goes to your gateway instead, and **Waiting** counts it.
+Your gateway calls the partner in every one of its windows, even with nothing to send, since the
+partner may hold mail for your users.
 
 ### This post office
 
@@ -4634,3 +4664,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.132.0 | 2026-12-25 | Section 33, *Standby* (new Figure 64; Settings and Report a problem are now Figures 65 and 66): the Server tab's **Standby** box shows each standby's copy, version and check-in, asks it to **Upgrade** or **Restart** at its next check-in, chooses its recent mail, adds and removes standbys, and saves a take-over checklist to Downloads. |
 | 1.133.0 | 2026-12-25 | Section 11.3 (new; Take one off is now 11.4) and section 12, *SSIDs*: a computer answers P2P calls at SSIDs of its callsigns, such as `KK4ODA-2`, set in Setup's **SSIDs** box or with `radiopost callsigns ssids`. |
 | 1.134.0 | 2026-12-25 | Section 30, *A post office with no Internet*: the **Post offices** tab knows a post office by the fingerprint of its key (**Know by fingerprint**); its key is kept only when it comes on the air with that fingerprint, and **Fetched** says whether DNS confirmed it or stopped it. Figure 60 retaken. |
+| 1.135.0 | 2026-12-25 | Section 34, *Radio links* (new): a post office carries mail to another post office by radio when the Internet does not; the link is set from the other operator's card, and mail still waiting after 15 minutes goes to your gateway. Section 29: such a recipient's row says *by radio*. Figure 65 retaken. |

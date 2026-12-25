@@ -110,6 +110,14 @@ usage: radiopost-po --dir DIR COMMAND
                      the Internet, its users' mail goes to --via, which holds it for that
                      gateway to collect by radio; --users-at empty removes the route
   routes             the radio routes
+  radio-link --domain D --partner CALL --gateway CALL --dial HZ --every S --at S --length S
+                     a radio link to another post office (RP-5 §7.9), known first: mail for D
+                     still in Mail out after 15 minutes goes to --gateway, registered here,
+                     which calls --partner, D's gateway, in its window (--dial in hertz; the
+                     window opens --at seconds into each --every seconds, for --length seconds)
+  radio-link --remove D
+                     remove the link to D
+  radio-links        the radio links, and the mail that waits for each
   backup-mx [--add NAME | --remove NAME]
                      the backup mail servers (wishlist W38): --add makes one's token, shown
                      once, which it fetches the door's copy of the accounts with and seals
@@ -1197,6 +1205,7 @@ fn run(a: &Args, command: &str) -> Result<(), String> {
         "health" | "jobs" | "backup" | "restore" | "mail-backup" => care(&dir, &files, a, command),
         "approve" | "decline" | "postcard" => decide(&files, a, command),
         "route" | "routes" => routes(&files, a, command),
+        "radio-link" | "radio-links" => radio_links(&files, a, command),
         "lists" | "list" => lists(&files, a, command),
         "backup-mx" => backup_mx(&files, a),
         "backup-door" => backup_door(&dir, a),
@@ -1324,6 +1333,48 @@ fn routes(files: &Files, a: &Args, command: &str) -> Result<(), String> {
         admin(files, "GET", "/routes", &Json::Null)?
     };
     print_routes(&answer);
+    Ok(())
+}
+
+/// `radio-link` and `radio-links`: the radio links to other post offices (RP-5 §7.9), set and
+/// listed on the operator's port.
+fn radio_links(files: &Files, a: &Args, command: &str) -> Result<(), String> {
+    let answer = if command == "radio-links" {
+        admin(files, "GET", "/radio-links", &Json::Null)?
+    } else if let Some(domain) = a.one("--remove") {
+        admin(files, "POST", "/radio-links", &json!({"remove": domain}))?
+    } else {
+        let n = |flag: &str| -> Result<u64, String> {
+            a.need(flag)?
+                .parse::<u64>()
+                .map_err(|_| format!("{flag} is a whole number"))
+        };
+        let body = json!({"domain": a.need("--domain")?, "partner": a.need("--partner")?,
+            "gateway": a.need("--gateway")?, "dial_hz": n("--dial")?, "every_s": n("--every")?,
+            "at_s": n("--at")?, "length_s": n("--length")?});
+        admin(files, "POST", "/radio-links", &body)?
+    };
+    let links = answer["radio_links"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    if links.is_empty() {
+        println!("no radio links");
+    }
+    for l in links {
+        let w = &l["window"];
+        println!(
+            "{}: {} calls {} on {} Hz, open {} s from {} s into each {} s; {} recipients wait",
+            l["domain"].as_str().unwrap_or(""),
+            l["gateway"].as_str().unwrap_or(""),
+            l["partner"].as_str().unwrap_or(""),
+            w["dial_hz"],
+            w["length_s"],
+            w["at_s"],
+            w["every_s"],
+            l["waiting"]
+        );
+    }
     Ok(())
 }
 

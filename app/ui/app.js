@@ -5865,7 +5865,7 @@ async function openOffice(tab = office.tab) {
     if (tab === "lists") await renderOfficeLists();
     if (tab === "mail") await renderMail();
     if (tab === "others") await renderOthers();
-    if (tab === "settings") await renderOfficeSettings();
+    if (tab === "settings") await Promise.all([renderOfficeSettings(), renderRadioLinks().catch(() => {})]);
     if (tab === "health") await renderHealth();
     if (tab === "server") await renderServer();
   } catch (e) {
@@ -6264,8 +6264,10 @@ async function unregisterGateway(g) {
 }
 
 async function renderMail() {
-  const list = (await desk("GET", "/office/outgoing")).outgoing || [];
-  $("o-mail-none").hidden = list.length > 0;
+  const out = await desk("GET", "/office/outgoing");
+  const list = out.outgoing || [];
+  const relayed = out.relayed || [];
+  $("o-mail-none").hidden = list.length + relayed.length > 0;
   const now = Date.now() / 1000;
   $("o-mail-rows").replaceChildren(...list.map((m) => {
     const act = (action, text, title, cls = "quiet") => el("button", {type: "button", class: cls, text, title,
@@ -6280,7 +6282,12 @@ async function renderMail() {
       el("td", {class: "mono", text: m.id}), el("td", {class: "mono", text: (m.to || []).join(", ")}),
       el("td", {text: m.queued ? agoShort(now - m.queued) : "", title: m.queued ? day(m.queued) : ""}),
       el("td", {text: m.held ? "held" : "trying"}), acts);
-  }));
+  }), ...relayed.map((r) => el("tr", {},
+    el("td", {class: "mono", text: r.id}), el("td", {class: "mono", text: (r.to || []).join(", ")}),
+    el("td", {text: r.placed ? agoShort(now - r.placed) : "", title: r.placed ? day(r.placed) : ""}),
+    el("td", {text: `by radio: ${r.gateway} calls ${r.partner}`,
+      title: `Placed at your gateway ${r.gateway} for the radio link to ${r.domain}: it goes in the next session with ${r.partner}`}),
+    el("td", {class: "acts"}))));
 }
 
 async function mailOut(m, action) {
@@ -6820,6 +6827,44 @@ function showMailboxKind() {
   const kind = $("o-mb-kind").value;
   $("o-mb-stalwart").hidden = kind !== "stalwart";
   $("o-mb-command").hidden = kind !== "command";
+}
+
+// ── radio links to other post offices (RP-5 §7.9) ─────────────────────────────────────────────
+
+const minutes = (s) => `${Math.round(s / 60)} min`;
+
+async function renderRadioLinks() {
+  const r = await desk("GET", "/office/radio-links");
+  const links = r.radio_links || [];
+  $("o-link-none").hidden = links.length > 0;
+  $("o-link-rows").replaceChildren(...links.map((l) => {
+    const w = l.window || {};
+    const remove = el("button", {type: "button", class: "quiet danger", text: "Remove",
+      title: "Remove this link: mail for the post office stays in Mail out",
+      onclick: (e) => armed(e.currentTarget, "Click again to remove", () => saveRadioLink({remove: l.domain}))});
+    return el("tr", {},
+      el("td", {text: l.domain}), el("td", {class: "mono", text: l.gateway}),
+      el("td", {class: "mono", text: l.partner}),
+      el("td", {text: `${(w.dial_hz / 1e6).toFixed(4)} MHz, ${minutes(w.length_s)} from ${minutes(w.at_s)} into every ${minutes(w.every_s)}`}),
+      el("td", {text: String(l.waiting || 0)}), el("td", {class: "acts"}, remove));
+  }));
+}
+
+async function saveRadioLink(body) {
+  try {
+    await desk("POST", "/office/radio-links", body);
+    toast(body.remove ? `The link to ${body.remove} is removed.` : `The link to ${body.domain} is kept.`);
+  } catch (e) {
+    toast(e.message, true);
+  }
+  await renderRadioLinks();
+}
+
+function addRadioLink() {
+  const n = (id, scale) => Math.round(Number($(id).value.trim()) * scale);
+  saveRadioLink({domain: $("o-link-domain").value.trim(), gateway: $("o-link-gateway").value.trim(),
+    partner: $("o-link-partner").value.trim(), dial_hz: n("o-link-dial", 1e6),
+    every_s: n("o-link-every", 60), at_s: n("o-link-at", 60), length_s: n("o-link-length", 60)});
 }
 
 async function renderOfficeSettings() {
@@ -8187,6 +8232,7 @@ function wire() {
   $("o-filter").addEventListener("input", drawAccounts);
   $("o-know-add").addEventListener("click", knowPost);
   $("o-know-fp-add").addEventListener("click", knowByFingerprint);
+  $("o-link-add").addEventListener("click", addRadioLink);
   $("o-know").addEventListener("keydown", (e) => { if (e.key === "Enter") knowPost(); });
   $("o-know-fetch").addEventListener("click", () => decidePost({refresh: true}));
   $("o-code").addEventListener("submit", makeCode);

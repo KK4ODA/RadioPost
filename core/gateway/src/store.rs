@@ -335,6 +335,14 @@ pub struct Store {
     /// them out (RP-5 §4.4) until a scan of them runs again.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub scan_left: Vec<u64>,
+    /// Its post office's radio links to other post offices, by domain (RP-5 §7.9): the partner
+    /// to call and its window, from the last `link` item.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub office_links: BTreeMap<String, crate::office_link::OfficeLink>,
+    /// Mail its post office placed for a radio link, waiting for the session (RP-7 §4.5): `relay`
+    /// items as they came.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub relays: Vec<Json>,
 }
 
 fn address_of(item: &Json) -> String {
@@ -562,10 +570,40 @@ impl Store {
                         self.forwards.push(item);
                     }
                 }
+                Some(kind @ ("link" | "relay")) if self.office_item(kind, item, by) => kept += 1,
                 _ => {}
             }
         }
         (kept, dropped)
+    }
+
+    /// A radio link's items (RP-5 §5.8, §7.9): a `link` is the last item for its domain, one with
+    /// no window removing it; a `relay` is held once for each `id` and `to`. True when a relay
+    /// was kept.
+    fn office_item(&mut self, kind: &str, item: &Json, by: &str) -> bool {
+        if kind == "link" {
+            let domain = item["domain"].as_str().unwrap_or("").to_lowercase();
+            match crate::office_link::OfficeLink::from_item(item, by) {
+                Some(link) => {
+                    self.office_links.insert(domain, link);
+                }
+                None => {
+                    self.office_links.remove(&domain);
+                }
+            }
+            return false;
+        }
+        let id = item["id"].as_str().unwrap_or("");
+        let to = &item["to"];
+        let held = self
+            .relays
+            .iter()
+            .any(|r| r["id"].as_str() == Some(id) && &r["to"] == to);
+        if held || id.is_empty() {
+            return false;
+        }
+        self.relays.push(item.clone());
+        true
     }
 
     /// Drops what has expired at `now`: copies and forward items past their `expires`, records

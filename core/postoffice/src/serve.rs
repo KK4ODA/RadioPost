@@ -820,6 +820,13 @@ impl Running {
                 made
             }
             (_, "/routes") => admin_routes(&mut office, method, &body),
+            (_, "/radio-links") => {
+                if method == "POST" {
+                    office.set_radio_link(&body).map_err(|(_, why)| why)
+                } else {
+                    Ok(office.radio_links_view())
+                }
+            }
             (_, "/backup-mx") => admin_backup_mx(&mut office, method, &body),
             (_, "/keys") => {
                 drop(office);
@@ -841,7 +848,8 @@ impl Running {
                 Ok(json!({"address": address, "name": text("name")}))
             }
             ("GET", "/outgoing") => Ok(json!({
-                "outgoing": office.state.outgoing.iter().map(Outgoing::shown).collect::<Vec<_>>()
+                "outgoing": office.state.outgoing.iter().map(Outgoing::shown).collect::<Vec<_>>(),
+                "relayed": office.state.relayed,
             })),
             ("POST", "/outgoing") => crate::email::act_on_outgoing(
                 &mut office.state.outgoing,

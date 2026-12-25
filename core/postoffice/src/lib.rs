@@ -19,6 +19,7 @@ pub mod jobs;
 pub mod keys;
 pub mod known;
 pub mod licences;
+pub mod links;
 pub mod lists;
 pub mod lookups;
 pub mod mail;

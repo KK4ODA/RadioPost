@@ -900,6 +900,27 @@
             <p class="note" id="o-mb-note"></p>
           </div>
           <div class="card">
+            <h2>Radio links</h2>
+            <p class="note">A radio link carries mail to another post office by radio when the Internet does not. Mail for its domain goes by email first; still waiting after 15 minutes, it goes to your gateway, which calls the other post office's gateway in its window. Know the post office first, under Post offices.</p>
+            <div class="scroll"><table class="list" aria-label="Radio links">
+              <thead><tr><th title="The other post office">Post office</th><th title="Your gateway, which makes the call">Gateway</th><th title="The other post office's gateway, which answers">Partner</th><th title="The partner's channel and window, from the other operator's card">Window</th><th title="Recipients waiting for the next session">Waiting</th><th class="acts"></th></tr></thead>
+              <tbody id="o-link-rows"></tbody>
+            </table></div>
+            <p class="empty" id="o-link-none">No radio links.</p>
+            <div class="row">
+              <label title="The other post office's domain, known under Post offices">Post office <input id="o-link-domain" placeholder="field.example" spellcheck="false" autocomplete="off"></label>
+              <label title="Your gateway, registered here, which calls">Your gateway <input id="o-link-gateway" class="narrow mono" placeholder="KK4ODA-1" spellcheck="false" autocomplete="off"></label>
+              <label title="The other post office's gateway, which answers">Partner <input id="o-link-partner" class="narrow mono" placeholder="N0CALL-5" spellcheck="false" autocomplete="off"></label>
+            </div>
+            <div class="row">
+              <label title="The partner's channel, the radio's dial in megahertz">Dial, MHz <input id="o-link-dial" class="narrow" inputmode="decimal" placeholder="7.101"></label>
+              <label title="How often the partner's window opens, in minutes">Every, min <input id="o-link-every" class="narrow" inputmode="numeric" placeholder="60"></label>
+              <label title="When the window opens, in minutes into each period, counted from midnight UTC">At, min <input id="o-link-at" class="narrow" inputmode="numeric" placeholder="10"></label>
+              <label title="How long the window stays open, in minutes">Open, min <input id="o-link-length" class="narrow" inputmode="numeric" placeholder="15"></label>
+              <button type="button" id="o-link-add" title="Keep this link: one per post office, so a second for the same domain replaces the first">Save link</button>
+            </div>
+          </div>
+          <div class="card">
             <h2>This post office</h2>
             <dl class="fields" id="o-facts"></dl>
           </div>

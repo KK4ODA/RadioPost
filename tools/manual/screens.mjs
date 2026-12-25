@@ -484,6 +484,10 @@ const DESK_GET = {
      credentials: []},
   ]},
   "/office/outgoing": {outgoing: []},
+  // a radio link to a post office with no Internet (RP-5 §7.9)
+  "/office/radio-links": {radio_links: [
+    {domain: "field-station.example", gateway: "KK4ODA-1", partner: "N0CALL-5", waiting: 2,
+     window: {dial_hz: 7101000, every_s: 3600, at_s: 600, length_s: 900}}], relayed: []},
   // the gateways registered here (RP-5 §6.4): N3CALL-1 by mistake, under the shelter's account
   "/office/gateways": {gateways: [
     {callsign: "KK4ODA-1", operator: "KK4ODA", address: "facundo@radiopost.org",
@@ -1826,7 +1830,7 @@ const SHOTS = {
   },
 
   async "desk-settings"(browser) {
-    const page = await openDesk(browser, "settings", 1400);
+    const page = await openDesk(browser, "settings", 2400);
     await page.screenshot({path: join(OUT, "desk-settings.png"), clip: await unionClip(page,
       ["#office > .head", "#o-settings"])});
     console.log("docs/manual/screens/desk-settings.png");
