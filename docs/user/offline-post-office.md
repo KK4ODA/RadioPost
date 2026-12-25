@@ -8,7 +8,7 @@ only.**
 | **Status** | Draft |
 | **Version** | 0.6.0 |
 | **Updated** | 2026-12-25 |
-| **Describes** | RadioPost 0.1.0-beta.86 |
+| **Describes** | RadioPost 0.1.0-beta.87 |
 | **Licence** | CC BY 4.0 |
 
 This guide is for an operator who wants RadioPost mail to keep moving when there is no Internet
