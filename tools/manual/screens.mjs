@@ -60,10 +60,10 @@ const INBOX = [
 ];
 const OUTBOX = [
   msg("7d3e9f1a2b4c5d6e7f8091a2b3c4d5e6", {from: ME.address, to: ["maria@example.com"],
-    subject: "Field Day: count me in", date: T - 420, state: "written"}),
+    subject: "Field Day: count me in", date: T - 420, state: "written", air_bytes: 48612}),
   msg("2a4b6c8d0e1f2a3b4c5d6e7f8a9b0c1d", {from: ME.address, to: ["jim@hampost.org"],
     cc: ["sam@example.org"], subject: "Re: Antenna party on Saturday", date: T - DAY - 600,
-    state: "queued", queued: {gateway: "N1CALL-10", at: T - DAY - 400}}),
+    state: "queued", queued: {gateway: "N1CALL-10", at: T - DAY - 400}, air_bytes: 1204}),
 ];
 const SENT = [
   msg("5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b", {from: ME.address, to: ["maria@example.com"],
@@ -471,6 +471,7 @@ const DESK_GET = {
     {address: "ana@radiopost.org", name: "Ana Lopez", waiting: 3, mailbox: true,
      credentials: [cred("N0CALL", 1204, 71, "Qm9hcmRtYW4tbGFwdG9wLWtleS1leGFtcGxl")]},
     {address: "club@radiopost.org", name: "Riverside Radio Club", waiting: 0, mailbox: true,
+     trustees: ["ana@radiopost.org"],
      credentials: [cred("N1CALL", 1220, 88, "Q2x1Yi1zdGF0aW9uLWtleS1leGFtcGxlLTEy")]},
     {address: "facundo@radiopost.org", name: "Facundo", waiting: 0, mailbox: true,
      credentials: [cred("KK4ODA", 1187, 63, MY_DEVICE),
@@ -484,6 +485,10 @@ const DESK_GET = {
      credentials: []},
   ]},
   "/office/outgoing": {outgoing: []},
+  // a radio link to a post office with no Internet (RP-5 §7.9)
+  "/office/radio-links": {radio_links: [
+    {domain: "field-station.example", gateway: "KK4ODA-1", partner: "N0CALL-5", waiting: 2,
+     window: {dial_hz: 7101000, every_s: 3600, at_s: 600, length_s: 900}}], relayed: []},
   // the gateways registered here (RP-5 §6.4): N3CALL-1 by mistake, under the shelter's account
   "/office/gateways": {gateways: [
     {callsign: "KK4ODA-1", operator: "KK4ODA", address: "facundo@radiopost.org",
@@ -497,7 +502,9 @@ const DESK_GET = {
   ]},
   "/office/post-offices": {
     known: [{domain: "hampost.org", operator: "N1CALL", country: "US",
-             contact: "postmaster@hampost.org", found: T - 3 * 3600, api: true, dnssec: true}],
+             contact: "postmaster@hampost.org", found: T - 3 * 3600, api: true, dnssec: true},
+            {domain: "field-station.example", source: "fingerprint", dns: "none",
+             fingerprints: ["fbbd 5f5c 4b59 770c"], keys_held: 1}],
     seen: [{domain: "qsl-mail.example.net", operator: "N4CALL", country: "US",
             how: ["door", "list:hampost.org"], last: T - DAY, api: true, dnssec: false}],
     blocked: [], looking_up: []},
@@ -701,6 +708,22 @@ REPORTS.splice(1, 0, {id: "c4d2e19a7b30f566", folder: "circle", out: true, state
 const REPEATING = {circle: "Riverside net", to: null, template: fpOf("position-report"), every_s: 900,
                    next_at: T + 600, until: T + 4 * 3600 - 300};
 
+// copies of recent mail held at another post office (RP-5 §6.12): the user's state, and the
+// folder while the home post office does not answer
+const HELD_STATE = {holder: "hampost.org", holder_api: "https://po.hampost.org/rp/v1", on: true,
+                    state: "on", keep_days: 7, keep_mb: 50, asked_at: T - 1200};
+const HELD_AWAY = {home: false, home_said: "the post office: unreachable", holder: "hampost.org",
+  answered_at: T - 2400, held: [
+    {id: "a1", received: T - 86400 * 2, from: "Riverside ARES <ares@riverside.example>",
+     to: "n0call@radiopost.org", subject: "Net tonight moved to 3.590 MHz",
+     date: new Date((T - 86400 * 2) * 1000).toUTCString(), text: "The net meets at 8 pm on 3.590 MHz.\n"},
+    {id: "a2", received: T - 86400, from: "Maria Lopez <maria@example.com>",
+     to: "n0call@radiopost.org", subject: "Shelter supplies",
+     date: new Date((T - 86400) * 1000).toUTCString(), text: "Cots arrive at the school by noon.\n"},
+    {id: "a3", received: T - 5400, from: "jim@hampost.org", to: "n0call@radiopost.org",
+     subject: "Road closures", date: new Date((T - 5400) * 1000).toUTCString(),
+     text: "Route 9 is closed north of the bridge.\n"}]};
+
 // a form's position field, filled from the GPS in use (/api/form-position), and what it goes as
 const FORM_POSITION = {text: "33.78123, -84.38765", says: "From the GPS, 4 s ago."};
 const FORM_POSITION_SHOWN = {value: [337812300, -843876500], shown: "33.78123, -84.38765 (EM73ts)"};
@@ -737,6 +760,12 @@ function clientApi(world) {
     switch (path) {
       case "state": return s;
       case "log": return {lines: Number(query.get("since")) ? [] : world.log, next: world.log.length};
+      // the composer's and the outbox's time on the air (W3): a photo made small, and the rate
+      // of the last sessions with any gateway
+      case "air-rate": return {rate: {bps: 310, sessions: 6, with: null}};
+      case "attach": return {rate: {bps: 310, sessions: 6, with: null},
+        files: (body.files || []).map((f) => ({was: f.name, name: f.name.replace(/\.\w+$/, ".jpg"),
+                                               size: 47300, before: 3412800}))};
       case "folder": return {inbox: INBOX, outbox: OUTBOX, sent: SENT, trash: []}[query.get("name")];
       case "message": return MESSAGES[query.get("id")] || {...INBOX[1], files: [], held: [], body: ""};
       case "waiting": return WAITING;
@@ -755,6 +784,8 @@ function clientApi(world) {
       case "forget": return FORGET;
       case "settings": return {usual_gateways: ["KK4ODA-1"], radio_skips_read: false};
       case "accept": return {entries: ["maria@example.com", "jim@hampost.org", "@hampost.org"]};
+      case "held-copies": return HELD_STATE;
+      case "held": return world.homeAway ? HELD_AWAY : {home: true, state: HELD_STATE};
       case "addresses": return {entries: ADDRESSES};
       case "lists": return body && body.who ? LIST_WHO
         : {lists: LISTS, fetched: T - 3600, me: ME.address};
@@ -1032,7 +1063,7 @@ function clientWorld(over = {}) {
           hf: over.hf || false, called: over.called || false,
           alerts: over.alerts || ALERT_LOG, formsKept: over.formsKept || false,
           repeat: over.repeat || false, aether: over.aether || null,
-          noPlace: over.noPlace || false};
+          noPlace: over.noPlace || false, homeAway: over.homeAway || false};
 }
 
 // the desk on one tab, as KK4ODA, an operator of radiopost.org
@@ -1292,7 +1323,7 @@ const SHOTS = {
 
   async "client-compose"(browser) {
     const {page, context} = await open(browser, {ui: CLIENT_UI, api: clientApi(clientWorld()),
-                                                 height: 900});
+                                                 height: 1200});
     await spreadLog(page, "log", T - 1300, 19);
     await page.click("#write");
     const form = page.locator("#composer");
@@ -1301,6 +1332,10 @@ const SHOTS = {
     await form.locator("textarea[name=body]").fill(
       "Hi Maria,\n\nCount me in for Friday. I will bring the 40 m dipole, a chair and\n"
       + "the spare battery box.\n\n73,\nAna, N0CALL");
+    // a phone's photo, made small as it is attached (W3)
+    await form.locator("input[name=files]").setInputFiles(
+      {name: "IMG_2041.jpg", mimeType: "image/jpeg", buffer: Buffer.alloc(64)});
+    await page.waitForTimeout(300);
     await page.locator("body").click({position: {x: 1200, y: 760}});
     await shot(page, "client-compose");
     await context.close();
@@ -1644,6 +1679,27 @@ const SHOTS = {
     await context.close();
   },
 
+  async "client-held-setup"(browser) {
+    const {page, context} = await open(browser, {ui: CLIENT_UI, api: clientApi(clientWorld()),
+                                                 height: 1800});
+    await page.click("#setup-open");
+    await page.waitForTimeout(400);
+    await page.evaluate(() => document.getElementById("held-card").scrollIntoView());
+    await shot(page, "client-held-setup", "#held-card");
+    await context.close();
+  },
+
+  async "client-held-folder"(browser) {
+    const {page, context} = await open(browser, {ui: CLIENT_UI,
+                                                 api: clientApi(clientWorld({homeAway: true}))});
+    await page.waitForSelector("#held-folder:not([hidden])");
+    await page.click("[data-folder=held]");
+    await page.click("#held-rows tr:nth-child(1)");
+    await page.waitForTimeout(300);
+    await shot(page, "client-held-folder");
+    await context.close();
+  },
+
   async "client-forms-kept"(browser) {
     const {page, context} = await open(browser, {ui: CLIENT_UI,
                                                  api: clientApi(clientWorld({formsKept: true})),
@@ -1710,8 +1766,8 @@ const SHOTS = {
   async "client-setup"(browser) {
     const world = clientWorld({state: {callsigns: [{id: 1, chosen: true, ...ME},
       {id: 2, chosen: false, address: "club@radiopost.org", operator: "N1CALL",
-       expires: T + 88 * DAY}]}});
-    const {page, context} = await open(browser, {ui: CLIENT_UI, api: clientApi(world), height: 1300});
+       expires: T + 88 * DAY}], ssids: ["N0CALL-2"]}});
+    const {page, context} = await open(browser, {ui: CLIENT_UI, api: clientApi(world), height: 1600});
     await page.click("#setup-open");
     await page.waitForTimeout(400);
     await page.screenshot({path: join(OUT, "client-setup.png"), clip: await unionClip(page,
@@ -1824,7 +1880,7 @@ const SHOTS = {
   },
 
   async "desk-settings"(browser) {
-    const page = await openDesk(browser, "settings", 1400);
+    const page = await openDesk(browser, "settings", 2400);
     await page.screenshot({path: join(OUT, "desk-settings.png"), clip: await unionClip(page,
       ["#office > .head", "#o-settings"])});
     console.log("docs/manual/screens/desk-settings.png");

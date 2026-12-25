@@ -43,6 +43,11 @@ usage: radiopost-po --dir DIR COMMAND
   know --domain D --public KEY [--api URL] [--not-before T --not-after T]
                      know one by a key typed here, for one not in DNS yet (restart to take
                      effect); what is fetched of it later serves first
+  know --domain D --fingerprint \"XXXX XXXX XXXX XXXX[, ...]\"
+                     know one by the fingerprint of its key (RP-1 §7.6), read from its station
+                     card or heard on a voice net: its keys come on the air when the stations
+                     talk and are kept only when they match; DNS, when it is reached, confirms
+                     them or stops it
   post-offices [--block D | --unblock D | --forget D | --refresh]
                      the post offices known, seen (met, and not known) and blocked; block one,
                      unblock it, forget one known, or fetch the known ones again
@@ -97,6 +102,10 @@ usage: radiopost-po --dir DIR COMMAND
   list --make ADDR --name NAME --owner ADDR[,ADDR…] | --remove ADDR
                      make a list, its first owners named (they keep it from their clients), or
                      remove one; mail it delivered stays in the mailboxes
+  trustees ADDR [--set ADDR[,ADDR…]]
+                     name the accounts here that keep a role mailbox's volunteers (RP-5 §6.13):
+                     they give codes and revoke them by callsign, never an operator's; an empty
+                     --set names none. Without --set, says who they are
   approve ID [--role] | decline ID --text TEXT | postcard ID
                      decide an application: its credential issued, refused with a reason, or a
                      code made to send by post to the address on the licence
@@ -105,6 +114,14 @@ usage: radiopost-po --dir DIR COMMAND
                      the Internet, its users' mail goes to --via, which holds it for that
                      gateway to collect by radio; --users-at empty removes the route
   routes             the radio routes
+  radio-link --domain D --partner CALL --gateway CALL --dial HZ --every S --at S --length S
+                     a radio link to another post office (RP-5 §7.10), known first: mail for D
+                     still in Mail out after 15 minutes goes to --gateway, registered here,
+                     which calls --partner, D's gateway, in its window (--dial in hertz; the
+                     window opens --at seconds into each --every seconds, for --length seconds)
+  radio-link --remove D
+                     remove the link to D
+  radio-links        the radio links, and the mail that waits for each
   backup-mx [--add NAME | --remove NAME]
                      the backup mail servers (wishlist W38): --add makes one's token, shown
                      once, which it fetches the door's copy of the accounts with and seals
@@ -132,6 +149,14 @@ usage: radiopost-po --dir DIR COMMAND
                      (the main post office's base URL and the token it gave; a copy is taken at
                      once), or what it holds. With no flags, its service: a copy asked for every
                      hour, put in the directory with the post office stopped
+  held-copies --holder DOMAIN | --none
+                     on a home post office: the known post office that holds a copy of its
+                     users' recent mail (7 days, 50 MB each), for the users who opt in from
+                     their client; --none ends it. With no flags, how it stands
+  hold-for --add DOMAIN [--total-mb N] | --remove DOMAIN | --fetch DOMAIN
+                     on a holding post office: hold copies for a known post office's users,
+                     N MB in all (500 by default; 50 an account, users past it refused), stop
+                     and delete them, or ask now. With no flags, what it holds
   take-over [--without-mail] [--no-start]
                      on the standby (as root): refused while the main post office answers; the
                      mailboxes put back, the standby's service stopped and the post office's
@@ -516,6 +541,9 @@ fn know(files: &Files, a: &Args) -> Result<(), String> {
     if a.has("--public") {
         return know_typed(files, a, &domain);
     }
+    if a.has("--fingerprint") {
+        return know_fingerprint(files, a, &domain);
+    }
     let settings = files.settings()?;
     let resolver = a
         .one("--resolver")
@@ -597,6 +625,27 @@ fn post_offices(files: &Files, a: &Args) -> Result<(), String> {
         let error = k["error"]
             .as_str()
             .map_or_else(String::new, |e| format!("  last try failed: {e}"));
+        if k["source"] == "fingerprint" {
+            let dns = match k["dns"].as_str() {
+                Some("agrees") => "confirmed by DNS",
+                Some("differs") => "STOPPED: DNS gives other keys",
+                Some("none") => "not in DNS",
+                _ => "DNS not reached",
+            };
+            println!(
+                "  {}  by fingerprint {}  {} key(s) heard on the air  {dns}{error}",
+                k["domain"].as_str().unwrap_or(""),
+                k["fingerprints"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Json::as_str)
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                k["keys_held"].as_u64().unwrap_or(0),
+            );
+            continue;
+        }
         println!(
             "  {}  {}  fetched {}{error}",
             k["domain"].as_str().unwrap_or(""),
@@ -633,6 +682,52 @@ fn post_offices(files: &Files, a: &Args) -> Result<(), String> {
         } else {
             blocked.join(", ")
         }
+    );
+    Ok(())
+}
+
+/// `know --fingerprint`: another post office known by the fingerprints of its keys (RP-1 §7.6).
+fn know_fingerprint(files: &Files, a: &Args, domain: &str) -> Result<(), String> {
+    let typed: Vec<String> = a
+        .need("--fingerprint")?
+        .split(',')
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .map(str::to_owned)
+        .collect();
+    let fingerprints: Vec<String> = typed
+        .iter()
+        .filter_map(|t| known::fingerprint_of(t))
+        .collect();
+    if fingerprints.is_empty() || fingerprints.len() != typed.len() {
+        return Err(
+            "--fingerprint takes 16 hex digits a key, as the station card prints them".into(),
+        );
+    }
+    let body = json!({"fingerprint": {"domain": domain, "fingerprints": fingerprints}});
+    match admin(files, "POST", "/post-offices", &body) {
+        Ok(_) => {}
+        Err(e) if e.starts_with("the post office is not running") => {
+            let mut settings = files.settings()?;
+            settings
+                .known
+                .retain(|k| k.get("domain").and_then(Json::as_str) != Some(domain));
+            settings
+                .known
+                .push(json!({"domain": domain, "source": "fingerprint",
+                "fingerprints": fingerprints, "keys": []}));
+            settings.blocked.retain(|b| b != domain);
+            files.write(
+                "config.json",
+                &serde_json::to_string_pretty(&settings).map_err(|e| e.to_string())?,
+            )?;
+        }
+        Err(e) => return Err(e),
+    }
+    println!(
+        "{domain} known by fingerprint {}. Its keys are kept when its station sends them on the \
+         air and they match.",
+        fingerprints.join(", ")
     );
     Ok(())
 }
@@ -1031,6 +1126,89 @@ fn serve_all(dir: &std::path::Path, files: &Files) -> Result<(), String> {
     }
 }
 
+/// `held-copies`: the post office that keeps copies of this one's users' recent mail (RP-5
+/// §6.12).
+fn held_copies_command(files: &Files, a: &Args) -> Result<(), String> {
+    let body = if let Some(d) = a.one("--holder") {
+        json!({"holder": d})
+    } else if a.has("--none") {
+        json!({"holder": null})
+    } else {
+        Json::Null
+    };
+    let method = if body.is_null() { "GET" } else { "POST" };
+    let h = admin(files, method, "/held-copies", &body)?;
+    match h["holder"].as_str() {
+        None => println!("no post office holds copies of this one's mail"),
+        Some(d) => {
+            println!("copies held at {d}");
+            if h["holder_known"] != json!(true) {
+                println!("  {d} is not a known post office yet: accept it (`know`)");
+            }
+            let list = |k: &str| {
+                h[k].as_array()
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(Json::as_str)
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    })
+                    .unwrap_or_default()
+            };
+            println!("  opted in: {}", list("accounts"));
+            println!("  held at the last request: {}", list("taken"));
+            if !list("refused").is_empty() {
+                println!("  refused, the holder full: {}", list("refused"));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// `hold-for`: the post offices whose users' recent mail this one keeps (RP-5 §6.12).
+fn hold_for_command(files: &Files, a: &Args) -> Result<(), String> {
+    let body = if let Some(d) = a.one("--add") {
+        let mb = a.one("--total-mb").map(|m| m.parse::<u64>()).transpose();
+        let mb = mb.map_err(|e| format!("--total-mb: {e}"))?.unwrap_or(500);
+        json!({"add": d, "total_mb": mb})
+    } else if let Some(d) = a.one("--remove") {
+        json!({"remove": d})
+    } else if let Some(d) = a.one("--fetch") {
+        json!({"fetch": d})
+    } else {
+        Json::Null
+    };
+    let method = if body.is_null() { "GET" } else { "POST" };
+    let h = admin(files, method, "/holding", &body)?;
+    if let Some(said) = h["said"].as_str() {
+        println!("{said}");
+    }
+    for (home, e) in h["holding"].as_object().into_iter().flatten() {
+        println!(
+            "{home}: {} MB in all, {} accounts held, last answer {}{}",
+            e["total_mb"],
+            e["accounts"].as_array().map_or(0, Vec::len),
+            e["answered_at"]
+                .as_u64()
+                .map_or("never".into(), |t| t.to_string()),
+            e["error"]
+                .as_str()
+                .map_or(String::new(), |x| format!(" (error: {x})"))
+        );
+    }
+    Ok(())
+}
+
+/// `dns`: the records its zone needs, one a line.
+fn dns(dir: &std::path::Path, files: &Files) -> Result<(), String> {
+    let running = Running::load(dir, serve::system_draw())?;
+    let info = files.settings()?.info;
+    for r in running.office().dns_records(&info, serve::now()) {
+        println!("{r}");
+    }
+    Ok(())
+}
+
 fn run(a: &Args, command: &str) -> Result<(), String> {
     if command == "update" {
         return update();
@@ -1045,18 +1223,13 @@ fn run(a: &Args, command: &str) -> Result<(), String> {
         "serve" => serve_guarded(&dir, &files),
         "standby" => standby(&dir, &files, a),
         "take-over" => take_over(&dir, &files, a),
+        "held-copies" => held_copies_command(&files, a),
+        "hold-for" => hold_for_command(&files, a),
         "put-back-recent" => {
             put_back_recent(&dir, &files, 1);
             Ok(())
         }
-        "dns" => {
-            let running = Running::load(&dir, serve::system_draw())?;
-            let info = files.settings()?.info;
-            for r in running.office().dns_records(&info, serve::now()) {
-                println!("{r}");
-            }
-            Ok(())
-        }
+        "dns" => dns(&dir, &files),
         "key" => key_command(&files, a),
         "know" => know(&files, a),
         "post-offices" => post_offices(&files, a),
@@ -1122,7 +1295,9 @@ fn run(a: &Args, command: &str) -> Result<(), String> {
         "health" | "jobs" | "backup" | "restore" | "mail-backup" => care(&dir, &files, a, command),
         "approve" | "decline" | "postcard" => decide(&files, a, command),
         "route" | "routes" => routes(&files, a, command),
+        "radio-link" | "radio-links" => radio_links(&files, a, command),
         "lists" | "list" => lists(&files, a, command),
+        "trustees" => trustees(&files, a),
         "backup-mx" => backup_mx(&files, a),
         "backup-door" => backup_door(&dir, a),
         "outgoing" | "status" => outgoing_or_status(&files, a, command),
@@ -1170,10 +1345,11 @@ fn key_command(files: &Files, a: &Args) -> Result<(), String> {
         };
         if k["signing"].as_bool() == Some(true) {
             println!(
-                "key {}  signs now  valid {} to {}",
+                "key {}  signs now  valid {} to {}  fingerprint {}",
                 k["kid"].as_str().unwrap_or("?"),
                 day("not_before"),
-                day("not_after")
+                day("not_after"),
+                k["fingerprint"].as_str().unwrap_or("?")
             );
         } else {
             println!(
@@ -1251,7 +1427,98 @@ fn routes(files: &Files, a: &Args, command: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// `radio-link` and `radio-links`: the radio links to other post offices (RP-5 §7.10), set and
+/// listed on the operator's port.
+fn radio_links(files: &Files, a: &Args, command: &str) -> Result<(), String> {
+    let answer = if command == "radio-links" {
+        admin(files, "GET", "/radio-links", &Json::Null)?
+    } else if let Some(domain) = a.one("--remove") {
+        admin(files, "POST", "/radio-links", &json!({"remove": domain}))?
+    } else {
+        let n = |flag: &str| -> Result<u64, String> {
+            a.need(flag)?
+                .parse::<u64>()
+                .map_err(|_| format!("{flag} is a whole number"))
+        };
+        let body = json!({"domain": a.need("--domain")?, "partner": a.need("--partner")?,
+            "gateway": a.need("--gateway")?, "dial_hz": n("--dial")?, "every_s": n("--every")?,
+            "at_s": n("--at")?, "length_s": n("--length")?});
+        admin(files, "POST", "/radio-links", &body)?
+    };
+    let links = answer["radio_links"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    if links.is_empty() {
+        println!("no radio links");
+    }
+    for l in links {
+        let w = &l["window"];
+        println!(
+            "{}: {} calls {} on {} Hz, open {} s from {} s into each {} s; {} recipients wait",
+            l["domain"].as_str().unwrap_or(""),
+            l["gateway"].as_str().unwrap_or(""),
+            l["partner"].as_str().unwrap_or(""),
+            w["dial_hz"],
+            w["length_s"],
+            w["at_s"],
+            w["every_s"],
+            l["waiting"]
+        );
+    }
+    Ok(())
+}
+
 /// The lists (RP-5 §6.9, §7.8): shown, made with their first owners, or removed.
+/// `trustees ADDR [--set ADDR,…]`: a role mailbox's trustees, said or named (RP-5 §7.10).
+fn trustees(files: &Files, a: &Args) -> Result<(), String> {
+    let address = a
+        .words
+        .iter()
+        .skip_while(|w| w.as_str() != "trustees")
+        .nth(1)
+        .filter(|w| !w.starts_with("--"))
+        .cloned()
+        .ok_or("trustees ADDR [--set ADDR[,ADDR…]]")?;
+    let Some(set) = a.one("--set") else {
+        let answer = admin(files, "GET", "/trustees", &Json::Null)?;
+        let role = radiopost::address::lowercase(&address);
+        match answer["trustees"][&role].as_array() {
+            Some(t) if !t.is_empty() => {
+                let t: Vec<&str> = t.iter().filter_map(Json::as_str).collect();
+                println!("{address}: kept by {}", t.join(", "));
+            }
+            _ => println!("{address}: no trustees"),
+        }
+        return Ok(());
+    };
+    let named: Vec<String> = set
+        .split(',')
+        .map(|t| t.trim().to_owned())
+        .filter(|t| !t.is_empty())
+        .collect();
+    let body = json!({"address": address, "trustees": named});
+    let kept = admin(files, "PUT", "/trustees", &body)?;
+    let t: Vec<&str> = kept["trustees"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Json::as_str)
+        .collect();
+    match t.as_slice() {
+        [] => println!(
+            "{}: no trustees",
+            kept["address"].as_str().unwrap_or_default()
+        ),
+        t => println!(
+            "{}: kept by {}",
+            kept["address"].as_str().unwrap_or_default(),
+            t.join(", ")
+        ),
+    }
+    Ok(())
+}
+
 fn lists(files: &Files, a: &Args, command: &str) -> Result<(), String> {
     if command == "list" {
         if let Some(address) = a.one("--remove") {

@@ -123,13 +123,15 @@ function when(seconds) {
 
 function show(view) {
   for (const id of ["list-view", "waiting-view", "gateways-view", "addresses-view", "alerts-view",
-                    "reports-view", "reader", "composer", "setup", "start", "office"]) {
+                    "reports-view", "held-view", "reader", "composer", "setup", "start",
+                    "office"]) {
     $(id).hidden = id !== view;
   }
   // a circle's keyword shown stays shown only while Alerts and reports is
   if (view !== "alerts-view") shownKeywords.clear();
   // the usual gateways are read afresh each time, for the callsign in use now
   if (view === "setup") {
+    loadHeldSetup();
     loadUsual();
     loadPlaces(true);
     loadTerrainSetup();
@@ -2088,7 +2090,34 @@ function showCallsigns(s) {
   $("callsign-add").hidden = !s.me || Boolean(s.shared);
   $("callsign-remove").hidden = chosen.id === 1 || (s.shared && !(s.signed_in && s.signed_in.user));
   $("callsign-tools").hidden = $("callsign-add").hidden && $("callsign-remove").hidden;
+  showSsids(s);
 }
+
+// the SSIDs this computer answers P2P calls at (wishlist W45), filled while not being edited
+let ssidsShown = null;
+function showSsids(s) {
+  $("ssids").hidden = !s.me || Boolean(s.shared);
+  const kept = (s.ssids || []).join(", ");
+  if (kept !== ssidsShown && document.activeElement !== $("ssids-text")) {
+    ssidsShown = kept;
+    $("ssids-text").value = kept;
+  }
+}
+
+$("ssids").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  try {
+    const r = await api("ssids", {answer_at: $("ssids-text").value});
+    ssidsShown = r.ssids.join(", ");
+    $("ssids-text").value = ssidsShown;
+    const listening = $("listen").getAttribute("aria-pressed") === "true";
+    toast(r.ssids.length
+      ? `P2P calls to ${r.ssids.join(", ")} are answered here${listening ? " once Listen starts again" : ""}.`
+      : "No SSIDs: P2P calls are answered at your callsigns alone.");
+  } catch (err) {
+    toast(err.message, true);
+  }
+});
 
 // what the page held of the callsign before: its application's state, the desk, a half-filled form
 function forgetCallsign() {
@@ -2213,6 +2242,88 @@ function airTime(bytes, bps) {
   if (s < 90) return "about a minute";
   if (s < 3600) return `about ${Math.round(s / 60)} min`;
   return `about ${(s / 3600).toFixed(1)} h`;
+}
+
+// -- the time on the air (wishlist W3): the composer's and the outbox's --
+
+// Before any session has measured a rate, a range: Aether's whole sessions, handshake included,
+// have carried mail at 55 to 74 bit/s on weak 80 m paths and at about 990 bit/s on a good 40 m one
+// (its field reports 12 to 17 and the 2026-11-12 mail), so 50 and 1000 bit/s.
+const WEAK_BPS = 50;
+const GOOD_BPS = 1000;
+let airRate;  // the panel's typical rate ({bps, sessions, with}), null for none, undefined unasked
+
+async function knownRate() {
+  if (airRate === undefined) {
+    try {
+      airRate = (await api("air-rate")).rate || null;
+    } catch {
+      return null;
+    }
+  }
+  return airRate;
+}
+
+// "40 s", "3 min", "1.2 h"
+function shortTime(seconds) {
+  if (seconds < 60) return `${Math.max(1, Math.round(seconds))} s`;
+  if (seconds < 3600) return `${Math.round(seconds / 60)} min`;
+  return `${(seconds / 3600).toFixed(1)} h`;
+}
+
+// what `bytes` take on the air: at the measured rate, or the range until one is measured
+function airWords(bytes, rate) {
+  if (rate && rate.bps) return `about ${shortTime(bytes * 8 / rate.bps)} on the air at ${bits(rate.bps)}`;
+  return `${shortTime(bytes * 8 / GOOD_BPS)} to ${shortTime(bytes * 8 / WEAK_BPS)} on the air, by the path`;
+}
+
+function kB(bytes) {
+  return bytes < 1000 ? `${bytes} bytes` : bytes < 1e6 ? `${(bytes / 1000).toFixed(1)} kB` : `${(bytes / 1e6).toFixed(1)} MB`;
+}
+
+let attachedSizes = [];  // the new attachments' bytes as they will travel, from the panel
+
+// the files picked, weighed by the panel as they will travel (photos made small), then listed
+async function weighAttachments() {
+  const form = $("composer");
+  const picked = [...form.files.files];
+  attachedSizes = [];
+  $("c-attached").hidden = picked.length === 0;
+  $("c-attached").replaceChildren();
+  if (picked.length) {
+    const files = await Promise.all(picked.map(async (f) => ({name: f.name, data: await fileData(f)})));
+    try {
+      const said = await api("attach", {files, full_size: form.full_size.checked});
+      if (said.rate !== undefined) airRate = said.rate || null;
+      attachedSizes = said.files.map((f) => f.size);
+      $("c-attached").replaceChildren(...said.files.map((f) => {
+        const words = f.before ? `${f.name}, ${kB(f.size)}, made small (was ${kB(f.before)})`
+          : f.note ? `${f.name}, ${kB(f.size)}, sent as it is: ${f.note}` : `${f.name}, ${kB(f.size)}`;
+        return el("li", {text: words});
+      }));
+    } catch (e) {
+      toast(e.message, true);
+    }
+  }
+  showAirTime();
+}
+
+// the message's bytes, near enough: its text and addresses as written (a session compresses text,
+// so it is less), the files it carries, and the envelope's few dozen bytes
+function draftBytes() {
+  const form = $("composer");
+  const text = new TextEncoder().encode([form.to.value, form.cc.value, form.subject.value, form.body.value].join(""));
+  const carried = [...$("c-files").querySelectorAll("input[data-carry]")]
+    .filter((b) => b.checked).reduce((n, b) => n + Number(b.dataset.size || 0), 0);
+  return 120 + text.length + carried + attachedSizes.reduce((a, b) => a + b, 0);
+}
+
+async function showAirTime() {
+  const bytes = draftBytes();
+  const rate = await knownRate();
+  $("c-air").textContent = `About ${kB(bytes)}: ${airWords(bytes, rate)}.`;
+  $("c-air").title = rate ? expectedWords(rate)
+    : `No session of yours has measured a rate yet: from ${bits(GOOD_BPS)} on a good path to ${bits(WEAK_BPS)} on a weak one`;
 }
 
 // the session card's button: Stop calling while the call goes out, Disconnect in a session, then
@@ -2449,6 +2560,77 @@ async function openWaiting() {
     return tr;
   }));
   show("waiting-view");
+}
+
+// -- copies of recent mail held at another post office (RP-5 §6.12) ----------------------------
+
+let heldData = null;
+const HELD_EVERY_MS = 5 * 60 * 1000;
+
+// The folder shows only while the user's own post office does not answer; nothing is merged.
+async function checkHeld() {
+  try {
+    heldData = await api("held");
+  } catch {
+    heldData = null;
+  }
+  const showing = Boolean(heldData && !heldData.home && heldData.holder);
+  $("held-folder").hidden = !showing;
+  if (showing) {
+    $("held-name").textContent = `Held at ${heldData.holder}`;
+    $("n-held").textContent = (heldData.held || []).length || "";
+  } else if (folder === "held") {
+    openFolder("inbox");
+  }
+}
+
+function openHeld() {
+  folder = "held";
+  markFolder("held");
+  const d = heldData || {};
+  $("held-title").textContent = `Held at ${d.holder || "another post office"}`;
+  $("held-note").textContent = d.held
+    ? `Your post office does not answer (${d.home_said || "no answer"}). These copies of your last `
+      + `days' mail come from ${d.holder}, opened with this device's key. They go when your post `
+      + "office answers again; your mailbox kept its own mail."
+    : `${d.said || "Nothing could be read from the holder."}`;
+  $("held-text").hidden = true;
+  $("held-rows").replaceChildren(...(d.held || []).map((m) => {
+    const tr = document.createElement("tr");
+    for (const text of [m.from, m.subject || "(no subject)", when(m.received)]) {
+      const td = document.createElement("td");
+      td.textContent = text;
+      tr.append(td);
+    }
+    tr.addEventListener("click", () => {
+      $("held-text").textContent = `From: ${m.from}\nTo: ${m.to}\nDate: ${m.date}\n`
+        + `Subject: ${m.subject}\n\n${m.text}`;
+      $("held-text").hidden = false;
+    });
+    return tr;
+  }));
+  show("held-view");
+}
+
+const HELD_WORDS = {
+  off: "Off.",
+  on: "On: copies are kept.",
+  waiting: "On: waiting for the other post office's next hourly visit.",
+  refused: "Refused: the other post office has no room for more accounts. Your operator can ask it for more.",
+  unavailable: "Your post office's operator has named no other post office to keep copies.",
+};
+
+async function loadHeldSetup() {
+  try {
+    const s = await api("held-copies");
+    $("held-card").hidden = false;
+    $("held-holder").textContent = s.holder || "another post office";
+    $("held-on").checked = Boolean(s.on);
+    $("held-on").disabled = !s.holder;
+    $("held-state").textContent = HELD_WORDS[s.state] || s.state;
+  } catch (e) {
+    $("held-state").textContent = e.message;
+  }
 }
 
 // -- the Gateways page (choosing a gateway, §16.1): its views, and the marks laid over the lists --
@@ -3576,8 +3758,26 @@ function rowActions(m, name) {
   return td;
 }
 
+// the outbox's time on the air, all of it and each message's in its row's tooltip (W3)
+async function showOutboxAir(name, rows) {
+  const line = $("outbox-air");
+  line.hidden = name !== "outbox" || rows.length === 0;
+  if (line.hidden) return;
+  airRate = undefined;
+  const rate = await knownRate();
+  const bytes = rows.reduce((n, m) => n + (m.air_bytes || 0), 0);
+  const n = `${rows.length} message${rows.length === 1 ? "" : "s"}`;
+  line.textContent = `${n}, ${kB(bytes)}: ${airWords(bytes, rate)}.`;
+  line.title = rate ? expectedWords(rate)
+    : `No session of yours has measured a rate yet: from ${bits(GOOD_BPS)} on a good path to ${bits(WEAK_BPS)} on a weak one`;
+  [...$("rows").children].forEach((tr, i) => {
+    if (rows[i]?.air_bytes) tr.title += ` · ${kB(rows[i].air_bytes)}, ${airWords(rows[i].air_bytes, rate)}`;
+  });
+}
+
 async function openFolder(name) {
   if (name === "waiting") return openWaiting();
+  if (name === "held") return openHeld();
   if (name === "addresses") return openAddresses();
   if (name === "alerts") return openAlerts();
   if (name === "reports") return openReports();
@@ -3624,6 +3824,7 @@ async function openFolder(name) {
     tr.addEventListener("click", () => openMessage(m.id, {folder: name, was: m.was}));
     return tr;
   }));
+  showOutboxAir(name, rows);
   $("empty").textContent = trash ? "The trash is empty." : "Nothing here.";
   $("empty").hidden = rows.length > 0;
   $("empty-trash").hidden = !trash || rows.length === 0;
@@ -4034,6 +4235,77 @@ async function openAddresses() {
   await loadLists();
   renderAddresses();
   show("addresses-view");
+  loadRoles(false);
+}
+
+// ── role mailboxes (RP-5 §6.13) ──────────────────────────────────────────────────────────────
+// A shared account whose trustees, named by the operator, add and remove its volunteers. Asked
+// for over the Internet when Addresses opens; the section shows only for a trustee.
+
+async function loadRoles(said) {
+  try {
+    drawRoles((await api("roles", {})).roles || []);
+  } catch (e) {
+    if (said) toast(e.message, true);
+  }
+}
+
+function drawRoles(roles, made) {
+  $("roles-section").hidden = !roles.length;
+  $("role-rows").replaceChildren(...roles.map((r) => {
+    const day = (t) => new Date(t * 1000).toLocaleDateString();
+    const byCall = new Map();
+    for (const c of r.credentials || []) {
+      if (!byCall.has(c.operator)) byCall.set(c.operator, []);
+      byCall.get(c.operator).push(c);
+    }
+    const rows = [...byCall].map(([call, creds]) => {
+      const live = creds.filter((c) => !c.revoked);
+      const last = Math.max(...creds.map((c) => c.expires));
+      return el("tr", {}, el("td", {class: "mono", text: call}),
+        el("td", {text: live.length
+          ? `${live.length} device${live.length === 1 ? "" : "s"}, until ${day(last)}` : "removed"}),
+        el("td", {class: "acts"}, live.length ? el("button", {class: "quiet danger", type: "button",
+          text: "Remove", title: `Revoke every credential under ${call}: their devices stop working at once`,
+          onclick: (e) => armed(e.currentTarget, "Click again to remove",
+            () => roleAct("revoke", r.address, call))}) : null));
+    });
+    for (const c of r.codes || []) {
+      // a callsign with devices too is withdrawn by its Remove, which takes both
+      const alone = !(byCall.get(c.operator) || []).some((x) => !x.revoked);
+      rows.push(el("tr", {}, el("td", {class: "mono", text: c.operator}),
+        el("td", {text: `code not yet used, until ${day(c.expires)}`}),
+        el("td", {class: "acts"}, alone ? el("button", {class: "quiet", type: "button", text: "Withdraw",
+          title: "Drop the unused code", onclick: () => roleAct("revoke", r.address, c.operator)}) : null)));
+    }
+    const call = el("input", {placeholder: "N6CALL", spellcheck: "false", autocapitalize: "characters",
+      title: "The volunteer's callsign", class: "mono"});
+    const make = el("button", {type: "button", text: "Make a code",
+      title: "A code for this volunteer, good for a week; they enroll with it as this account",
+      onclick: () => roleAct("code", r.address, call.value)});
+    const shown = made && made.address === r.address
+      ? el("p", {class: "note"}, `Code for ${made.operator}: `, el("span", {class: "mono", text: made.code}),
+        ` (good until ${day(made.expires)}). They enroll with it as ${r.address}.`) : null;
+    return el("div", {class: "role"},
+      el("h3", {}, r.name ? `${r.name} ` : "", el("span", {class: "mono", text: r.address})),
+      el("p", {class: "note", text: `Trustees: ${(r.trustees || []).join(", ")}`}),
+      rows.length ? el("table", {class: "list", "aria-label": `Volunteers of ${r.address}`},
+        el("tbody", {}, ...rows)) : el("p", {class: "empty", text: "No volunteers yet."}),
+      el("div", {class: "row"}, call, make), shown);
+  }));
+}
+
+async function roleAct(action, address, operator) {
+  try {
+    const r = await api("roles", {action, address, operator});
+    drawRoles(r.roles || [], r.code);
+    if (action === "revoke") {
+      toast(r.revoked.length ? `${operator} removed: ${r.revoked.length} credential${r.revoked.length === 1 ? "" : "s"} revoked.`
+                             : `${operator} had no device; any unused code is gone.`);
+    }
+  } catch (e) {
+    toast(e.message, true);
+  }
 }
 
 function renderAddresses() {
@@ -4248,6 +4520,51 @@ function showKeptForms() {
 }
 
 // a form's file, its JSON or CBOR, kept and handed in to the post office
+// wishlist W5: mail as .eml files, written as the post office writes email (RP-6 §3.1)
+async function saveEml() {
+  try {
+    const s = await api("eml/save", {id: reading.id});
+    toast(`Saved as ${s.name} in ${s.path.slice(0, s.path.length - s.name.length - 1)}`);
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+
+async function exportEml() {
+  try {
+    const s = await api("eml/export", {});
+    $("eml-said").textContent = `${s.written} message${s.written === 1 ? "" : "s"} written to ${s.path}`;
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+
+async function importEml(list) {
+  const files = [];
+  for (const file of list) {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    let binary = "";
+    for (const b of bytes) binary += String.fromCharCode(b);
+    files.push({name: file.name,
+      data: btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")});
+  }
+  if (!files.length) return;
+  try {
+    const r = await api("eml/import", {files});
+    const n = (f) => r.files.filter(f).length;
+    const said = [];
+    if (n((f) => f.to === "inbox")) said.push(`${n((f) => f.to === "inbox")} to the Inbox`);
+    if (n((f) => f.to === "sent")) said.push(`${n((f) => f.to === "sent")} to Sent`);
+    if (n((f) => f.already)) said.push(`${n((f) => f.already)} already here`);
+    const refused = r.files.filter((f) => f.error);
+    if (refused.length) said.push(`${refused.length} not read (${refused.map((f) => `${f.name}: ${f.error}`).join("; ")})`);
+    $("eml-said").textContent = `Read in: ${said.join(", ")}.`;
+    await refresh();
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+
 async function importForm(file) {
   if (!file) return;
   const bytes = new Uint8Array(await file.arrayBuffer());
@@ -4536,6 +4853,11 @@ function newComposer() {
   $("c-files").replaceChildren();
   $("c-held").replaceChildren();
   $("c-original").hidden = true;
+  attachedSizes = [];
+  $("c-attached").replaceChildren();
+  $("c-attached").hidden = true;
+  airRate = undefined;  // asked afresh: a session since may have measured one
+  showAirTime();
   return form;
 }
 
@@ -4548,6 +4870,8 @@ function carriedFile(f, i) {
   box.type = "checkbox";
   box.checked = true;
   box.dataset.carry = String(i);
+  box.dataset.size = String(f.size || 0);
+  box.addEventListener("change", showAirTime);
   label.append(box, `${f.name} (${f.type}, ${f.size} bytes)`);
   li.append(label);
   return li;
@@ -4596,6 +4920,7 @@ async function edit(id) {
   form.body.value = m.body;
   $("c-files").title = "The message's files: untick one to leave it out. Every byte goes on the air";
   $("c-files").replaceChildren(...m.files.map(carriedFile));
+  showAirTime();
   show("composer");
   form.subject.focus();
   return true;
@@ -4621,6 +4946,7 @@ async function answer(how, id = reading.id) {
   form.subject.value = a.subject;
   form.body.value = how === "forward" ? `\n\n${a.body}` : "";
   $("c-files").replaceChildren(...a.files.map(carriedFile));
+  showAirTime();
   $("c-held").replaceChildren(...a.held.map((f) => {
     const li = document.createElement("li");
     li.textContent = `Not included: ${f.name} (${f.type}, ${f.size} bytes), held at the post office`;
@@ -4657,6 +4983,31 @@ async function answer(how, id = reading.id) {
   first.focus();
   if (first === form.body) form.body.setSelectionRange(0, 0);
   return true;
+}
+
+// RP-2 §6, wishlist W4: a reply the post office trimmed, with the message it answers below it
+// when this computer holds that message (the history that was cut), or a note that it does not
+function showEarlier(m) {
+  const box = $("r-earlier");
+  box.hidden = !m.trimmed;
+  if (!m.trimmed) return;
+  const e = m.earlier;
+  const held = e && e.held !== false;
+  $("r-earlier-body").hidden = !held;
+  $("r-earlier-open").hidden = !held || !e.folder;
+  if (!e) {
+    $("r-earlier-head").textContent = "The post office cut the quoted history from this reply.";
+    return;
+  }
+  if (!held) {
+    $("r-earlier-head").textContent = "The post office cut the quoted history from this reply. "
+      + "The message it answers is not on this computer.";
+    return;
+  }
+  $("r-earlier-head").textContent = `The post office cut the quoted history. It answers this, `
+    + `from ${e.from}, ${new Date(e.date * 1000).toLocaleString()}: ${e.subject || "(no subject)"}`;
+  $("r-earlier-body").textContent = e.body;
+  $("r-earlier-open").onclick = () => openMessage(e.id, {folder: e.folder, was: e.was});
 }
 
 async function openMessage(id, from = {folder}) {
@@ -4724,6 +5075,7 @@ async function openMessage(id, from = {folder}) {
     li.append(save);
     return li;
   }));
+  showEarlier(m);
   $("r-held").replaceChildren(...m.held.map((f) => {
     const li = document.createElement("li");
     li.textContent = `${f.name} (${f.type}, ${f.size} bytes), held at the post office `;
@@ -4854,6 +5206,7 @@ async function send(event) {
   const message = {
     to: form.to.value, cc: form.cc.value, subject: form.subject.value,
     priority: Number(form.priority.value), body: form.body.value, files,
+    full_size: form.full_size.checked,
   };
   const filled = formValues();
   if (filled) message.form = filled;
@@ -4970,6 +5323,11 @@ function wireComposer() {
   wireSuggestions($("composer").cc);
   $("cancel").addEventListener("click", discard);
   $("composer").addEventListener("submit", send);
+  $("composer").files.addEventListener("change", weighAttachments);
+  $("c-full-size").addEventListener("change", weighAttachments);
+  $("composer").addEventListener("input", (e) => {
+    if (e.target.type !== "file") showAirTime();
+  });
   $("c-form").addEventListener("change", () => showFormFields());
 }
 
@@ -5838,7 +6196,7 @@ async function openOffice(tab = office.tab) {
     if (tab === "lists") await renderOfficeLists();
     if (tab === "mail") await renderMail();
     if (tab === "others") await renderOthers();
-    if (tab === "settings") await renderOfficeSettings();
+    if (tab === "settings") await Promise.all([renderOfficeSettings(), renderRadioLinks().catch(() => {})]);
     if (tab === "health") await renderHealth();
     if (tab === "server") await renderServer();
   } catch (e) {
@@ -6015,6 +6373,13 @@ function drawAccounts() {
     const name = el("td", {}, el("span", {text: a.name || ""}),
       el("button", {class: "link", type: "button", text: a.name ? "Rename" : "Name it",
         title: "The name on the email this account sends", onclick: () => rename(a, name)}));
+    const kept = el("div", {class: "trustees"},
+      a.trustees?.length ? el("span", {class: "note", text: `Trustees: ${a.trustees.join(", ")}`,
+        title: "These accounts add and remove this account's volunteers themselves (RP-5 §6.13)"}) : null,
+      el("button", {class: "link", type: "button", text: a.trustees?.length ? "Change trustees" : "Trustees",
+        title: "Name the accounts here that may give this shared account's volunteers codes and remove them, without you. A trustee cannot make an operator",
+        onclick: () => editTrustees(a, kept)}));
+    name.append(kept);
     const devices = el("td", {}, ...byDevice(a.credentials).map((d) => {
       const mine = d.device === myDevice;
       const gateway = d.shown.some((c) => c.flags & GATEWAY_FLAG);
@@ -6133,6 +6498,22 @@ async function newPassword(a, cell) {
   }
 }
 
+// RP-5 §7.9: the accounts here that keep a role mailbox's volunteers; none names none
+function editTrustees(a, cell) {
+  const input = el("input", {value: (a.trustees || []).join(", "), placeholder: "jose@radiopost.org",
+    spellcheck: "false", autocapitalize: "none",
+    title: "Accounts at this post office, with commas between them; empty names none"});
+  const save = el("button", {type: "button", text: "Save", onclick: async () => {
+    const trustees = input.value.split(/[,\s]+/).map((t) => t.trim()).filter(Boolean);
+    try {
+      await desk("PUT", `/office/trustees/${encodeURIComponent(a.address)}`, {trustees});
+      await renderAccounts();
+    } catch (e) { toast(e.message, true); }
+  }});
+  cell.replaceChildren(el("div", {class: "row"}, input, save));
+  input.focus();
+}
+
 function rename(a, cell) {
   const input = el("input", {value: a.name || "", placeholder: "Ana Lopez"});
   const save = el("button", {type: "button", text: "Save", onclick: async () => {
@@ -6237,8 +6618,10 @@ async function unregisterGateway(g) {
 }
 
 async function renderMail() {
-  const list = (await desk("GET", "/office/outgoing")).outgoing || [];
-  $("o-mail-none").hidden = list.length > 0;
+  const out = await desk("GET", "/office/outgoing");
+  const list = out.outgoing || [];
+  const relayed = out.relayed || [];
+  $("o-mail-none").hidden = list.length + relayed.length > 0;
   const now = Date.now() / 1000;
   $("o-mail-rows").replaceChildren(...list.map((m) => {
     const act = (action, text, title, cls = "quiet") => el("button", {type: "button", class: cls, text, title,
@@ -6253,7 +6636,12 @@ async function renderMail() {
       el("td", {class: "mono", text: m.id}), el("td", {class: "mono", text: (m.to || []).join(", ")}),
       el("td", {text: m.queued ? agoShort(now - m.queued) : "", title: m.queued ? day(m.queued) : ""}),
       el("td", {text: m.held ? "held" : "trying"}), acts);
-  }));
+  }), ...relayed.map((r) => el("tr", {},
+    el("td", {class: "mono", text: r.id}), el("td", {class: "mono", text: (r.to || []).join(", ")}),
+    el("td", {text: r.placed ? agoShort(now - r.placed) : "", title: r.placed ? day(r.placed) : ""}),
+    el("td", {text: `by radio: ${r.gateway} calls ${r.partner}`,
+      title: `Placed at your gateway ${r.gateway} for the radio link to ${r.domain}: it goes in the next session with ${r.partner}, while email goes on trying`}),
+    el("td", {class: "acts"}))));
 }
 
 async function mailOut(m, action) {
@@ -6289,6 +6677,17 @@ function postButton(text, title, body, sure) {
   return b;
 }
 
+// RP-1 §7.6: a post office known by fingerprint says what DNS made of the keys heard on the air
+function fetchedText(p) {
+  if (p.source === "fingerprint") {
+    const heard = p.keys_held ? `by fingerprint, ${p.keys_held} key${p.keys_held === 1 ? "" : "s"} heard on the air` : "by fingerprint, no key heard yet";
+    if (p.dns === "agrees") return `by DNS, ${p.found ? day(p.found) : "confirmed"}`;
+    if (p.dns === "differs") return "Stopped: its DNS gives other keys";
+    return p.dns === "none" ? `${heard}; not in DNS` : heard;
+  }
+  return p.found ? day(p.found) : p.typed ? "its key typed, not fetched yet" : "not yet";
+}
+
 async function renderOthers(given) {
   const v = given || await desk("GET", "/office/post-offices");
   const who = (p) => [p.operator, p.country].filter(Boolean).join(", ") || "\u2014";
@@ -6301,7 +6700,8 @@ async function renderOthers(given) {
   $("o-known").replaceChildren(...known.map((p) => el("tr", {},
     name(p, "The last fetch failed, and what was held is kept"),
     el("td", {"data-label": "Run by", text: who(p)}),
-    el("td", {"data-label": "Fetched", text: p.found ? day(p.found) : p.typed ? "its key typed, not fetched yet" : "not yet"}),
+    el("td", {"data-label": "Fetched", class: p.dns === "differs" ? "trouble" : "", text: fetchedText(p),
+      title: p.source === "fingerprint" ? `By fingerprint ${(p.fingerprints || []).join(", ")}` : ""}),
     el("td", {"data-label": "DNSSEC", text: signed(p)}),
     el("td", {class: "acts"},
       postButton("Forget", "Know it no more; it may be met and seen again", {forget: p.domain}, "Click again to forget it"),
@@ -6340,6 +6740,23 @@ async function knowPost() {
     await renderOthers(await desk("POST", "/office/post-offices", {accept: domain}));
     $("o-know").value = "";
     toast(`${domain} known: its records are being fetched`);
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+
+async function knowByFingerprint() {
+  const domain = $("o-know").value.trim().toLowerCase();
+  const fingerprints = $("o-know-fp").value.split(",").map((f) => f.trim()).filter(Boolean);
+  if (!domain || !fingerprints.length) {
+    toast("Type its domain above and the fingerprint of its key", true);
+    return;
+  }
+  try {
+    await renderOthers(await desk("POST", "/office/post-offices", {fingerprint: {domain, fingerprints}}));
+    $("o-know").value = "";
+    $("o-know-fp").value = "";
+    toast(`${domain} known by fingerprint: its keys are kept when its station sends them and they match`);
   } catch (e) {
     toast(e.message, true);
   }
@@ -6764,6 +7181,44 @@ function showMailboxKind() {
   const kind = $("o-mb-kind").value;
   $("o-mb-stalwart").hidden = kind !== "stalwart";
   $("o-mb-command").hidden = kind !== "command";
+}
+
+// ── radio links to other post offices (RP-5 §7.9) ─────────────────────────────────────────────
+
+const minutes = (s) => `${Math.round(s / 60)} min`;
+
+async function renderRadioLinks() {
+  const r = await desk("GET", "/office/radio-links");
+  const links = r.radio_links || [];
+  $("o-link-none").hidden = links.length > 0;
+  $("o-link-rows").replaceChildren(...links.map((l) => {
+    const w = l.window || {};
+    const remove = el("button", {type: "button", class: "quiet danger", text: "Remove",
+      title: "Remove this link: mail for the post office stays in Mail out",
+      onclick: (e) => armed(e.currentTarget, "Click again to remove", () => saveRadioLink({remove: l.domain}))});
+    return el("tr", {},
+      el("td", {text: l.domain}), el("td", {class: "mono", text: l.gateway}),
+      el("td", {class: "mono", text: l.partner}),
+      el("td", {text: `${(w.dial_hz / 1e6).toFixed(4)} MHz, ${minutes(w.length_s)} from ${minutes(w.at_s)} into every ${minutes(w.every_s)}`}),
+      el("td", {text: String(l.waiting || 0)}), el("td", {class: "acts"}, remove));
+  }));
+}
+
+async function saveRadioLink(body) {
+  try {
+    await desk("POST", "/office/radio-links", body);
+    toast(body.remove ? `The link to ${body.remove} is removed.` : `The link to ${body.domain} is kept.`);
+  } catch (e) {
+    toast(e.message, true);
+  }
+  await renderRadioLinks();
+}
+
+function addRadioLink() {
+  const n = (id, scale) => Math.round(Number($(id).value.trim()) * scale);
+  saveRadioLink({domain: $("o-link-domain").value.trim(), gateway: $("o-link-gateway").value.trim(),
+    partner: $("o-link-partner").value.trim(), dial_hz: n("o-link-dial", 1e6),
+    every_s: n("o-link-every", 60), at_s: n("o-link-at", 60), length_s: n("o-link-length", 60)});
 }
 
 async function renderOfficeSettings() {
@@ -7922,6 +8377,17 @@ function wire() {
   for (const b of document.querySelectorAll("[data-folder]")) {
     b.addEventListener("click", () => openFolder(b.dataset.folder));
   }
+  $("held-on").addEventListener("change", async () => {
+    try {
+      const s = await api("held-copies", {on: $("held-on").checked});
+      $("held-state").textContent = HELD_WORDS[s.state] || s.state;
+    } catch (e) {
+      $("held-on").checked = !$("held-on").checked;
+      toast(e.message, true);
+    }
+  });
+  checkHeld();
+  setInterval(checkHeld, HELD_EVERY_MS);
   $("write").addEventListener("click", () => {
     if (popOut({})) return;
     // a reply left half written stays; a new message starts empty
@@ -7942,6 +8408,13 @@ function wire() {
     }
   };
   $("address-add").addEventListener("click", addAddress);
+  $("eml-export").addEventListener("click", exportEml);
+  $("eml-import").addEventListener("click", () => $("eml-file").click());
+  $("eml-file").addEventListener("change", async (e) => {
+    await importEml([...e.target.files]);
+    e.target.value = "";
+  });
+  $("r-eml").addEventListener("click", saveEml);
   $("forms-import").addEventListener("click", () => $("forms-file").click());
   $("forms-file").addEventListener("change", async (e) => {
     await importForm(e.target.files[0]);
@@ -7957,6 +8430,7 @@ function wire() {
   $("list-form").addEventListener("submit", saveList);
   $("list-cancel").addEventListener("click", () => editList(null));
   $("lists-refresh").addEventListener("click", refreshLists);
+  $("roles-refresh").addEventListener("click", () => loadRoles(true));
   $("list-who-close").addEventListener("click", () => { $("list-who").hidden = true; });
   $("o-list-form").addEventListener("submit", makeOfficeList);
   $("group-cancel").addEventListener("click", () => editGroup(null));
@@ -8130,6 +8604,8 @@ function wire() {
   }
   $("o-filter").addEventListener("input", drawAccounts);
   $("o-know-add").addEventListener("click", knowPost);
+  $("o-know-fp-add").addEventListener("click", knowByFingerprint);
+  $("o-link-add").addEventListener("click", addRadioLink);
   $("o-know").addEventListener("keydown", (e) => { if (e.key === "Enter") knowPost(); });
   $("o-know-fetch").addEventListener("click", () => decidePost({refresh: true}));
   $("o-code").addEventListener("submit", makeCode);

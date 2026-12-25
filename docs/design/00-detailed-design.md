@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | **Status** | Draft |
-| **Version** | 0.1.73 |
-| **Updated** | 2026-12-22 |
+| **Version** | 0.1.74 |
+| **Updated** | 2026-12-25 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | **Follows** | [The concept](../concept/00-concept.md) |
@@ -173,7 +173,7 @@ messages as queued at KK4ODA-1 until a gateway that is online confirms them (RP-
 | Part | Does | Spec |
 |---|---|---|
 | Keys and credentials | Generates the device key, enrolls, renews, remembers which gateways hold its credential. | RP-1, RP-5 §6 |
-| Message store | Each message's canonical encoding (RP-2 §3), the bytes its content ID names, with its air form; an `.eml` export is a wish (W5). | RP-2 |
+| Message store | Each message's canonical encoding (RP-2 §3), the bytes its content ID names, with its air form. It exports messages as `.eml` files, written as RP-6 §3.1 writes email, and reads them back as RP-6 §2.4 reads email (W5); the files are copies, never the store. | RP-2 |
 | Session engine | The client side of RP-3: `HELLO`, transfers, receipts, resume; mail queued at cut-off gateways, offered again until confirmed. | RP-3, RP-7 §3.6 |
 | Modem host | Talks RPMI to an adapter; or embeds one. | RP-4 |
 | Gateway list | From its post office's gateway document and those of the post offices it knows (D36); ranked by when this call's mail is likely to be done (D44), by distance until that is built. | RP-5 §4.4 |
@@ -441,3 +441,4 @@ Collected from the specifications and the concept, each to be settled in the doc
 | 0.1.71 | 2026-12-06 | D56: the client and the gateway run the modems' adapters themselves, named `mercury://…`, `data2g://…`, so they update with the program. |
 | 0.1.72 | 2026-12-14 | D57: device grants, and a test post office's automatic approval. |
 | 0.1.73 | 2026-12-22 | D58: RadioPost never speaks B2F; a RadioPost client may also be a Winlink client, with its own account and mailbox. |
+| 0.1.74 | 2026-12-25 | §5.1: the client keeps its canonical store and exports and imports `.eml` (W5, gap G6). |

@@ -23,11 +23,12 @@ usage: radiopost [--home DIR] [--as CALLSIGN] COMMAND ...
   trust DOMAIN PUBLIC_HEX [NOT_BEFORE NOT_AFTER]
                            trust a post office key (RP-1 §7.3)
   whoami                   the account and callsign the credential is for
-  callsigns [add | choose WHO | remove WHO]
+  callsigns [add | choose WHO | remove WHO | ssids [CALL ...]]
                            the callsigns this computer works, each with its own credential and
                            mail; add one (chosen, to enroll or apply for), choose the one commands
                            and the panel use, or remove one that holds no mail. WHO is a callsign,
-                           an address or the number listed
+                           an address or the number listed. `ssids KK4ODA-2 KK4ODA-7` has
+                           listening answer P2P calls at those SSIDs too; `ssids` alone, at none
   enroll --address ADDR --operator CALL --code CODE [--post-office URL]
                            enroll this device with the code the post office's operator gave
   enroll --grant GRANT     enroll this device in the account of another of your devices, with
@@ -76,10 +77,17 @@ usage: radiopost [--home DIR] [--as CALLSIGN] COMMAND ...
             [--remove-sender A]... [--add-owner A]... [--remove-owner A]...
             [--add-gateway CALL]... [--remove-gateway CALL]...
                            change a list you own, over the Internet
+  roles                    the role mailboxes you keep as a trustee (RP-5 §6.13): their
+                           volunteers' devices and unused codes, over the Internet
+  roles code ADDRESS CALL  a code for a volunteer of the role mailbox, good for a week
+  roles revoke ADDRESS CALL
+                           remove a volunteer: every credential under CALL revoked
   compose --to ADDR [--to ADDR] [--group NAME] [--cc ADDR] [--subject TEXT] [--priority 0|1|2]
-          [--attach FILE]... [--body FILE] [--form NAME --field N=VALUE...]
+          [--attach FILE]... [--full-size] [--body FILE] [--form NAME --field N=VALUE...]
           [--reply ID | --reply-all ID | --forward ID]
                            write a message into the outbox; the text from stdin without --body.
+                           A photo attached is made a JPEG 640 pixels on its long side, as a
+                           post office makes one (RP-6 §2.4); --full-size sends it as it is.
                            --form sends a form (`forms` lists them) as its values alone, each
                            field by its number; a form's --body is a note added below it
                            --reply answers a message received, to its sender, in its thread, the
@@ -94,6 +102,8 @@ usage: radiopost [--home DIR] [--as CALLSIGN] COMMAND ...
                            fetch a form's template from your post office, then the sender's
   forms hand-in            hand the forms kept in to your post office (RP-5 §6.8)
   import FILE              put a message, in its canonical encoding (RP-2), in the outbox
+  eml export DIR           write the Inbox, Sent and Outbox as .eml files (RP-6 §3.1), a folder each
+  eml import FILE...       read .eml files in: your own to Sent, the rest to the inbox
   outbox | inbox | sent | trash
                            list a folder
   show ID                  show a message (ID: the start of its content ID)
@@ -153,6 +163,7 @@ struct Args {
 
 const SWITCHES: &[&str] = &[
     "--station",
+    "--full-size",
     "--plain",
     "--refresh",
     "--clear",
@@ -410,6 +421,74 @@ fn show(m: &Message, templates: &[radiopost::forms::Template]) -> String {
     // a form shows as its text, made from the template this client holds (RP-2 §8.4)
     out.push_str(&compose::text_of(m, templates));
     out
+}
+
+/// `roles [code|revoke ADDRESS CALL]`: a trustee's role mailboxes and volunteers (RP-5 §6.13).
+fn roles_command(store: &Store, args: &Args) -> Result<(), Error> {
+    let target = || -> Result<(&String, &String), Error> {
+        match (args.rest.get(1), args.rest.get(2)) {
+            (Some(role), Some(call)) => Ok((role, call)),
+            _ => Err("roles code|revoke ADDRESS CALL".into()),
+        }
+    };
+    match args.rest.first().map(String::as_str) {
+        Some("code") => {
+            let (role, call) = target()?;
+            let code = online::role_code(store, role, call)?;
+            println!(
+                "{} for {} as {}, good until {}",
+                code["code"].as_str().unwrap_or(""),
+                code["address"].as_str().unwrap_or(""),
+                code["operator"].as_str().unwrap_or(""),
+                utc(code["expires"].as_u64().unwrap_or(0))
+            );
+        }
+        Some("revoke") => {
+            let (role, call) = target()?;
+            let revoked = online::role_revoke(store, role, call)?;
+            if revoked.is_empty() {
+                println!("no credential under that callsign; its unused codes are gone");
+            }
+            for s in revoked {
+                println!("credential {s} revoked");
+            }
+        }
+        Some(other) => return Err(format!("no roles command {other}")),
+        None => {
+            let roles = online::roles(store)?;
+            if roles.is_empty() {
+                println!("you are no role mailbox's trustee");
+            }
+            for r in roles {
+                println!(
+                    "{}  {}",
+                    r["address"].as_str().unwrap_or(""),
+                    r["name"].as_str().unwrap_or("")
+                );
+                for c in r["credentials"].as_array().into_iter().flatten() {
+                    let revoked = if c["revoked"] == true {
+                        ", revoked"
+                    } else {
+                        ""
+                    };
+                    println!(
+                        "  {:<12} credential {}, until {}{revoked}",
+                        c["operator"].as_str().unwrap_or(""),
+                        c["serial"],
+                        utc(c["expires"].as_u64().unwrap_or(0))
+                    );
+                }
+                for c in r["codes"].as_array().into_iter().flatten() {
+                    println!(
+                        "  {:<12} code not yet used, until {}",
+                        c["operator"].as_str().unwrap_or(""),
+                        utc(c["expires"].as_u64().unwrap_or(0))
+                    );
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 /// `forms import|export|remove|fetch|hand-in`: the templates kept here (RP-2 §8.3).
@@ -872,7 +951,16 @@ fn run(words: &[String]) -> Result<(), Error> {
                 }
                 ["choose", who] => callsigns::choose(&base, callsigns::find(&base, who)?.id)?,
                 ["remove", who] => callsigns::remove(&base, callsigns::find(&base, who)?.id)?,
-                _ => return Err("callsigns [add | choose WHO | remove WHO]".into()),
+                ["ssids", rest @ ..] => {
+                    let own = own_callsigns(&base);
+                    let calls = radiopost_client::ssids::parse(&rest.join(" "), &own)?;
+                    radiopost_client::ssids::save(&base, &calls)?;
+                }
+                _ => {
+                    return Err(
+                        "callsigns [add | choose WHO | remove WHO | ssids [CALL ...]]".into(),
+                    );
+                }
             }
             for c in callsigns::list(&base) {
                 let until =
@@ -881,6 +969,10 @@ fn run(words: &[String]) -> Result<(), Error> {
                         .unwrap_or_default();
                 let mark = if c.chosen { "*" } else { " " };
                 println!("{mark} {}  {}{until}", c.id, c.label());
+            }
+            let ssids = radiopost_client::ssids::load(&base);
+            if !ssids.is_empty() {
+                println!("  also answers P2P calls at {}", ssids.join(", "));
             }
         }
         "whoami" => {
@@ -922,11 +1014,34 @@ fn run(words: &[String]) -> Result<(), Error> {
                     .and_then(|n| n.to_str())
                     .unwrap_or("file")
                     .to_owned();
-                files.push(File {
+                let file = File {
                     media_type: media_type(&name).into(),
                     name,
                     data,
-                });
+                };
+                // a photo made small as the post office makes one (wishlist W3, RP-6 §2.4)
+                let file = if args.has("--full-size") {
+                    file
+                } else {
+                    let was = file.name.clone();
+                    match radiopost_client::photos::shrink(file) {
+                        (f, radiopost_client::photos::Outcome::Shrunk { before }) => {
+                            println!(
+                                "{was}: made small, {} kB as {} (was {} kB)",
+                                f.data.len().div_ceil(1000),
+                                f.name,
+                                before.div_ceil(1000)
+                            );
+                            f
+                        }
+                        (f, radiopost_client::photos::Outcome::Unread(why)) => {
+                            println!("{was}: sent as it is ({why})");
+                            f
+                        }
+                        (f, _) => f,
+                    }
+                };
+                files.push(file);
             }
             // what --to, --cc and --subject give replaces what a reply or forward fills in
             let start = answering
@@ -994,6 +1109,48 @@ fn run(words: &[String]) -> Result<(), Error> {
                 format!("{path} is not a message in its canonical encoding: {}", e.0)
             })?;
             println!("{}", store.queue(&m)?.text());
+        }
+        #[cfg(feature = "eml")]
+        "eml" => {
+            // wishlist W5: mail as .eml files (RP-6 §3.1)
+            let templates = radiopost_client::templates::held(store.home());
+            match args.rest.first().map(String::as_str) {
+                Some("export") => {
+                    let dir = args.rest.get(1).ok_or("eml export DIR")?;
+                    let dir = std::path::Path::new(dir);
+                    let n = radiopost_client::eml::export_all(&store, &templates, dir)?;
+                    println!(
+                        "{n} message{} written to {}",
+                        if n == 1 { "" } else { "s" },
+                        dir.display()
+                    );
+                }
+                Some("import") if args.rest.len() > 1 => {
+                    let me = store.me()?.address;
+                    let paths = &args.rest[1..];
+                    let raws = paths
+                        .iter()
+                        .map(|path| std::fs::read(path).map_err(|e| format!("{path}: {e}")))
+                        .collect::<Result<Vec<_>, _>>()?;
+                    let outcomes = radiopost_client::eml::import_all(&mut store, &raws, &me, now());
+                    for (path, outcome) in paths.iter().zip(outcomes) {
+                        let said = match outcome {
+                            Ok(radiopost_client::eml::Imported::Inbox(id)) => {
+                                format!("{} in the inbox", id.text())
+                            }
+                            Ok(radiopost_client::eml::Imported::Sent(id)) => {
+                                format!("{} in Sent", id.text())
+                            }
+                            Ok(radiopost_client::eml::Imported::AlreadyHere(id)) => {
+                                format!("{} already here", id.text())
+                            }
+                            Err(e) => format!("not read: {e}"),
+                        };
+                        println!("{path}: {said}");
+                    }
+                }
+                _ => return Err("eml export DIR | eml import FILE...".into()),
+            }
         }
         "outbox" => {
             let at = now();
@@ -1195,6 +1352,7 @@ fn run(words: &[String]) -> Result<(), Error> {
         }
         "backups" => backups_command(&base, &args)?,
         "lists" => lists_command(&mut store, &args)?,
+        "roles" => roles_command(&store, &args)?,
         "accept" => {
             for entry in online::accept_list(&store, &args.all("--add"), &args.all("--remove"))? {
                 println!("{entry}");
@@ -1379,6 +1537,7 @@ fn run(words: &[String]) -> Result<(), Error> {
             // calls to every callsign of this client are answered (W46)
             let mut opts = options(&args)?;
             opts.also = callsigns::list(&base).into_iter().map(|c| c.home).collect();
+            opts.answer_at = radiopost_client::ssids::load(&base);
             let report = session::answer(&mut store, &opts, &mut |s| {
                 println!("{s}");
             })?;
@@ -1400,6 +1559,14 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// The callsigns this computer's credentials name (wishlist W46): what its SSIDs must belong to.
+fn own_callsigns(base: &std::path::Path) -> Vec<String> {
+    callsigns::list(base)
+        .into_iter()
+        .filter_map(|c| c.me.map(|me| me.operator))
+        .collect()
 }
 
 #[cfg(test)]

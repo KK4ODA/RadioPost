@@ -510,6 +510,14 @@ pub struct State {
     pub list_messages: Vec<crate::lists::ListMessage>,
     /// The last `list` item placed at each gateway for each list (RP-5 §5.8).
     pub list_placed: BTreeMap<String, BTreeMap<String, crate::lists::Placed>>,
+    /// Its radio links to other post offices (RP-5 §7.10), by domain.
+    pub radio_links: Vec<crate::links::RadioLink>,
+    /// Recipients placed at a link's gateway, waiting for the session (RP-7 §4.5).
+    pub relayed: Vec<crate::links::Relayed>,
+    /// The last `link` item placed at each gateway for each domain (RP-5 §5.8).
+    pub links_placed: BTreeMap<String, BTreeMap<String, Json>>,
+    /// Each role mailbox's trustees, in lowercase, as the operators named them (RP-5 §7.9).
+    pub trustees: BTreeMap<String, Vec<String>>,
 }
 
 impl State {
@@ -698,12 +706,18 @@ impl PostOffice {
     pub fn trust(&self) -> Trust {
         let mut trust = self.config.trust.clone();
         for (domain, fetched) in &self.state.post_offices {
-            let Some(found) = fetched.found.as_ref() else {
-                continue;
-            };
             if !trust.keys.contains_key(domain) || self.config.domains.contains(domain) {
                 continue; // no longer known, or its own
             }
+            if fetched.dns.as_deref() == Some("differs") {
+                // RP-1 §7.6: known by fingerprint, and DNS gives other keys: nothing is checked
+                // with its keys until its operators decide
+                trust.keys.insert(domain.clone(), Vec::new());
+                continue;
+            }
+            let Some(found) = fetched.found.as_ref() else {
+                continue;
+            };
             trust.keys.insert(domain.clone(), found.trust_keys());
             trust.revoked.insert(domain.clone(), found.revocations());
         }
@@ -914,7 +928,7 @@ impl PostOffice {
 
     /// RP-7 §4.1: each gateway counted cut off for the first time has the copies it never
     /// acknowledged forwarded, as it may not hold them; those it acknowledged it holds.
-    fn sweep(&mut self) {
+    pub(crate) fn sweep(&mut self) {
         let newly: Vec<String> = self
             .state
             .last_poll
@@ -946,6 +960,9 @@ impl PostOffice {
         }
         // RP-5 §5.8: the gateways in each list's reach told who is on it
         self.place_lists();
+        // RP-5 §7.10: the links' gateways told of them, and mail waiting for a link placed
+        self.place_links();
+        self.place_relays();
     }
 
     /// RP-7 §4.1, §4.2: a copy for the cut-off gateway `cut`, placed as a forward item with the
@@ -1360,6 +1377,9 @@ impl PostOffice {
             _ if parts[0] == "lists" => {
                 return self.lists_endpoint(&user.address, method, &parts[1..], body);
             }
+            _ if parts[0] == "roles" => {
+                return self.roles_endpoint(&user.address, method, &parts[1..], body);
+            }
             _ => {}
         }
         if parts[0] == "sessions" && parts.len() >= 2 {
@@ -1426,6 +1446,39 @@ impl PostOffice {
             .filter_map(|t| base64url::decode(t))
             .filter_map(|t| radiopost::forms::Template::from_cbor(&t).ok())
             .collect()
+    }
+
+    /// The holder of a valid bearer token that serves more than renewal (RP-5 §2, §3.2).
+    #[must_use]
+    pub fn token_holder(&self, token: Option<&str>) -> Option<Holder> {
+        self.authorise(token).filter(|h| !h.renew_only)
+    }
+
+    /// The device keys of `account`'s credentials that are neither expired nor revoked, each
+    /// once, in the order they were issued: what its held copies are sealed to (RP-5 §6.12).
+    #[must_use]
+    pub fn devices_of(&self, account: &str) -> Vec<[u8; 32]> {
+        let mut out: Vec<[u8; 32]> = Vec::new();
+        for (serial, issued) in &self.state.credentials {
+            if !radiopost::address::same(&issued.address, account)
+                || issued.expires <= self.now
+                || issued.flags & flags::GATEWAY != 0
+                || self.state.revoked.contains(serial)
+            {
+                continue;
+            }
+            let bytes: Vec<u8> = (0..issued.device.len())
+                .step_by(2)
+                .filter_map(|i| u8::from_str_radix(issued.device.get(i..i + 2)?, 16).ok())
+                .collect();
+            let Ok(key) = <[u8; 32]>::try_from(bytes) else {
+                continue;
+            };
+            if !out.contains(&key) {
+                out.push(key);
+            }
+        }
+        out
     }
 
     /// RP-5 §2: the holder of a valid bearer token.
@@ -2344,6 +2397,10 @@ impl PostOffice {
             }
             // a route names it as `via` (RP-7 §6.1)
             if self.state.routes.iter().any(|r| r.via == callsign) {
+                return true;
+            }
+            // a radio link names it as this post office's gateway (RP-5 §7.10)
+            if self.links_place_at(callsign) {
                 return true;
             }
         }

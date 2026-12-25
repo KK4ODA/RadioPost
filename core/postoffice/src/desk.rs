@@ -153,6 +153,7 @@ impl Running {
             ("POST", "/office/mailbox" | "/office/password") => {
                 self.account_mailbox(route, &who, &text("address"))
             }
+            ("GET" | "POST", "/office/radio-links") => self.radio_link(method, &who, body),
             ("GET", "/office/post-offices") => ok(&self.post_offices_view()),
             ("POST", "/office/post-offices") => match self.post_office_decision(body) {
                 Ok(said) => {
@@ -620,10 +621,29 @@ impl Running {
     }
 
     /// `POST /office/post-offices`: one of `{"accept": D}`, `{"block": D}`, `{"unblock": D}`,
-    /// `{"forget": D}`, or `{"refresh": true}` (RP-1 §7.5).
+    /// `{"forget": D}`, `{"refresh": true}` (RP-1 §7.5), or `{"fingerprint": {"domain": D,
+    /// "fingerprints": [F, ...]}}` (RP-1 §7.6).
     fn post_office_decision(&self, body: &Json) -> Result<String, u16> {
         if body.get("refresh").and_then(Json::as_bool) == Some(true) {
             return self.decide_post_office("refresh", "");
+        }
+        if let Some(f) = body.get("fingerprint") {
+            let domain = f["domain"].as_str().unwrap_or("");
+            let typed: Vec<String> = match &f["fingerprints"] {
+                Json::Array(a) => a
+                    .iter()
+                    .filter_map(Json::as_str)
+                    .map(str::to_owned)
+                    .collect(),
+                Json::String(t) => t
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|t| !t.is_empty())
+                    .map(str::to_owned)
+                    .collect(),
+                _ => Vec::new(),
+            };
+            return self.know_by_fingerprint(domain, &typed);
         }
         for action in ["accept", "block", "unblock", "forget"] {
             if let Some(domain) = body.get(action).and_then(Json::as_str) {
@@ -729,16 +749,33 @@ impl Running {
         }
     }
 
-    /// What waits to go on by email, as operators see it: a list's copies left out (RP-6 §2.7).
+    /// A radio link set or removed at the desk (*Settings, Radio links*; RP-5 §7.10).
+    fn radio_link(&self, method: &str, who: &str, body: &Json) -> Answer {
+        if method != "POST" {
+            return ok(&self.office().radio_links_view());
+        }
+        let mut office = self.office();
+        office.at(now());
+        match office.set_radio_link(body) {
+            Ok(links) => {
+                self.save(&office);
+                eprintln!(
+                    "radiopost-po: {who} set the radio links: {}",
+                    links["radio_links"]
+                );
+                ok(&links)
+            }
+            Err((_, why)) => malformed(&why),
+        }
+    }
+
+    /// What waits to go on by email, as operators see it: a list's copies left out (RP-6 §2.7),
+    /// and beside it the recipients placed at a radio link's gateway (RP-7 §4.5), one line a
+    /// recipient's road.
     pub(crate) fn outgoing_shown(&self) -> Json {
-        let shown: Vec<Json> = self
-            .office()
-            .state
-            .outgoing
-            .iter()
-            .map(Outgoing::shown)
-            .collect();
-        json!({"outgoing": shown})
+        let office = self.office();
+        let shown: Vec<Json> = office.state.outgoing.iter().map(Outgoing::shown).collect();
+        json!({"outgoing": shown, "relayed": office.state.relayed})
     }
 
     /// The members `/office/status` gains from the service (RP-5 §7.2 allows them).

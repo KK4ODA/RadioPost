@@ -11961,6 +11961,286 @@ def make_lists() -> dict[str, Any]:
     return out
 
 
+# -- roles.json ----------------------------------------------------------------------------------
+
+T_ROLES = T_SESSION + 7 * DAY  # roles.json: Shelter 3's trustee, 2026-11-16T14:40:00Z
+SHELTER = "shelter3@radiopost.org"
+
+
+def roles_office() -> po.PostOffice:
+    """radiopost.org run by KK4ODA, with Shelter 3's role mailbox (RP-5 §6.13)."""
+    office = post_office()
+    office.operators = ["KK4ODA"]
+    office.accounts.add(SHELTER)
+    office.names[SHELTER] = "Shelter 3"
+    return office
+
+
+def jose_trustee(ex: Exchanges, at: int) -> tuple[str, str, bytes]:
+    """Facundo makes José's account, José enrolls and logs in, and Facundo names him Shelter 3's
+    trustee: the operator's token, José's, and José's credential."""
+    op = ex.login(at, "Facundo's laptop", "facundo")
+    body = {"address": "jose@radiopost.org", "operator": "N5CALL", "name": "José Pérez"}
+    made = ex.call(at + 1, "Facundo's laptop", "POST", "/office/codes", body, op)
+    got = ex.call(
+        at + 2,
+        "José's laptop",
+        "POST",
+        "/enroll",
+        enrolled("jose", made["code"], "jose@radiopost.org", "N5CALL"),
+    )
+    cred = jws.unb64u(got["credential"])
+    assert cred is not None
+    jose = ex.login_with(at + 3, "José's laptop", cred, "device:jose")
+    named = {"trustees": ["Jose@RadioPost.org", "jose@radiopost.org"]}
+    ex.call(at + 4, "Facundo's laptop", "PUT", "/office/trustees/Shelter3@RadioPost.org", named, op)
+    return op, jose, cred
+
+
+def roles_story() -> list[dict[str, Any]]:
+    """RP-5 §6.13 and §7.9: a trustee named, a volunteer added and removed, the trustee unnamed."""
+    ex = Exchanges(roles_office())
+    at = T_ROLES
+    ex.note(
+        "Facundo operates radiopost.org. He makes an account for José, N5CALL, who runs Shelter 3, "
+        "and names José its trustee, in mixed case and twice: the post office keeps him once."
+    )
+    op, jose, jose_cred = jose_trustee(ex, at)
+    ex.note("José finds the role mailbox he keeps: no volunteers yet.")
+    ex.call(at + 60, "José's laptop", "GET", "/roles", None, jose)
+    ex.note("Lena, N6CALL, volunteers. José makes her a code, written in small letters.")
+    made = ex.call(
+        at + 120, "José's laptop", "POST", f"/roles/{SHELTER}/codes", {"operator": "n6call"}, jose
+    )
+    ex.call(at + 121, "José's laptop", "GET", "/roles", None, jose)
+    ex.note("Lena's laptop enrolls with it as shelter3@radiopost.org, and logs in.")
+    got = ex.call(
+        at + 300,
+        "Lena's laptop",
+        "POST",
+        "/enroll",
+        enrolled("lena", made["code"], SHELTER, "N6CALL"),
+    )
+    cred = jws.unb64u(got["credential"])
+    assert cred is not None
+    lena = ex.login_with(at + 301, "Lena's laptop", cred, "device:lena")
+    ex.call(at + 302, "Lena's laptop", "GET", "/settings", None, lena)
+    ex.note("José sees her credential; Facundo sees the trustee among the accounts.")
+    ex.call(at + 400, "José's laptop", "GET", "/roles", None, jose)
+    ex.call(at + 410, "Facundo's laptop", "GET", "/office/accounts", None, op)
+    ex.note("Lena's shift ends. José removes her: her credential is revoked and her token ends.")
+    ex.call(
+        at + 3500, "José's laptop", "POST", f"/roles/{SHELTER}/revoke", {"operator": "N6CALL"}, jose
+    )
+    ex.call(at + 3540, "Lena's laptop", "GET", "/settings", None, lena)
+    ex.call(at + 3541, "José's laptop", "GET", "/roles", None, jose)
+    ex.note("An hour on, both log in again, and Facundo names no trustees: José keeps none.")
+    op = ex.login(at + 3699, "Facundo's laptop", "facundo")
+    jose = ex.login_with(at + 3700, "José's laptop", jose_cred, "device:jose")
+    ex.call(
+        at + 3701, "Facundo's laptop", "PUT", f"/office/trustees/{SHELTER}", {"trustees": []}, op
+    )
+    ex.call(at + 3702, "José's laptop", "GET", "/roles", None, jose)
+    return ex.log
+
+
+def roles_cases() -> list[dict[str, Any]]:
+    """RP-5 §6.13 and §7.9's refusals, each against a fresh radiopost.org where Facundo has named
+    José Shelter 3's trustee as in the story."""
+    at = T_ROLES
+    codes = f"/roles/{SHELTER}/codes"
+    revoke = f"/roles/{SHELTER}/revoke"
+    trustees = f"/office/trustees/{SHELTER}"
+
+    def case(what: str, steps: list[tuple[str, str, str, Any]]) -> dict[str, Any]:
+        sub = Exchanges(roles_office())
+        op, jose, _ = jose_trustee(sub, at)
+        tokens = {"operator": op, "trustee": jose}
+        tokens["gateway"] = sub.login(at + 5, "N2CALL-5", "gateway-n2call-5")
+        whom = {"operator": "Facundo's laptop", "trustee": "José's laptop", "gateway": "N2CALL-5"}
+        for i, (as_who, method, path, body) in enumerate(steps):
+            sub.call(at + 10 + i, whom[as_who], method, path, body, tokens[as_who])
+        return {"what": what, "exchanges": sub.log}
+
+    many = [f"t{i}@radiopost.org" for i in range(21)]
+    return [
+        case(
+            "a code asked by an account that is no trustee",
+            [("operator", "POST", codes, {"operator": "N6CALL"})],
+        ),
+        case(
+            "a code for an account with no trustees",
+            [("trustee", "POST", "/roles/facundo@radiopost.org/codes", {"operator": "N6CALL"})],
+        ),
+        case(
+            "a code for an operator's callsign",
+            [("trustee", "POST", codes, {"operator": "kk4oda"})],
+        ),
+        case(
+            "a revocation of an operator's callsign",
+            [("trustee", "POST", revoke, {"operator": "KK4ODA"})],
+        ),
+        case("a code with no callsign", [("trustee", "POST", codes, {})]),
+        case(
+            "a code for a callsign that is none",
+            [("trustee", "POST", codes, {"operator": "N6CALL-16"})],
+        ),
+        case(
+            "a code asked with a gateway's token",
+            [("gateway", "POST", codes, {"operator": "N6CALL"})],
+        ),
+        case(
+            "a revocation of a callsign with no credential",
+            [("trustee", "POST", revoke, {"operator": "N9CALL"})],
+        ),
+        case(
+            "a code revoked before it is used",
+            [
+                ("trustee", "POST", codes, {"operator": "N7CALL"}),
+                ("trustee", "POST", revoke, {"operator": "N7CALL"}),
+                ("trustee", "GET", "/roles", None),
+            ],
+        ),
+        case(
+            "role mailboxes asked by an account that keeps none",
+            [("operator", "GET", "/roles", None)],
+        ),
+        case(
+            "trustees for an address that is no account",
+            [
+                (
+                    "operator",
+                    "PUT",
+                    "/office/trustees/nobody@radiopost.org",
+                    {"trustees": ["jose@radiopost.org"]},
+                )
+            ],
+        ),
+        case(
+            "a trustee at another post office's domain",
+            [("operator", "PUT", trustees, {"trustees": ["ana@hampost.org"]})],
+        ),
+        case(
+            "the role mailbox its own trustee",
+            [("operator", "PUT", trustees, {"trustees": [SHELTER]})],
+        ),
+        case("more than 20 trustees", [("operator", "PUT", trustees, {"trustees": many})]),
+        case(
+            "trustees that are not an array",
+            [("operator", "PUT", trustees, {"trustees": "jose@radiopost.org"})],
+        ),
+        case(
+            "trustees named by an account that is no operator",
+            [("trustee", "PUT", trustees, {"trustees": []})],
+        ),
+    ]
+
+
+def make_roles() -> dict[str, Any]:
+    out = header(
+        "Role mailboxes: trustees named by the operators keep the volunteers",
+        {"RP-5": "§6.13, §7.4, §7.9", "RP-1": "§4.1, §8"},
+    )
+    out["rule"] = (
+        "As in api-exchanges.json: each exchange is a request to the post office at its clock and "
+        "its answer, compared as JSON values (a problem's `title` aside). `story` runs from naming "
+        "a trustee to naming none; each of `cases` runs against the post office of `context`, "
+        "where Facundo first makes José's account and names him Shelter 3's trustee, as the story "
+        "begins."
+    )
+    out["context"] = {
+        "post_office": "radiopost.org",
+        "operators": ["KK4ODA"],
+        "accounts": ["facundo@radiopost.org", SHELTER],
+        "names": {SHELTER: "Shelter 3"},
+    }
+    story = roles_story()
+    said = [
+        answer_of(e)
+        for e in story
+        if "request" in e and not e["request"]["path"].startswith("/auth")
+    ]
+    assert said == [  # RP-5 §7.5, §6.1, §7.9, §6.13, as written
+        "200",  # Facundo's code for José
+        "200",  # José enrolled
+        "200",  # José named, once, in lowercase
+        "200",  # José's role mailboxes
+        "200",  # Lena's code
+        "200",  # her code listed
+        "200",  # Lena enrolled
+        "200",  # Lena's settings: her token works
+        "200",  # her credential listed
+        "200",  # the accounts, with the trustee
+        "200",  # Lena revoked
+        "401 not-authorized",  # her token ended
+        "200",  # her credential listed as revoked
+        "200",  # no trustees
+        "200",  # no role mailboxes
+    ], said
+    bodies = [
+        e["response"].get("body")
+        for e in story
+        if "request" in e and not e["request"]["path"].startswith("/auth")
+    ]
+    assert bodies[2] == {"address": SHELTER, "trustees": ["jose@radiopost.org"]}
+    empty = {"address": SHELTER, "name": "Shelter 3", "trustees": ["jose@radiopost.org"]}
+    assert bodies[3] == {"roles": [empty | {"credentials": [], "codes": []}]}, bodies[3]
+    code = bodies[4]
+    assert (code["address"], code["operator"], code["flags"]) == (SHELTER, "N6CALL", 7)
+    assert code["expires"] == T_ROLES + 120 + 7 * DAY
+    assert bodies[5]["roles"][0]["codes"] == [{"operator": "N6CALL", "expires": code["expires"]}]
+    lena = bodies[8]["roles"][0]
+    assert lena["codes"] == [] and [c["operator"] for c in lena["credentials"]] == ["N6CALL"]
+    assert lena["credentials"][0]["flags"] == 7 and not lena["credentials"][0]["revoked"]
+    serial = lena["credentials"][0]["serial"]
+    shelter = next(a for a in bodies[9]["accounts"] if a["address"] == SHELTER)
+    assert shelter["trustees"] == ["jose@radiopost.org"]
+    assert all("trustees" not in a for a in bodies[9]["accounts"] if a["address"] != SHELTER)
+    assert bodies[10] == {"revoked": [serial]}
+    assert bodies[12]["roles"][0]["credentials"][0]["revoked"] is True
+    assert bodies[13] == {"address": SHELTER, "trustees": []}
+    assert bodies[14] == {"roles": []}
+    out["story"] = story
+    cases = roles_cases()
+
+    def verdict(c: dict[str, Any]) -> str:
+        return answer_of(c["exchanges"][-1])
+
+    confirm(
+        cases,
+        {  # RP-5 §6.13 and §7.9, read for each
+            "a code asked by an account that is no trustee": "403 not-authorized",
+            "a code for an account with no trustees": "404 unknown-message",
+            "a code for an operator's callsign": "403 refused-by-policy",
+            "a revocation of an operator's callsign": "403 refused-by-policy",
+            "a code with no callsign": "400 malformed",
+            "a code for a callsign that is none": "400 malformed",
+            "a code asked with a gateway's token": "403 not-authorized",
+            "a revocation of a callsign with no credential": "200",
+            "a code revoked before it is used": "200",
+            "role mailboxes asked by an account that keeps none": "200",
+            "trustees for an address that is no account": "404 unknown-message",
+            "a trustee at another post office's domain": "400 malformed",
+            "the role mailbox its own trustee": "400 malformed",
+            "more than 20 trustees": "400 malformed",
+            "trustees that are not an array": "400 malformed",
+            "trustees named by an account that is no operator": "403 not-authorized",
+        },
+        verdict,
+    )
+    by = {c["what"]: c["exchanges"] for c in cases}
+    assert by["a code for an operator's callsign"][-1]["response"]["body"]["operates"] == "KK4ODA"
+    assert by["a revocation of a callsign with no credential"][-1]["response"]["body"] == {
+        "revoked": []
+    }
+    assert by["a code revoked before it is used"][-1]["response"]["body"]["roles"][0]["codes"] == []
+    assert by["role mailboxes asked by an account that keeps none"][-1]["response"]["body"] == {
+        "roles": []
+    }
+    out["cases"] = cases
+    return out
+
+
 FILES = {
     "keys.json": make_keys,
     "cbor.json": make_cbor,
@@ -11994,6 +12274,7 @@ FILES = {
     "third-party.json": make_third_party,
     "gateway-lists.json": make_gateway_lists,
     "lists.json": make_lists,
+    "roles.json": make_roles,
 }
 
 

@@ -45,7 +45,10 @@ pub mod callsigns;
 pub mod compose;
 pub mod contacts;
 pub mod downloads;
+#[cfg(feature = "eml")]
+pub mod eml;
 pub mod grid;
+pub mod held;
 pub mod issue;
 pub use radiopost::logfile;
 /// The token an Aether on another computer asks for, kept in the first home
@@ -54,12 +57,14 @@ pub use radiopost_aether::tokens;
 pub mod near;
 pub mod online;
 pub mod panel;
+pub mod photos;
 pub mod portable;
 pub mod presence;
 pub mod renewal;
 pub mod reports;
 pub mod selection;
 pub mod session;
+pub mod ssids;
 pub mod start;
 pub mod stations;
 pub mod store;

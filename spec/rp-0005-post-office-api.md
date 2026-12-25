@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Stable |
-| **Version** | 1.14.0 |
+| **Version** | 1.17.0 |
 | **Updated** | 2026-12-25 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
@@ -53,6 +53,7 @@ part of this API.
   | 403 | `not-authorized` otherwise (the token may not do this), `refused-by-policy` |
   | 404 | `unknown-message`: no such serial in the session, no such session of this gateway's, no such application (§6.7), no such gateway registered (§5.9, §6.4, §7.7), or no such template (§4.7) |
   | 409 | `already-have` |
+| 410 | `refused-by-policy`, when copies are no longer held at the post office that asks (§6.12) |
   | 413 | `too-large` |
   | 422 | `credential-invalid`, `credential-expired`, `credential-revoked`, `credential-required`, `unknown-post-office`, `signature-invalid`, `time-skew` |
   | 429 | `busy` |
@@ -84,6 +85,7 @@ part of this API.
 | §6 Client endpoints | Clients | A token from the account's credential (enrollment: a code) |
 | §6.7 Applications | Anyone asking for an account | None: the new device's signature |
 | §6.1 with a grant (§6.10) | A new device of an account | None: the grant, and the new device's signature |
+| §6.13 Role mailboxes | A role mailbox's trustees | A token from a trustee's credential (§6.13) |
 | §7 Operator endpoints | The post office's operators | A token from an operator's credential (§7.1) |
 
 A request with no token, or an unknown or expired one, is answered `401` `not-authorized`; a token
@@ -609,11 +611,42 @@ once. Answer:
   the list as it stands, in `senders` or `members`. When a gateway leaves the reach, or the list is
   removed (§7.8), the gateway gets an item with empty `senders` and `members`, which ends it. The
   gateway keeps the last item for each address and drops the address on one with no members.
+* A `link` item tells a gateway of a radio link that names it (§7.10): another post office's
+  domain, the partner gateway that answers for it, and the partner's window with its channel
+  (RP-7 §5):
+
+  ```json
+  {"kind": "link", "domain": "field.example", "partner": "N0CALL-5",
+   "window": {"dial_hz": 7101000, "every_s": 3600, "at_s": 600, "length_s": 900}}
+  ```
+
+  The post office places one whenever the last `link` item it placed at that gateway for the
+  domain differs from the link as it stands. When the link is removed, or names another gateway,
+  the gateway gets an item for the domain with `window` null, which ends it. The gateway keeps the
+  last item for each domain, and calls the partner in each of its windows, whether or not it
+  holds mail for it, since the partner may hold mail for this post office.
+* A `relay` item is a message for users at a linked domain that waited 15 minutes in this post
+  office's outgoing mail (§7.10):
+
+  ```json
+  {"kind": "relay", "id": "4e…", "air": "AXic…", "to": ["bo@field.example"],
+   "proof": {"credential": "…", "statement": "…", "signature": "…", "started": 1795694400,
+             "session": "9c…", "path": ["KK4ODA-1"]},
+   "domain": "field.example", "partner": "N0CALL-5"}
+  ```
+
+  `air` is the message's air form (§5.3), `to` the recipients it is carried for, all at `domain`.
+  `proof` is its sender's session record, as the post office keeps it for RP-6 §4: the
+  credential, the statement's encoding and its signature (base64url), `started`, the gateway
+  session ID (hex) and the gateways the session came through, the one called first. The gateway
+  holds it for the next session with `partner`. It holds one `relay` item for each `id` and `to`
+  once.
 * A gateway ignores an item whose `kind` it does not know.
 * `placing` is true while this post office places items at the gateway, or may: a user of it names
   the gateway as usual and the gateway's record holds copies, a list of it names the gateway in its
-  `gateways` and the record holds copies, a route of it names the gateway as `via` (RP-7 §6.1), or
-  items for it are not yet acknowledged. Otherwise false.
+  `gateways` and the record holds copies, a route of it names the gateway as `via` (RP-7 §6.1), a
+  radio link of it names the gateway (§7.10), or items for it are not yet acknowledged. Otherwise
+  false.
 
 **`POST /copies/ack`** `{"cursor": "c_9…"}`: the gateway holds everything up to the cursor. The
 post office sends nothing twice after an acknowledged cursor.
@@ -626,8 +659,9 @@ the poll does not count as the gateway's (RP-7 §4.1). Another post office it kn
 credential for any callsign (RP-1 §9); this is what keeps it from collecting a gateway's copies, or
 from hiding that the gateway is cut off.
 
-**Which post offices a gateway polls.** A gateway whose record holds copies, or lists `forwarding`
-windows (RP-7 §5), polls without stopping:
+**Which post offices a gateway polls.** A gateway whose record holds copies, lists `forwarding`
+windows (RP-7 §5), or that runs its own post office in its own process (a station with no
+Internet), polls without stopping:
 
 * its own post office (§4.4), whatever `placing` says;
 * each other post office whose last answer said `placing` true.
@@ -1216,6 +1250,147 @@ offline. By then the code is used. Their own device key gives another tag, which
 **The operators see it.** In §7.3's list an application made this way has `"by_radio"`, the
 gateway's callsign, and `"as"`, the applicant's callsign on the air, and no `contact`.
 
+### 6.12 Copies held at another post office
+
+A post office may have copies of its users' recent mail kept at another, independent post office:
+the **holder**. A user whose post office cannot be reached reads them there with the credential
+they already have. The copies are sealed to the user's devices, so the holder keeps them without
+being able to read them ([design 14](../docs/design/14-held-copies.md)). Both parts are optional:
+a post office that offers neither answers these paths `404`.
+
+**Who takes part.** The home post office's operators name one holder. Each user chooses for
+themselves (below). The holder's operators set a total room in megabytes, which gives room for
+`total ÷ 50` accounts. Each post office knows the other as a known post office (RP-1 §7.5), and a
+domain whose trust list holds no key takes no part.
+
+**`GET /held-copies`**, with a user's token, at the home post office:
+
+```json
+{"holder": "hampost.org", "holder_api": "https://po.hampost.org/rp/v1", "on": true,
+ "state": "on", "keep_days": 7, "keep_mb": 50, "asked_at": 1798203448}
+```
+
+`holder` is null when the operators named none, and `holder_api` is the holder's API as the home
+post office knows it. `state` is one of `off` (not chosen), `on` (the holder's last request took
+the account), `waiting` (chosen, not yet asked for), `refused` (chosen, past the holder's room)
+and `unavailable` (no holder). **`PUT /held-copies`** with `{"on": true}` or `{"on": false}` sets
+the user's choice and answers the same document. A user may choose before a holder is named.
+
+**`POST /held-copies/fetch`**, with no token, at the home post office. The holder asks at least
+hourly:
+
+```json
+{"request": "{\"after\":{\"ana@radiopost.org\":1798199848},\"at\":1798203448,\"holder\":\"hampost.org\",\"home\":\"radiopost.org\",\"room\":10}",
+ "signature": "…"}
+```
+
+`request` is a JSON object as text: `holder`, `home`, `at` (seconds since 1970), `after` (for each
+account, the receipt time of the newest copy the holder keeps), and `room`. `signature` is
+Ed25519 by a key of the holder's, base64url, over the context `RadioPost-held-copies-v1` and the
+text (RP-0 §5). The home post office checks, in this order:
+
+1. `request` and `signature` are there and of their forms. Otherwise `400` `malformed`.
+2. Its operators named `holder`. Otherwise `410` `refused-by-policy`: the holder then deletes
+   every copy it keeps for `home`.
+3. `home` is one of its domains, `at` is within 600 seconds of its clock, and the signature
+   checks with a key it trusts for `holder` that is valid at `at`. Otherwise `403`
+   `not-authorized`.
+
+It answers `200`. The accounts are those that chose copies and have a device with a current
+credential, the first `room` of them in the order they chose; the rest are `refused`:
+
+```json
+{"accounts": ["ana@radiopost.org"], "refused": ["dan@radiopost.org"],
+ "devices": {"ana@radiopost.org": ["8a88e3dd…", "e7c4…"]},
+ "keep_days": 7, "keep_mb": 50,
+ "copies": {"ana@radiopost.org": [{"id": "20b9d4854a80a7e4eeb68ce2", "received": 1798203000,
+                                   "bytes": 2411, "sealed": "UkFESU9QT1NULURFVklDRVMtMQo…"}]}}
+```
+
+`devices` lists, in hex, the Ed25519 keys of every device with a current credential for the
+account that is not revoked. `copies` holds each message received after `after` (all of the last
+seven days for an account new to the holder): `id` is the hex of the first 12 bytes of SHA-256 of
+its `Message-ID`, `received` its receipt time, `bytes` its size, and `sealed` the email sealed to
+those devices (below), in base64url. A mail server that cannot be read is `500` `internal`.
+Each refusal is a problem body (§1) whose `detail` says why.
+
+**The holder keeps** each account's copies of the last seven days, at most 50 MB, the newest kept
+when there is more. It deletes the copies of an account the answer does not name, and every copy
+for `home` at a `410`.
+
+**`GET /held-copies/held`**, with a user's token, at the holder. The user logs in with the
+credential their own post office issued (§3), which the holder accepts as a known post office's.
+It answers `200` with `home`, `answered_at` (its last answer from the home post office) and
+`messages`, the copies as `copies` lists them, oldest first. An account it keeps nothing for, or a
+device the last answer did not list, gets `404` `unknown-message`: a device revoked at home reads
+nothing after the holder's next request.
+
+**A message sealed to devices** is, in order: the line `RADIOPOST-DEVICES-1` and a line feed; the
+number of devices, one byte (1 to 32); for each device the length of its sealed key, two bytes
+big-endian, then the key; a nonce, 12 bytes; then the email under ChaCha20-Poly1305 with a fresh
+32-byte content key, everything before it as associated data. Each device's sealed key is the
+content key sealed to the device's X25519 key: the line `RADIOPOST-BACKUP-2` and a line feed, the
+first 8 bytes of SHA-256 of the device's X25519 public key, a fresh X25519 public key (32 bytes),
+a nonce (12 bytes) and the content key under ChaCha20-Poly1305, everything before it as
+associated data. Its key is HKDF-SHA256 of the X25519 shared secret, salted with the fresh public
+key and the device's, with the info `radiopost sealed file 1`. A device's X25519 public key is
+the Montgomery form of its Ed25519 public key (RFC 7748 §4.1); its private key is the Ed25519
+secret scalar, the first 32 bytes of SHA-512 of the seed, clamped (RFC 8032 §5.1.5).
+
+### 6.13 Role mailboxes
+
+A **role mailbox** is an account whose credentials carry the `role` flag, one for each operator who
+may use it (RP-1 §4.1), such as `shelter3@` with a credential for each volunteer at the shelter. A
+post office MAY let **trustees** keep its volunteers: accounts its operators name for the role
+mailbox (§7.9). A trustee makes a code for a volunteer's callsign and revokes a volunteer's
+credentials, with no operator in the loop. A trustee changes nothing else: not the trustees, not a
+credential's flags, not the account's settings.
+
+A token may use these endpoints when its credential:
+
+* is for an account at one of the post office's own domains, so that the post office issued it;
+* is for an account the operators named as a trustee of the role mailbox in the path;
+* does not have the `gateway` flag.
+
+**`GET /roles`** answers the role mailboxes whose trustees name the token's account, in the order of
+their addresses:
+
+```json
+{"roles": [
+  {"address": "shelter3@radiopost.org", "name": "Shelter 3",
+   "trustees": ["jose@radiopost.org"],
+   "credentials": [{"serial": 1080, "operator": "N6CALL", "device": "Vb2qE…", "flags": 7,
+                    "expires": 1802400000, "revoked": false}],
+   "codes": [{"operator": "N7CALL", "expires": 1794931200}]}
+]}
+```
+
+`name` is the account's display name, when it has one. `credentials` are those the post office
+issued for the account that have not expired, by serial, as §7.4 gives them; `codes` are its
+enrollment codes neither used nor expired, without the code itself, which only the answer that made
+it shows. A post office that names no trustees answers with an empty `roles`.
+
+**`POST /roles/{address}/codes`** `{"operator": "N7CALL"}` makes an enrollment code (§6.1) for the
+role mailbox and that callsign, with the flags `send`, `receive` and `role`, and answers `200` as
+§7.5 does:
+
+```json
+{"code": "7Q4F-AZ9K", "address": "shelter3@radiopost.org", "operator": "N7CALL", "flags": 7,
+ "expires": 1794931200}
+```
+
+**`POST /roles/{address}/revoke`** `{"operator": "N6CALL"}` revokes every credential the post office
+issued for the role mailbox that names that callsign (RP-1 §8), ends their tokens, and drops the
+role mailbox's codes for it neither used nor expired. It answers `200` `{"revoked": [1080]}`, the
+serials, empty when there were none. Other credentials of the same device, for other accounts, stay.
+
+Both write the callsign in capitals. They answer `404` `unknown-message` for an address that names
+no trustees here, `403` `not-authorized` when the token's account is not one of them, and `400`
+`malformed` when `operator` is missing or not a callsign (RP-0 §6.1). A callsign that is one of the
+post office's operators' (§7.1) is `403` `refused-by-policy` with `operates`, for a code and for a
+revocation alike: a trustee neither makes an operator nor takes a role mailbox from one. A refused
+request changes nothing.
+
 ---
 
 ## 7. Operator endpoints
@@ -1311,6 +1486,8 @@ grant carried:
  "expires": 1802102500, "revoked": false, "granted_by": 1042}
 ```
 
+An account with trustees (§7.9) has `trustees`, their addresses.
+
 ### 7.5 `POST /office/codes`
 
 `{"address": "ana@radiopost.org", "operator": "N2CALL", "flags": ["send", "receive"], "name": "Ana"}`
@@ -1365,6 +1542,47 @@ an enrollment code's, or a list's. `PUT` and `DELETE` answer `404` `unknown-mess
 does not hold. A list's address is taken for accounts too: an application for it (§6.7), its
 approval or postcard (§7.3) and a code for it (§7.5) are `409` `already-have`, as for an account's.
 
+### 7.9 Trustees
+
+`PUT /office/trustees/{address}` `{"trustees": ["jose@radiopost.org"]}` names the accounts that keep
+a role mailbox's volunteers (§6.13), replacing those named before; an empty `trustees` names none.
+It writes each address in lowercase, keeps each once, in the order given, and answers `200`
+`{"address": "shelter3@radiopost.org", "trustees": ["jose@radiopost.org"]}`. A trustee is an
+address at one of the post office's domains, at most 20 of them, and not the role mailbox's own.
+It answers `404` `unknown-message` for an address that is no account here, and `400` `malformed`
+when `trustees` is missing, not an array, holds something that is not such an address, or holds
+more than 20.
+
+### 7.10 Radio links
+
+A radio link carries mail to another post office by radio when the Internet does not. Its
+operators set it from the other operator's card:
+
+| Member | Is |
+|---|---|
+| `domain` | The other post office's domain, which this post office knows (RP-1 §7.5), by DNS or by fingerprint (RP-1 §7.6). |
+| `partner` | The other post office's gateway, which answers. |
+| `gateway` | This post office's own gateway, registered with it (§6.4), which calls. |
+| `dial_hz`, `every_s`, `at_s`, `length_s` | The partner's channel, hertz, and its window (RP-7 §5). |
+
+| Request | Does |
+|---|---|
+| `GET /office/radio-links` | `200` `{"radio_links": [...], "relayed": [...]}`: each link with `waiting`, the recipients placed for it and not yet handed over, and each message placed (`id`, `to`, `domain`, `gateway`, `partner`, `placed`). |
+| `POST /office/radio-links` | A link whole, set by its `domain`: a second for the same domain replaces the first. `{"remove": domain}` removes one. Answers `200` as `GET`. |
+
+It answers `400` `malformed` when `domain` is its own or not known, `partner` is not a callsign,
+`gateway` is not registered with it or is the partner, or the window has no dial, or opens outside
+its period, or lasts longer than it.
+
+**Internet first.** Mail for a linked domain goes as any mail to another post office does. A
+recipient at the domain still waiting to go out 15 minutes after the message was queued, and not
+held by an operator, is also placed at the link's gateway in a `relay` item (§5.8). It stays in
+the outgoing mail, and the post office goes on trying the Internet: whichever road delivers it
+first takes it out of both. Only a message that came with its sender's proof goes by radio
+(RP-6 §4: one handed in by radio); a list's copy (RP-6 §2.7) or an email from a mail program
+does not. The message's other recipients stay where they were. The post office places
+a `link` item at the gateway for each link (§5.8), so the gateway knows when to call.
+
 ---
 
 ## 8. Security considerations *(informative)*
@@ -1418,6 +1636,11 @@ approval or postcard (§7.3) and a code for it (§7.5) are `409` `already-have`,
   gateways hold copies of that mail. A list's `GET /lists/{address}/messages` tells its senders
   and owners when each member's copy was picked up. Only a sender may write to a list, and the post office checks `from` against the
   session's statement first (§5.4), so a member cannot reach every other member through it.
+* A role mailbox's trustee (§6.13) can give its mail to any licensee, as an operator can, so the
+  operators name trustees on purpose. A trustee can neither make anyone an operator nor revoke an
+  operator's credential, change the trustees, nor reach another account. Its codes expire as an
+  operator's do, and every code and revocation is listed in `GET /roles` and §7.4 for the
+  operators to see.
 * Copies placed ahead reach a gateway without a user's session, so they go only to the credential
   of the post office that listed the gateway (§5.8). A post office that lists a callsign another
   already lists makes it ambiguous wherever neither is the home, and copies stop there (§4.4): it
@@ -1442,6 +1665,8 @@ report, a gateway's status reports and the status lists they make, and the failu
 `vectors/lists.json` (§5.4, §5.8, §6.9 and §7.8: a list made by an operator, kept by its owner,
 written to by its senders and refused to a member, its copies at its gateways, its `list` items
 placed and ended, who has each message, and the refusals of each endpoint),
+`vectors/roles.json` (§6.13 and §7.9: trustees named by an operator, a volunteer's code made, used
+and listed, the volunteer revoked, and the refusals of each endpoint),
 `vectors/jws.json` (§4), `vectors/gateway-lists.json` (§4.4: a gateway list
 read from the home's and every post office it knows) and `vectors/api.json` (the signatures of
 §3.2, §6.1, §6.4, §6.7 and §6.10, and a grant's bytes).
@@ -1491,3 +1716,6 @@ read from the home's and every post office it knows) and `vectors/api.json` (the
 | 1.12.0 | 2026-12-24 | §6.11: applications by radio. A gateway passes an applicant's `APPLY` (RP-3 1.2.0 §5.11) on with `POST /radio-applications`; the signature is over the gateway's callsign, there is no contact, and a tag that proves an enrollment code approves at once and uses the code at its first sight. §7.3: such an entry shows `by_radio` and `as`. Design `09-enrolling-by-radio.md`. Test vectors: `applications-radio.json`. MINOR, announced (RP-0 §8.4): a post office that does not take them refuses the request as it refuses any gateway request it does not know, and the gateway passes the refusal to the applicant. |
 | 1.13.0 | 2026-12-25 | §3.2, §6.2, §8: a credential revoked only because the post office revoked the key that signed it ([design 11](../docs/design/11-key-rotation.md) K3) logs in for renewal alone (`renew_only`), when the post office's record of what it issued names it and neither its serial nor its device is revoked; a client that finds its credential's key withdrawn renews at once. A stolen key so costs no user a new code. An implementation that ignores it refuses such a credential, as before. |
 | 1.14.0 | 2026-12-25 | §3.2, §6.2: a credential expired less than 30 days ago logs in for renewal alone (`renew_only`), when the post office issued it and its record names it with neither serial nor device revoked ([design 13](../docs/design/13-intermittent-internet.md) §4). A holder cut off in its credential's last month (no Internet, no gateway) so renews with no code. An implementation that ignores it refuses such a credential, as before. |
+| 1.15.0 | 2026-12-25 | §6.12: copies of recent mail held at another, independent post office ([design 14](../docs/design/14-held-copies.md)). A user chooses copies (`GET`/`PUT /held-copies`); the holder asks the home post office hourly (`POST /held-copies/fetch`, signed under `RadioPost-held-copies-v1`) for each chosen account's new mail, sealed to its devices; the user reads them at the holder with their own credential (`GET /held-copies/held`). Seven days and 50 MB an account; the holder's room refuses accounts past it. MINOR, announced (RP-0 §8.4): a post office that offers neither part answers `404`. No test vectors yet: the sealing is random, and the story is held by `core/postoffice/tests/held_copies.rs`. |
+| 1.16.0 | 2026-12-25 | §6.13, §7.9 (wishlist W11): role mailboxes' trustees. The operators name accounts as a role mailbox's trustees (`PUT /office/trustees/{address}`); a trustee lists its role mailboxes (`GET /roles`), makes a volunteer's code with `send`, `receive` and `role`, and revokes a volunteer's credentials by callsign, never an operator's. §7.4: `trustees`. §2, §8. Test vectors: `roles.json`. MINOR, announced (RP-0 §8.4): a post office that names no trustees answers `GET /roles` empty and the rest `404`, and its operators make codes as before. |
+| 1.17.0 | 2026-12-25 | §7.10 (new): radio links to other post offices, set by an operator from the other operator's card; §5.8: the `link` and `relay` items, a link's gateway counted as one the post office places at, and a gateway that runs its own post office polls it. Mail for a linked domain goes over the Internet first and also by radio after 15 minutes, with its sender's proof; whichever road delivers a recipient first takes it out of both. An implementation that ignores it has no radio links, and its gateways ignore the two items (§5.8). |

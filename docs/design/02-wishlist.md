@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | **Status** | Draft |
-| **Version** | 0.3.71 |
-| **Updated** | 2026-12-22 |
+| **Version** | 0.3.77 |
+| **Updated** | 2026-12-25 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | **Follows** | [The detailed design](00-detailed-design.md), §9 and §10 |
@@ -106,23 +106,23 @@ rules:
 |---|---|---|---|---|---|
 | W1 | Reply and forward | Mail | High | Fits today | Implemented |
 | W2 | An address book and groups | Mail | Medium | Fits today | Implemented |
-| W3 | Photos made small, and the time on the air shown | Mail | Medium | Fits today | Planned |
-| W4 | The full text of a trimmed message | Mail | Low | Fits today as modified; optional addition as asked | Proposed |
-| W5 | Mail kept as `.eml` files | Mail | Low | Fits today | Planned |
+| W3 | Photos made small, and the time on the air shown | Mail | Medium | Fits today | Implemented |
+| W4 | The full text of a trimmed message | Mail | Low | Fits today as modified; optional addition as asked | Implemented |
+| W5 | Mail kept as `.eml` files | Mail | Low | Fits today | Implemented |
 | W6 | Where each message is | Mail | Medium | Fits today | Implemented |
 | W7 | Several accounts in one client | Setup | Medium | Fits today, a call each | Implemented |
 | W8 | Credentials renewed before they lapse | Setup | High | Fits today | Implemented |
 | W9 | Usual gateways set in the panel | — | — | — | Consolidated into W27 |
-| W10 | Enrollment with an LoTW certificate | Setup | Medium | Fits today | Planned |
-| W11 | A trustee manages a role mailbox | Setup | Low | Fits today | Planned |
+| W10 | Enrollment with an LoTW certificate | Setup | Medium | Fits today | Rejected |
+| W11 | A trustee manages a role mailbox | Setup | Low | Fits today | Implemented |
 | W12 | Email-only members | — | — | — | Consolidated into W36 |
-| W13 | A callsign alias address | Setup | Low | Fits today | Planned |
+| W13 | A callsign alias address | Setup | Low | Fits today | Deferred |
 | W14 | Choosing a gateway tunes the radio | Radio | Medium | Optional addition (RP-4) | Implemented |
 | W15 | Keep listening for stations | Radio | Medium | Fits today | Implemented |
-| W16 | Scheduled connections | Radio | Low | Fits today | Planned |
+| W16 | Scheduled connections | Radio | Low | Fits today | Rejected |
 | W17 | Gateways ranked by propagation | Radio | Medium | Fits today; optional additions (RP-4, RP-5) sharpen it | Partly implemented: predictions shown, the order is W58's |
 | W18 | Mail coming down compressed | Radio | High | Fits today | Implemented |
-| W19 | Shorter short messages: a dictionary | Radio | Low | Optional addition; breaking if made required | Planned |
+| W19 | Shorter short messages: a dictionary | Radio | Low | Optional addition; breaking if made required | Rejected |
 | W20 | An adapter for VARA-style modems: VARA, Mercury and Data2G | Adapters | Medium | Fits today; G11 to name Mercury | Implemented |
 | W21 | An ARDOP adapter | Adapters | Low | Fits today (checked) | Implemented |
 | W22 | An AX.25 packet adapter | Adapters | Low | Fits today | Implemented |
@@ -137,18 +137,18 @@ rules:
 | W31 | Local delivery at a cut-off gateway | Offline | Medium | Fits today | Implemented |
 | W32 | Forms | Applications | Medium | Optional addition: RP-2 1.1.0 §8, key 13; RP-2 1.4.0's types | Implemented; 18 forms |
 | W33 | Position reports | Applications | Low | Application layer (a template, RP-2 1.4.0); optional addition as broadcasts | Implemented |
-| W34 | Bulletins | Applications | Low | Application layer; optional addition as broadcasts | Planned |
-| W35 | Services that answer by mail | Applications | Low | Application layer | Planned |
+| W34 | Bulletins | Applications | Low | Application layer; optional addition as broadcasts | Rejected |
+| W35 | Services that answer by mail | Applications | Low | Application layer | Deferred |
 | W36 | One mailbox, by radio and by mail program | Operation | High | Fits today | Implemented |
-| W37 | The accept list on a web page | Operation | Low | Fits today | Planned |
+| W37 | The accept list on a web page | Operation | Low | Fits today | Rejected |
 | W38 | Backups and a backup mail server | Operation | Critical | Fits today | Implemented |
-| W39 | A domain served by several post offices | — | — | Breaking (RP-1, RP-3) | Deferred |
+| W39 | A domain served by several post offices | — | — | Breaking (RP-1, RP-3) | Rejected |
 | W40 | The gateway checks the band rules itself | Rules | Medium | Fits today; optional addition to read the dial | Implemented |
 | W41 | Rules tables for other countries | Rules | Low | Optional addition (RP-6, RP-7) | Planned |
 | W42 | A monitor that decodes sessions off the air | Rules | Medium | Fits today | Planned |
 | W43 | A public test service | Adapters | Low | Fits today | Implemented |
-| W44 | One install, several radios | Setup | Medium | Fits today; needs specification review for a portable callsign | Proposed |
-| W45 | Station to station under an SSID | Radio | Low | Breaking protocol change, small, failing safe (G12) | Partly implemented |
+| W44 | One install, several radios | Setup | Medium | Fits today; needs specification review for a portable callsign | Deferred |
+| W45 | Station to station under an SSID | Radio | Low | Breaking protocol change, small, failing safe (G12) | Implemented |
 | W46 | Several callsigns in one client, chosen from a list | Setup | Medium | Fits today, a call each | Implemented |
 | W47 | Deleting messages, and a trash | Mail | High | Fits today | Implemented |
 | W48 | What a session has carried, and what is left | Radio | Medium | Fits today | Implemented |
@@ -161,7 +161,7 @@ rules:
 | W55 | Saved places, and the position from a GPS | Setup | Medium | Fits today | Implemented |
 | W56 | VHF and UHF gateways judged by the terrain | Radio | Medium | Fits today; optional addition (RP-5 `site`, `station`) | Implemented |
 | W57 | Learning from every call | Radio | High | Fits today; optional additions (RP-4 `peer_snr_db`, `failed.heard`; RP-5 `seen`) | Implemented; the check on recorded calls waits for them |
-| W58 | Gateways ranked by how soon the mail is done | Radio | Medium | Fits today | Accepted |
+| W58 | Gateways ranked by how soon the mail is done | Radio | Medium | Fits today | Deferred |
 | W59 | P2P stations heard, beacons with a position, and calling them from Call | Radio | High | Optional addition (RP-4 1.7.0: `heard` members, `stations`, `beacon`) | Implemented |
 | W60 | Lists: instructions to a group, and who has them | Mail | High | Optional addition (RP-5 1.9.0 §5.4, §5.8, §6.9, §7.8; RP-7 0.13.0 §4.4) | Implemented |
 
@@ -217,13 +217,13 @@ Attach a photo without thinking about its size. See, before calling, how long th
 | Requested by | The plan: concept §10, first version. Requesters: 0. |
 | Component | Client. |
 | Compatibility | **Fits today.** Files travel in `files` (RP-2 §2). The estimate uses the rate the modem reports (RP-4 §5, `quality`, `rate_bps`), and before a session the last session's rate. |
-| Existing coverage | Planned; not built. |
+| Existing coverage | **Built** (2026-12-25, client 0.1.0-beta.85): a photo attached is made a JPEG 640 pixels on its long side at quality 75, unless smaller already or **Send photos full size** is ticked (`--full-size`); the composer and the outbox show the air time at 50 and 1000 bit/s, a range taken from field sessions. |
 | Dependencies | None. |
 | Effort | Medium: an image library in the client; the estimate in the composer and the outbox. |
 | Priority | **Medium.** Saves air time for everyone who attaches a photo. |
 | Recommendation | Accept, shrinking by the post office's own rule (RP-6 §2.4, step 5: JPEG, 640 pixels on the long side), so photos look the same whichever way they travel. |
-| Status | Planned. |
-| Author decision | None yet. |
+| Status | Implemented. |
+| Author decision | **Build** (2026-12-25, the sweep of what was discussed and not built): shrink a photo by the post office's rule, and show an estimated air time in the composer and the outbox. |
 | Notes | Aether runs from 36 bit/s to several kbit/s, so the estimate is a range until a session has measured the path. |
 
 ### W4. The full text of a trimmed message
@@ -235,13 +235,13 @@ See the earlier messages a reply quoted, which the post office cut before sendin
 | Requested by | The plan: RP-2 §6 says a client SHOULD let the user ask for the full text. Requesters: 0. |
 | Component | Client; as asked, also the gateway and the post office. |
 | Compatibility | As asked, an **optional protocol addition** to RP-3, RP-5 and RP-6: nothing carries the request today (§13, G1). As modified below, **fits today**. |
-| Existing coverage | Promised by RP-2 §6, with no way to ask. |
+| Existing coverage | **Built as modified** (2026-12-25, client 0.1.0-beta.85): a reply flagged `trimmed` shows the message its `reply_to` names, from the Inbox, Sent, Outbox or Trash, with **Open it**; when the client does not hold it, the reader says so. |
 | Dependencies | None. |
 | Effort | Small as modified; medium as asked (three specifications, their vectors, three programs). |
 | Priority | **Low.** No one has asked. |
 | Recommendation | **Modify.** What a reply cut is usually the user's own earlier message, which the client holds: show the message `reply_to` names from the client's store. Ask for a protocol addition only if users miss history they do not hold. |
-| Status | Accepted, not built; its Phase 1 next. |
-| Author decision | None yet. |
+| Status | Implemented. |
+| Author decision | **Build, as modified** (2026-12-25, the sweep of what was discussed and not built): the reader shows the earlier message a trimmed reply refers to, from the client's own store; no protocol change. |
 
 ### W5. Mail kept as `.eml` files
 
@@ -252,13 +252,13 @@ Open the client's mail in any mail program, and back it up as ordinary files.
 | Requested by | The plan: concept §10 and design §5.1 say the client keeps mail as `.eml`. Requesters: 0. |
 | Component | Client. |
 | Compatibility | **Fits today.** RP-6 §3.1 says how a message becomes an email. |
-| Existing coverage | Not built: the client keeps each message's canonical encoding (RP-2 §3). The design and the program disagree (§13, G6). |
+| Existing coverage | **Built as modified** (2026-12-25, client 0.1.0-beta.85): Setup's **Mail as files** (**Export all mail**, **Import email files…**), the reader's **Save as email**, `radiopost eml export|import`; written and read by the post office's own RP-6 code, a message already held not read twice. Design §5.1 says the client keeps its canonical store. |
 | Dependencies | None. |
 | Effort | Small for export and import; medium to change the store. |
 | Priority | **Low.** Matters for trust and backups; no one has asked. |
 | Recommendation | **Modify**: export and import `.eml`, keep the canonical store (the content ID comes from it), and have design §5.1 say so. Changing the design is the author's call. |
-| Status | Planned. |
-| Author decision | None yet. |
+| Status | Implemented. |
+| Author decision | **Build, as modified** (2026-12-25, the sweep of what was discussed and not built): export and import `.eml`; the client keeps its canonical store, and design §5.1 says so. |
 
 ### W6. Where each message is
 
@@ -408,8 +408,8 @@ Join radiopost.org without waiting for the sysop: prove the callsign with an LoT
 | Effort | Medium: reading an LoTW certificate and checking it against the ARRL's. |
 | Priority | **Medium.** The sysop becomes the bottleneck once the pilot passes a handful of testers. |
 | Recommendation | Accept, as the post office's own, outside RP-5. |
-| Status | Planned. |
-| Author decision | **Decided** (2026-11-09, D33, CLAUDE.md): radiopost.org enrolls on an LoTW certificate or the sysop's check. Built when the author supplies a TQSL certificate to test with (never kept in the project); LoTW's RSA-1024 and SHA-1 accepted, since the certificate only proves a licence at enrollment (2026-11-14). |
+| Status | Rejected. |
+| Author decision | **Decided** (2026-11-09, D33, CLAUDE.md): radiopost.org enrolls on an LoTW certificate or the sysop's check. Built when the author supplies a TQSL certificate to test with (never kept in the project); LoTW's RSA-1024 and SHA-1 accepted, since the certificate only proves a licence at enrollment (2026-11-14). **Not built** (2026-12-25, the sweep of what was discussed and not built): LoTW enrollment is not built, and the sysop's check is how radiopost.org enrolls. |
 
 ### W11. A trustee manages a role mailbox
 
@@ -425,8 +425,8 @@ The trustee of `shelter3@` adds and removes the volunteers who may use it, witho
 | Effort | Medium: the trustee's commands or page, and who counts as trustee. |
 | Priority | **Low** until an emergency group runs a post office. |
 | Recommendation | Defer until then. |
-| Status | Planned. |
-| Author decision | None yet. |
+| Status | Implemented (RP-5 1.16.0 §6.13, §7.9): the operator names a role mailbox's trustees (the desk's Accounts tab, `radiopost-po trustees`); a trustee makes volunteers' codes and revokes their credentials from the client's Addresses (**Role mailboxes**) or `radiopost roles`, never for an operator's callsign. |
+| Author decision | **Build** (2026-12-25, the sweep of what was discussed and not built): a trustee adds and removes the volunteers from the client, without the sysop. Trustees are accounts the sysop names (2026-12-25). |
 
 ### W13. A callsign alias address
 
@@ -442,8 +442,8 @@ Receive mail at `kk4oda@radiopost.org` as well as at the chosen name.
 | Effort | Small. |
 | Priority | **Low.** |
 | Recommendation | Accept, receiving only. |
-| Status | Planned. |
-| Author decision | None yet. |
+| Status | Deferred. |
+| Author decision | **Later** (2026-12-25, the sweep of what was discussed and not built). |
 
 ### W44. One install, several radios
 
@@ -461,8 +461,8 @@ users do.
 | Effort | Small for a guide and for showing which radio is active; medium to switch from RadioPost and to list only the gateways the radio can reach. |
 | Priority | **Medium.** Common among operators with HF and VHF, or a base and a mobile; most of it already works, and few will know it. |
 | Recommendation | **Modify.** No RadioPost profiles beside Aether's: one list, kept by the modem, so the two can never disagree. RadioPost (1) shows which Aether profile is active; (2) switches it from its own window, through Aether; (3) lists the gateways this radio's modem and bandwidth can reach, from RPMI's `hello` (RP-4 §3) and the channels in the gateway list (RP-5 §4.4); (4) chooses what to fetch by time on the air at the rate the modem last reported (RP-4 §5), so a fast link fetches everything and a slow one only small messages, with no setting per radio. First, and now: a guide section on setting up several radios with one install. With other modems, the client keeps a short list of modem addresses. |
-| Status | Accepted, not built; its Phase 1 next. |
-| Author decision | **Decided** (2026-11-11): switching between radios only, one at a time. Two radios at once is deferred (§14). |
+| Status | Deferred. |
+| Author decision | **Decided** (2026-11-11): switching between radios only, one at a time. Two radios at once is deferred (§14). **Waits** (2026-12-25, the sweep of what was discussed and not built) for Aether's window per radio (its ADR-0112 §2.5). |
 | Notes | Recommend against a profiles request in RPMI: other modems have none (VARA users keep a copy per radio too), so every adapter would carry it for one modem's sake. A profile switch changes the whole station: on an Aether shared with another program, such as a gateway, it moves that program's radio too, so it should be refused while another program's session or call is up (§13, G8). Whether Aether refuses it is to be checked. The restart drops RadioPost's claim; the gateway reconnects by itself, and the client should too. |
 
 
@@ -559,8 +559,8 @@ Call a gateway at set times to collect and send mail, unattended.
 | Effort | Medium: the schedule, retries, a report of each call. |
 | Priority | **Low.** |
 | Recommendation | Defer until users ask. |
-| Status | Planned. |
-| Author decision | None yet. |
+| Status | Rejected. |
+| Author decision | **Not built** (2026-12-25, the sweep of what was discussed and not built). |
 | Notes | An unattended call is automatic control: allowed in the US only in the segments of §97.221(b) (RP-7 §5.1 has them). Aether refuses elsewhere; with another modem the client must check (RP-4 §8). |
 
 ### W17. Gateways ranked by propagation
@@ -614,8 +614,8 @@ Short messages, most of HF traffic, take a fifth less air time or better.
 | Effort | Medium: write the corpus, train, measure, publish. |
 | Priority | **Low.** A measurement before it is a feature. |
 | Recommendation | Defer until the corpus is measured. |
-| Status | Planned. |
-| Author decision | **Decided** (2026-11-09, D17, CLAUDE.md): trained only on a published corpus, adopted only if it beats DEFLATE by a measured margin. |
+| Status | Rejected. |
+| Author decision | **Decided** (2026-11-09, D17, CLAUDE.md): trained only on a published corpus, adopted only if it beats DEFLATE by a measured margin. **Not built** (2026-12-25, the sweep of what was discussed and not built): the 2026-11-09 conditions (D17) are moot. |
 | Notes | The post office makes one air form for every caller (RP-5 §5.3), so it can use code 3 only if every caller takes it (the requirement), or by keeping a form per code, which breaks resuming downloads across gateways (RP-3 §7). |
 
 ### W23. A phone version
@@ -646,13 +646,13 @@ operator's several stations each keep an SSID of their own, so a listener can te
 | Requested by | The author (KK4ODA), 2026-11-11, planning a test between a laptop and the station's mini PC, both enrolled as KK4ODA. Requesters: 1. |
 | Component | Client; RP-1. |
 | Compatibility | **Breaking protocol change**, small, and failing safe. RP-1 §6.3 step 3 has the called client compare the callsign it was called at (`HELLO` `gateway`, RP-3 §5.1) with its own exactly, and its own is its credential's `operator`, so a call to `KK4ODA-2` is refused `not-authorized` by every client written to today's text (§13, G12). Comparing base callsigns (RP-0 §6.1) there, for a client answering (RP-3 §10), is a change every client must make to answer under an SSID; an older one refuses the call, so nothing is accepted that should not be. Gateways keep the exact comparison: a gateway's credential names its callsign with its SSID (RP-1 §3), and callers choose it by that name in the gateway list (RP-5 §4.4). |
-| Existing coverage | **Protocol settled** (2026-11-15, D40): RP-1 0.7.0 §6.3 has a client called compare base callsigns, the engines and the post office verify that way, and a client routes a call at an SSID of one of its callsigns to that callsign's home. The client claims its callsigns at the modem as they are, so a call to an SSID reaches it only where the modem hands it over. |
+| Existing coverage | **Protocol settled** (2026-11-15, D40): RP-1 0.7.0 §6.3 has a client called compare base callsigns, the engines and the post office verify that way, and a client routes a call at an SSID of one of its callsigns to that callsign's home. **Built** (2026-12-25, client 0.1.0-beta.85): Setup's **SSIDs** box, or `radiopost callsigns ssids`, names up to eight SSIDs of the computer's callsigns (`ssids.json` in the first home); **Listen for P2P** claims them at the modem beside the callsigns, and on a shared modem one held by another program is left out and said, the rest still answered. |
 | Dependencies | G10 (the same comparison at step 2, for a prefix or suffix); W46 (the SSIDs a client answers to are its own setting). |
 | Effort | Small: the comparison in the client's engines, the SSIDs claimed at the modem (RP-4 §9.1), test vectors, RP-1's text. |
 | Priority | **Low.** It works today at the bare callsign; the SSID only tells listeners which station is which. |
 | Recommendation | **Accept, with G10**: one change to RP-1 §6.3, base callsigns compared at steps 2 and 3 for clients, made once while the specifications are Drafts. |
-| Status | Partly implemented. |
-| Author decision | **Accepted** (2026-11-15): base callsigns, before 1.0 (D40). |
+| Status | Implemented. |
+| Author decision | **Accepted** (2026-11-15): base callsigns, before 1.0 (D40). **Finish** (2026-12-25, the sweep of what was discussed and not built): the client claims the SSIDs it is given at the modem, so calls to them reach it. |
 | Notes | The caller's own SSID needs nothing: its `HELLO` names its credential's `operator`, which the called station's statement echoes (RP-1 §6.5), whatever callsign the modem calls as. |
 
 ### W48. What a session has carried, and what is left
@@ -728,8 +728,8 @@ slow gateway first for a short message, a faster one for a large attachment.
 | Effort | Medium: the transaction, the simulation, explanations and ties. |
 | Priority | **Medium.** |
 | Recommendation | **Accept**, as [choosing a gateway](04-gateway-selection.md) §13 and §14 design it. |
-| Status | Accepted; its Phase 5. |
-| Author decision | Accepted with the proposal, 2026-11-20: the time done four times in five; 30 minutes for priority mail and 10 for emergency; after a failure the client suggests the next candidate and never calls by itself. |
+| Status | Deferred. |
+| Author decision | Accepted with the proposal, 2026-11-20: the time done four times in five; 30 minutes for priority mail and 10 for emergency; after a failure the client suggests the next candidate and never calls by itself. **Later** (2026-12-25, the sweep of what was discussed and not built); the 2026-11-20 acceptance stands for when it is built. |
 | Notes | Expected time is a straight line in the transaction's size, so where two gateways swap places can be shown. |
 
 ### W59. P2P stations heard, beacons with a position, and calling them from Call
@@ -825,8 +825,8 @@ Add or remove senders from any browser.
 | Effort | Medium: a page, and a login to keep safe. |
 | Priority | **Low.** |
 | Recommendation | Defer: the client and W36 cover most uses, and a web login is one more thing to secure. |
-| Status | Planned. |
-| Author decision | None yet. |
+| Status | Rejected. |
+| Author decision | **Not built** (2026-12-25, the sweep of what was discussed and not built). |
 
 ### W38. Backups and a backup mail server
 
@@ -1053,8 +1053,8 @@ Read a net's or an agency's bulletins.
 | Effort | Medium for mail; large for broadcasts. |
 | Priority | **Low.** |
 | Recommendation | Defer; mail first. Broadcasts only if a busy net shows the air time matters, and then one format with W33. |
-| Status | Planned. |
-| Author decision | None yet. |
+| Status | Rejected. |
+| Author decision | **Not built** (2026-12-25, the sweep of what was discussed and not built): lists (W60) are enough. |
 
 ### W35. Services that answer by mail
 
@@ -1070,8 +1070,8 @@ Write to an address for a catalogue, a weather report or a blank form, and get t
 | Effort | Small for each service. |
 | Priority | **Low.** |
 | Recommendation | Accept as the application layer's: anyone may run one. |
-| Status | Planned. |
-| Author decision | None yet. |
+| Status | Deferred. |
+| Author decision | **Left to others** (2026-12-25, the sweep of what was discussed and not built): an application for other people to write on RadioPost. |
 | Notes | An answer arriving as ordinary email is third-party mail (RP-6 §5.1), held back from stations in countries without an arrangement. |
 
 ### W52. Time-sensitive alerts between stations that share a keyword
@@ -1292,7 +1292,7 @@ not lost. A wish is reconsidered on new evidence, not on being asked again by th
 | W9. Usual gateways set in the panel | The plan | Consolidated into W27: the setting does nothing until copies are placed ahead. | Built as part of W27 (2026-11-13). | 2026-11-11, the editor's proposal | — |
 | W12. Email-only members | The plan | Consolidated into W36: what they need is its mail path. | Built as part of W36. | 2026-11-11, the editor's proposal | — |
 | W25. The gateway renews its own credential | The plan | Consolidated into W8: one renewal rule for every credential. | Built as part of W8. | 2026-11-11, the editor's proposal | — |
-| W39. A domain served by several post offices | The plan: concept §12, a later option | Not a goal for now (concept §1). A breaking protocol change: RP-1 §7.1 allows one API record per domain, and serials (RP-3 §6.2) are one post office's numbering. | Backups and a quick rebuild (W38); a user who owns their domain can move it. | The concept, 2026-11-09 | A group needs addresses that outlive its post office, and W38 is not enough. |
+| W39. A domain served by several post offices | The plan: concept §12, a later option | Not a goal for now (concept §1). A breaking protocol change: RP-1 §7.1 allows one API record per domain, and serials (RP-3 §6.2) are one post office's numbering. | Backups and a quick rebuild (W38); a user who owns their domain can move it. | The concept, 2026-11-09; dropped for good by the author, 2026-12-25 | — |
 | Two radios at once in one install (from W44) | The author | Needs Aether to run a modem per radio under one app, which is Aether's work; RadioPost would then hold a connection to each (RP-4 §2) and listen on both. For a gateway, W26. | Switch between radios (W44). | **The author**, 2026-11-11: switching only for now | Operators need HF and VHF, or two bands, live at the same time on one computer. |
 | Several accounts in one session (from W7) | The editor | A breaking change to RP-1 and RP-3 to save one call. | A call per account (W7). | 2026-11-11, recommended against; not decided | Emergency operators show the extra call matters. |
 | RadioPost's network speaks B2F, or works with Winlink's programs | The concept | A protocol of RadioPost's own. A RadioPost program may also be a Winlink client with a separate Winlink account and mailbox (design D58; the Android app first). | — | **The author**, 2026-11-09, narrowed 2026-12-22 ([CLAUDE.md](../../CLAUDE.md)) | Only by the author. |
@@ -1391,3 +1391,9 @@ not lost. A wish is reconsidered on new evidence, not on being asked again by th
 | 0.3.69 | 2026-12-05 | W20: Data2G built (RP-4 1.10.0 §9.7, the modem name `data2g` in RP-0 1.7.0 §9.4); W26: Data2G as a gateway's third modem. |
 | 0.3.70 | 2026-12-07 | W15's coverage, at the author's ask: the client asks when it starts whether to listen for P2P. |
 | 0.3.71 | 2026-12-22 | The set-aside row on Winlink narrowed by D58: a RadioPost program may also be a Winlink client. |
+| 0.3.72 | 2026-12-25 | The author's decisions in the sweep of what was not built: W3, W4, W5, W11 and W45 to build; W10, W16, W19, W34 and W37 not built; W13 and W58 later; W35 left to others; W44 waits for Aether's window per radio; W39 dropped for good. |
+| 0.3.73 | 2026-12-25 | W45 implemented: the client claims the SSIDs it is given at the modem. |
+| 0.3.74 | 2026-12-25 | W3 implemented: photos made 640 px JPEGs, and the air time shown in the composer and the outbox. |
+| 0.3.75 | 2026-12-25 | W4 implemented as modified: the reader shows the message a trimmed reply answers, from the client's store. |
+| 0.3.76 | 2026-12-25 | W5 implemented as modified: mail exported and imported as `.eml`, the canonical store kept. |
+| 0.3.77 | 2026-12-25 | W11 implemented: the operator names a role mailbox's trustees, who make its volunteers' codes and revoke their credentials. |

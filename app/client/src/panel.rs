@@ -55,6 +55,7 @@ use crate::alerts::{self, Alerts, Level};
 use crate::callsigns;
 use crate::compose::{self, Answer, Draft, File, media_type};
 use crate::online;
+use crate::photos;
 use crate::presence::{Carrier, Presence};
 use crate::selection::hf::Hf;
 use crate::selection::learning::{self, Forget, Forgotten, Learning, Seen};
@@ -62,6 +63,7 @@ use crate::selection::position::Position;
 use crate::selection::terrain::{self, Terrain};
 use crate::selection::{self, attempts, directory};
 use crate::session::{self, Fetch, Kind, Options};
+use crate::ssids;
 use crate::store::{Error, Folder, Store, unhex};
 
 /// The panel's files, built into the program; `--ui DIR` serves them from disk instead.
@@ -118,7 +120,7 @@ fn lists_view(store: &Store) -> Value {
 const CALLED_KEPT: usize = 10;
 
 /// The panel's requests that reach the post office over the Internet (RP-5 §6).
-const ONLINE: [&str; 10] = [
+const ONLINE: [&str; 11] = [
     "/api/enroll",
     "/api/settings",
     "/api/post-office",
@@ -129,6 +131,7 @@ const ONLINE: [&str; 10] = [
     "/api/application",
     "/api/application-forget",
     "/api/lists",
+    "/api/roles",
 ];
 
 /// What the station is doing, for the panel.
@@ -368,6 +371,57 @@ fn marked(mut recent: Vec<Value>, records: &[Value], forgotten: &Forgotten) -> V
         r["forgotten"] = json!(gone);
     }
     recent
+}
+
+/// The files a request attaches (`files`: `name` and base64 `data`), each photo made small
+/// unless `full_size` (wishlist W3, [`photos::shrink`]), and what became of each photo: its name
+/// as it travels, its bytes before and after, or why it travels as it was.
+fn attached_files(body: &Value) -> Result<(Vec<File>, Vec<Value>), Error> {
+    let full_size = body["full_size"].as_bool().unwrap_or(false);
+    let mut files = Vec::new();
+    let mut said = Vec::new();
+    for f in body["files"].as_array().into_iter().flatten() {
+        let name = f["name"].as_str().unwrap_or("file").to_owned();
+        let data = f["data"]
+            .as_str()
+            .and_then(rpmi::base64::decode)
+            .ok_or("an attachment's data is base64")?;
+        let file = File {
+            media_type: media_type(&name).into(),
+            name: name.clone(),
+            data,
+        };
+        let (file, outcome) = if full_size {
+            (file, photos::Outcome::Kept)
+        } else {
+            photos::shrink(file)
+        };
+        let mut entry = json!({"was": name, "name": file.name, "size": file.data.len()});
+        match outcome {
+            photos::Outcome::Shrunk { before } => entry["before"] = before.into(),
+            photos::Outcome::Unread(why) => entry["note"] = why.into(),
+            photos::Outcome::Kept | photos::Outcome::NotAPhoto => {}
+        }
+        said.push(entry);
+        files.push(file);
+    }
+    Ok((files, said))
+}
+
+/// The folder a kept message is listed in, for the reader to open it there; `None` for one kept
+/// only as the message another answers.
+fn folder_holding(store: &Store, id: &ContentId) -> Option<&'static str> {
+    if store.inbox.iter().any(|a| a.id == *id) {
+        Some("inbox")
+    } else if store.outbox.iter().any(|w| w.id == *id) {
+        Some("outbox")
+    } else if store.sent.contains(id) {
+        Some("sent")
+    } else if store.trash.iter().any(|t| t.was.id() == *id) {
+        Some("trash")
+    } else {
+        None
+    }
 }
 
 /// A message's fields as the panel shows them.
@@ -1530,6 +1584,25 @@ impl Panel {
     /// idle, decided under the activity's lock, so no call or listening starts on one callsign
     /// while the choice moves to another. The post office's token for the operator's desk was the
     /// last credential's: it goes.
+    /// The SSIDs this computer answers P2P calls at (wishlist W45): `{"answer_at": "KK4ODA-2,
+    /// KK4ODA-7"}`, checked against its callsigns and kept; taken up the next time listening
+    /// starts. Answers `{"ssids": [...]}` as kept.
+    fn ssids(&self, body: &Value) -> Result<Value, Error> {
+        if accounts::shared(&self.base) {
+            return Err("this computer is shared: its SSIDs are set before it is shared".into());
+        }
+        let text = body["answer_at"]
+            .as_str()
+            .ok_or("answer_at: the SSIDs, with commas between them")?;
+        let own: Vec<String> = callsigns::list(&self.base)
+            .into_iter()
+            .filter_map(|c| c.me.map(|me| me.operator))
+            .collect();
+        let calls = ssids::parse(text, &own)?;
+        ssids::save(&self.base, &calls)?;
+        Ok(json!({"ssids": calls}))
+    }
+
     fn callsigns(&self, body: &Value) -> Result<Value, Error> {
         let id = |k: &str| {
             body[k]
@@ -1694,9 +1767,22 @@ impl Panel {
                 Ok(json!({"lines": a.log.get(since..).unwrap_or(&[]), "next": a.log.len()}))
             }
             (Method::Post, "/api/callsigns") => self.callsigns(body),
+            (Method::Post, "/api/ssids") => self.ssids(body),
             (Method::Post, "/api/compose") => self.compose(body),
+            // what the attachments will weigh, photos made small, and the rate they will go at
+            // (wishlist W3): the composer shows the time on the air before the message is made
+            (Method::Post, "/api/attach") => Ok(json!({
+                "files": attached_files(body)?.1, "rate": self.typical_rate(None),
+            })),
+            (Method::Get, "/api/air-rate") => Ok(json!({"rate": self.typical_rate(None)})),
             (Method::Post, "/api/held") => self.ask_for_held(body),
             (Method::Post, "/api/save") => self.save_file(body),
+            #[cfg(feature = "eml")]
+            (Method::Post, "/api/eml/save") => self.save_eml(body),
+            #[cfg(feature = "eml")]
+            (Method::Post, "/api/eml/export") => self.export_eml(),
+            #[cfg(feature = "eml")]
+            (Method::Post, "/api/eml/import") => self.import_eml(body),
             (_, "/api/addresses") => self.addresses(method, body),
             (Method::Get, "/api/lists") => Ok(lists_view(&Store::open(&self.home())?)),
             (Method::Post, "/api/delete" | "/api/restore" | "/api/purge" | "/api/empty-trash") => {
@@ -1838,6 +1924,14 @@ impl Panel {
                     json!({"grant": text, "expires": grant.expires, "qr": crate::online::qr_modules(&text)}),
                 )
             }
+            (Method::Get, "/api/held-copies") => {
+                crate::held::at_home(&Store::open(&self.home())?, None)
+            }
+            (Method::Post, "/api/held-copies") => {
+                let on = body["on"].as_bool().ok_or("say on: true or false")?;
+                crate::held::at_home(&Store::open(&self.home())?, Some(on))
+            }
+            (Method::Get, "/api/held") => crate::held::folder(&Store::open(&self.home())?),
             (Method::Post, "/api/office") => self.office(body),
             (Method::Post, "/api/office-backup") => self.office_backup(body),
             (_, "/api/backups" | "/api/backups/fetch") => self.backups(method, path, body),
@@ -2051,6 +2145,24 @@ impl Panel {
         }
     }
 
+    /// RP-5 §6.13: a trustee's role mailboxes (`{}`), a volunteer's code (`{action: "code",
+    /// address, operator}`) or a volunteer removed (`action: "revoke"`), with the role
+    /// mailboxes as they stand after.
+    fn roles_online(&self, body: &Value) -> Result<Value, Error> {
+        let store = Store::open(&self.home())?;
+        let text = |k: &str| body[k].as_str().unwrap_or("").to_owned();
+        let (role, operator) = (text("address"), text("operator"));
+        match body["action"].as_str().unwrap_or("") {
+            "code" => Ok(json!({"code": online::role_code(&store, &role, &operator)?,
+                                "roles": online::roles(&store)?})),
+            "revoke" => Ok(json!({
+                "revoked": online::role_revoke(&store, &role, &operator)?,
+                "roles": online::roles(&store)?,
+            })),
+            _ => Ok(json!({"roles": online::roles(&store)?})),
+        }
+    }
+
     /// RP-5 §6.9: the lists fetched again, an owner's change (`address`, `list`), or who has a
     /// list's mail (`who`), over the Internet.
     fn lists_online(&self, body: &Value) -> Result<Value, Error> {
@@ -2157,6 +2269,7 @@ impl Panel {
                 online::check_application(&mut store)
             }
             "/api/lists" => self.lists_online(body),
+            "/api/roles" => self.roles_online(body),
             "/api/application-forget" => {
                 self.busy()?;
                 let mut store = Store::open(&self.home())?;
@@ -2227,6 +2340,76 @@ impl Panel {
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
         Ok(json!({"path": path.display().to_string(), "name": name}))
+    }
+
+    /// One message saved to the Downloads folder as an `.eml` file (wishlist W5): `{id}`.
+    #[cfg(feature = "eml")]
+    fn save_eml(&self, body: &Value) -> Result<Value, Error> {
+        let store = Store::open(&self.home())?;
+        let id = store.find(body["id"].as_str().unwrap_or(""))?;
+        let templates = crate::templates::held(&self.home());
+        let (name, bytes) = crate::eml::email_of(&store, &store.message(&id)?, &templates);
+        let path = crate::downloads::write_new(&self.downloads, &name, &bytes)?;
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        Ok(json!({"path": path.display().to_string(), "name": name}))
+    }
+
+    /// Every message in the Inbox, Sent and Outbox written as `.eml` files to a new folder in
+    /// the Downloads folder, `RadioPost mail` and the date, a folder a box (wishlist W5).
+    #[cfg(feature = "eml")]
+    fn export_eml(&self) -> Result<Value, Error> {
+        let store = Store::open(&self.home())?;
+        let templates = crate::templates::held(&self.home());
+        let base = format!("RadioPost mail {}", crate::eml::day(now()));
+        let dir = (1..=999)
+            .map(|i| match i {
+                1 => self.downloads.join(&base),
+                _ => self.downloads.join(format!("{base} ({i})")),
+            })
+            .find(|d| !d.exists())
+            .ok_or("no free folder name in Downloads")?;
+        let written = crate::eml::export_all(&store, &templates, &dir)?;
+        Ok(json!({"path": dir.display().to_string(), "written": written}))
+    }
+
+    /// `.eml` files the page read (`{files: [{name, data}]}`, each its bytes in base64url) read
+    /// in (wishlist W5): each answers where it went, or why not.
+    #[cfg(feature = "eml")]
+    fn import_eml(&self, body: &Value) -> Result<Value, Error> {
+        let files = body["files"].as_array().ok_or("files: the files read")?;
+        let _between = self.between_sessions()?;
+        let mut store = Store::open(&self.home())?;
+        let me = store.me()?.address;
+        let read: Vec<Option<Vec<u8>>> = files
+            .iter()
+            .map(|f| f["data"].as_str().and_then(radiopost::base64url::decode))
+            .collect();
+        let raws: Vec<Vec<u8>> = read.iter().flatten().cloned().collect();
+        let mut outcomes = crate::eml::import_all(&mut store, &raws, &me, now()).into_iter();
+        let mut answers = Vec::new();
+        for (f, raw) in files.iter().zip(&read) {
+            let name = f["name"].as_str().unwrap_or("").to_owned();
+            let went = match raw {
+                Some(_) => outcomes.next().unwrap_or_else(|| Err("not read".into())),
+                None => Err("not read".to_owned()),
+            };
+            answers.push(match went {
+                Ok(crate::eml::Imported::Inbox(id)) => {
+                    json!({"name": name, "to": "inbox", "id": id.text()})
+                }
+                Ok(crate::eml::Imported::Sent(id)) => {
+                    json!({"name": name, "to": "sent", "id": id.text()})
+                }
+                Ok(crate::eml::Imported::AlreadyHere(id)) => {
+                    json!({"name": name, "to": null, "id": id.text(), "already": true})
+                }
+                Err(e) => json!({"name": name, "error": e}),
+            });
+        }
+        Ok(json!({"files": answers}))
     }
 
     /// A template from a file the page read (`{data}`, its bytes in base64url): its JSON or its
@@ -2458,6 +2641,37 @@ impl Panel {
             .iter()
             .find(|a| a.id == id)
             .and_then(|a| a.serial);
+        // RP-2 §6, wishlist W4: a reply the post office trimmed shows the message it answers,
+        // when this computer holds it; that is the history that was cut
+        let trimmed = map
+            .get(key::FLAGS)
+            .and_then(Cbor::as_u64)
+            .is_some_and(|f| f & 1 != 0);
+        v["trimmed"] = trimmed.into();
+        let answers = map
+            .get(key::REPLY_TO)
+            .and_then(Cbor::as_bytes)
+            .and_then(|b| <[u8; 12]>::try_from(b).ok())
+            .map(ContentId);
+        if let (true, Some(earlier)) = (trimmed, answers) {
+            v["earlier"] = match store.message(&earlier) {
+                Ok(e) => {
+                    let mut s = summary(&e);
+                    s["body"] = e
+                        .map()
+                        .get(key::BODY)
+                        .and_then(Cbor::as_text)
+                        .unwrap_or("")
+                        .into();
+                    s["folder"] = folder_holding(&store, &earlier).into();
+                    if let Some(gone) = store.trash.iter().find(|g| g.was.id() == earlier) {
+                        s["was"] = gone.was.folder().name().into();
+                    }
+                    s
+                }
+                Err(_) => json!({"id": earlier.text(), "held": false}),
+            };
+        }
         let too_large = Store::too_large(&m);
         v["held"] = Store::held(&m)
             .into_iter()
@@ -2635,18 +2849,8 @@ impl Panel {
                 carry.as_ref().is_none_or(|c| c.contains(&i)).then_some(f)
             })
             .collect();
-        for f in body["files"].as_array().into_iter().flatten() {
-            let name = f["name"].as_str().unwrap_or("file").to_owned();
-            let data = f["data"]
-                .as_str()
-                .and_then(rpmi::base64::decode)
-                .ok_or("an attachment's data is base64")?;
-            files.push(File {
-                media_type: media_type(&name).into(),
-                name,
-                data,
-            });
-        }
+        let (attached, made_small) = attached_files(body)?;
+        files.extend(attached);
         let reply_to = match (&edited, body["reply_to"].as_str().filter(|p| !p.is_empty())) {
             // an edit answers what the message answered, even once that is deleted for good
             (Some((_, old)), _) => old
@@ -2694,7 +2898,7 @@ impl Panel {
         if let Err(why) = addresses::remember(&self.book(), &learned, now()) {
             radiopost::logfile::line(&format!("the address list was not updated: {why}"));
         }
-        Ok(json!({"id": id.text(), "replaced": was}))
+        Ok(json!({"id": id.text(), "replaced": was, "photos": made_small}))
     }
 
     fn state(&self) -> Result<Value, Error> {
@@ -2741,6 +2945,7 @@ impl Panel {
             "application": store.application,
             "callsigns": callsigns::list(&self.base).iter().map(callsigns::Entry::json)
                 .collect::<Vec<_>>(),
+            "ssids": ssids::load(&self.base),
             "counts": {"outbox": store.outbox.len(), "inbox": store.inbox.len(),
                        "sent": store.sent.len(), "trash": store.trash.len(),
                        "reports": store.reports.len(),
@@ -2797,6 +3002,11 @@ impl Panel {
             let mut v = summary(&store.message(&id)?);
             if let Some(s) = station {
                 v["station"] = s.into();
+            }
+            if name == "outbox" {
+                // the bytes it takes on the air, compressed when that is smaller (RP-2 §4), for
+                // the outbox's time on the air (wishlist W3)
+                v["air_bytes"] = compose::air_bytes(&store.message(&id)?).into();
             }
             if name != "inbox" {
                 // RP-7 §3.6: written, queued at a cut-off gateway, in doubt, or sent
@@ -3792,6 +4002,7 @@ impl Panel {
                 .map(|c| c.home)
                 .collect()
         };
+        opts.answer_at = ssids::load(&self.base);
         opts.place = self.position.for_record();
         opts.station = self.position.station_for_record();
         opts

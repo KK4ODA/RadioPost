@@ -1411,6 +1411,219 @@ fn a_held_attachment_is_asked_for_from_the_panel() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// RP-2 §6, wishlist W4: a reply the post office trimmed shows the message it answers when this
+/// computer holds it, and says so when it does not.
+#[test]
+fn a_trimmed_reply_shows_the_message_it_answers() {
+    use radiopost::cbor::Value as Cbor;
+    use radiopost::message::{Message, key};
+    let dir = scratch("panel-trimmed");
+    let mut store = store_for(&dir.join("facundo"), "device:facundo", "facundo");
+    let mail = |subject: &str, body: &str, date: u64, answers: Option<[u8; 12]>| {
+        let mut m = vec![
+            (key::V, Cbor::Uint(1)),
+            (key::FROM, Cbor::text("maria@example.com")),
+            (
+                key::TO,
+                Cbor::Array(vec![Cbor::text("facundo@radiopost.org")]),
+            ),
+            (key::DATE, Cbor::Uint(date)),
+            (key::SUBJECT, Cbor::text(subject)),
+            (key::BODY, Cbor::text(body)),
+        ];
+        if let Some(id) = answers {
+            m.push((key::REPLY_TO, Cbor::bytes(&id)));
+            m.push((key::FLAGS, Cbor::Uint(1)));
+        }
+        Message::from_map(&Cbor::int_map(m)).expect("a message")
+    };
+    let first = mail(
+        "Generator",
+        "Can you bring the generator?\n",
+        1_794_240_000,
+        None,
+    );
+    let reply = mail(
+        "Re: Generator",
+        "Thanks!\n",
+        1_794_250_000,
+        Some(first.content_id().0),
+    );
+    let stray = mail("Re: Tent", "Fine.\n", 1_794_260_000, Some([7; 12]));
+    for (n, m) in [&first, &reply, &stray].into_iter().enumerate() {
+        store
+            .received(m, "N1CALL-10", 1_794_270_000, Some(430 + n as u64))
+            .expect("kept");
+    }
+    let c = Client {
+        at: Panel::new(&dir.join("facundo"), None)
+            .start("127.0.0.1:0")
+            .expect("a port"),
+    };
+    let m = c.get(&format!("/api/message?id={}", reply.content_id().text()));
+    assert_eq!(m["trimmed"], true);
+    assert_eq!(m["earlier"]["id"], first.content_id().text().as_str());
+    assert_eq!(m["earlier"]["body"], "Can you bring the generator?\n");
+    assert_eq!(m["earlier"]["folder"], "inbox");
+    let m = c.get(&format!("/api/message?id={}", stray.content_id().text()));
+    assert_eq!(m["earlier"]["held"], false);
+    // one not trimmed shows nothing more
+    let m = c.get(&format!("/api/message?id={}", first.content_id().text()));
+    assert_eq!(
+        (m["trimmed"].clone(), m["earlier"].clone()),
+        (json!(false), Value::Null)
+    );
+}
+
+/// Wishlist W5: mail written as `.eml` files, as the post office writes email (RP-6 §3.1), and
+/// read back in another home: received mail to the Inbox, the account's own to Sent, a reply
+/// still naming the message it answers, and nothing read in twice.
+#[test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one story: written out, read back twice"
+)]
+fn mail_goes_out_as_eml_files_and_comes_back_in() {
+    use radiopost::cbor::Value as Cbor;
+    use radiopost::message::{Message, key};
+    let dir = scratch("panel-eml");
+    let mut store = store_for(&dir.join("facundo"), "device:facundo", "facundo");
+    let first = Message::from_map(&Cbor::int_map(vec![
+        (key::V, Cbor::Uint(1)),
+        (key::FROM, Cbor::text("maria@example.com")),
+        (
+            key::TO,
+            Cbor::Array(vec![Cbor::text("facundo@radiopost.org")]),
+        ),
+        (key::DATE, Cbor::Uint(1_794_240_000)),
+        (key::SUBJECT, Cbor::text("Generator")),
+        (key::BODY, Cbor::text("Can you bring the generator?\n")),
+    ]))
+    .expect("a message");
+    store
+        .received(&first, "N1CALL-10", 1_794_240_100, Some(431))
+        .expect("kept");
+    let saved = dir.join("Downloads");
+    let c = Client {
+        at: Panel::new(&dir.join("facundo"), None)
+            .saving_in(&saved)
+            .start("127.0.0.1:0")
+            .expect("a port"),
+    };
+    let reply = c
+        .post(
+            "/api/compose",
+            &json!({"to": "maria@example.com", "subject": "Re: Generator",
+                    "body": "Yes, on Saturday.\n",
+                    "reply_to": first.content_id().text(),
+                    "files": [{"name": "grid.txt", "data": "RU03Mw=="}]}),
+        )
+        .expect("composed")["id"]
+        .as_str()
+        .expect("an ID")
+        .to_owned();
+    // one message from the reader
+    let one = c
+        .post(
+            "/api/eml/save",
+            &json!({"id": &first.content_id().text()[..6]}),
+        )
+        .expect("saved");
+    let name = one["name"].as_str().expect("a name");
+    assert!(
+        name == format!(
+            "2026-11-09 Generator {}.eml",
+            &first.content_id().text()[..8]
+        ),
+        "{name}"
+    );
+    // all of it, a folder a box
+    let all = c.post("/api/eml/export", &json!({})).expect("exported");
+    assert_eq!(all["written"], 2);
+    let folder = std::path::PathBuf::from(all["path"].as_str().expect("a path"));
+    let only = |b: &str| {
+        let mut files: Vec<_> = std::fs::read_dir(folder.join(b))
+            .expect("the box's folder")
+            .map(|e| e.expect("an entry").path())
+            .collect();
+        assert_eq!(files.len(), 1, "{b}");
+        files.remove(0)
+    };
+    let (inbox, outbox) = (only("Inbox"), only("Outbox"));
+    let text = String::from_utf8(std::fs::read(&outbox).expect("the file")).expect("text");
+    assert!(text.contains("Subject: Re: Generator\r\n"), "{text}");
+    assert!(text.contains("filename=\"grid.txt\""), "{text}");
+    assert!(
+        text.contains(&format!(
+            "In-Reply-To: <{}@example.com>",
+            first.content_id().text()
+        )),
+        "{text}"
+    );
+    let encode = |p: &std::path::Path| {
+        json!({"name": p.file_name().expect("a name").to_string_lossy(),
+               "data": radiopost::base64url::encode(&std::fs::read(p).expect("the file"))})
+    };
+    // read back here: both are already here
+    let again = c
+        .post(
+            "/api/eml/import",
+            &json!({"files": [encode(&inbox), encode(&outbox)]}),
+        )
+        .expect("read");
+    assert_eq!(again["files"][0]["already"], true, "{again}");
+    assert_eq!(again["files"][1]["already"], true, "{again}");
+    // read into a home that holds neither, the reply first: Maria's to the Inbox, Facundo's own to
+    // Sent, the reply still naming the message it answers (read in the oldest first), its file
+    // with it
+    store_for(&dir.join("other"), "device:facundo", "facundo");
+    let d = Client {
+        at: Panel::new(&dir.join("other"), None)
+            .start("127.0.0.1:0")
+            .expect("a port"),
+    };
+    let read = d
+        .post(
+            "/api/eml/import",
+            &json!({"files": [encode(&outbox), encode(&inbox),
+                              {"name": "junk.eml", "data": "bm8"}]}),
+        )
+        .expect("read");
+    assert_eq!(read["files"][1]["to"], "inbox", "{read}");
+    assert_eq!(read["files"][0]["to"], "sent", "{read}");
+    assert!(read["files"][2]["error"].is_string(), "{read}");
+    let back = read["files"][0]["id"].as_str().expect("an ID");
+    let m = d.get(&format!("/api/message?id={back}"));
+    assert_eq!(m["body"], "Yes, on Saturday.\n", "{m}");
+    assert_eq!(m["files"][0]["name"], "grid.txt", "{m}");
+    let state = d.get("/api/state");
+    assert_eq!(
+        (
+            state["counts"]["inbox"].clone(),
+            state["counts"]["sent"].clone()
+        ),
+        (json!(1), json!(1)),
+        "{state}"
+    );
+    // the message read back answers the one read in before it
+    let stored = radiopost_client::store::Store::open(&dir.join("other")).expect("the home");
+    let replied = stored
+        .message(&stored.find(back).expect("found"))
+        .expect("kept");
+    let reply_to = replied
+        .map()
+        .get(key::REPLY_TO)
+        .and_then(Cbor::as_bytes)
+        .map(<[u8]>::to_vec);
+    let first_back = read["files"][1]["id"].as_str().expect("an ID");
+    assert_eq!(
+        reply_to,
+        Some(stored.find(first_back).expect("found").0.to_vec())
+    );
+    let _ = reply;
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// RP-6 §2.4 step 5: a held attachment the post office marked too large for radio is shown as
 /// such and never asked for; the others still are.
 #[test]

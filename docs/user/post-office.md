@@ -5,9 +5,9 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.21.0 |
+| **Version** | 1.25.0 |
 | **Updated** | 2026-12-25 |
-| **Describes** | RadioPost 0.1.0-beta.83 |
+| **Describes** | RadioPost 0.1.0-beta.86 |
 | **Licence** | CC BY 4.0 |
 
 This guide shows a club or a group how to run its own RadioPost post office: rent a server, set it
@@ -229,7 +229,7 @@ moment; it says so and waits.
 1. **Download the RadioPost tools** onto the server:
 
    ```
-   curl -LO https://github.com/KK4ODA/RadioPost/releases/download/v0.1.0-beta.83/radiopost-tools-linux-x64.zip
+   curl -LO https://github.com/KK4ODA/RadioPost/releases/download/v0.1.0-beta.86/radiopost-tools-linux-x64.zip
    apt-get install -y unzip
    unzip radiopost-tools-linux-x64.zip
    ```
@@ -645,10 +645,27 @@ list's address (`From: Maria Alvarez via DeKalb ARES <ares@radiopost.org>`), the
 mailbox. Members here get the copy in their Stalwart mailbox the same way. Section 5.2's setting 7 (**Must
 Match Sender**) already lets the `radiopost` account send it.
 
+**Trustees of a role mailbox** (RP-5 §6.13). A role mailbox, such as a shelter's, is shared by
+several volunteers, each enrolled under their own callsign. Name one or more of its regular users
+its **trustees**, and they add and remove its volunteers from their RadioPost without asking you
+([manual, Role mailboxes you keep](../manual/manual.md#role-mailboxes-you-keep)): a trustee makes a
+volunteer's code and revokes a volunteer's credentials. A trustee is an account at one of this post
+office's domains, never the mailbox itself, and at most 20 a mailbox. A trustee cannot make a code
+for a callsign that operates the post office, nor revoke one. On the desk's **Accounts** tab click
+**Trustees** under the mailbox's name, or on the server:
+
+```
+radiopost-po --dir /var/lib/radiopost trustees shelter3@radiopost.org --set jose@radiopost.org
+radiopost-po --dir /var/lib/radiopost trustees shelter3@radiopost.org
+radiopost-po --dir /var/lib/radiopost trustees shelter3@radiopost.org --set ""
+```
+
+The second says who keeps it; the third names none.
+
 **From the server**, the same: `applications --open` or `--close`, `applications`, `approve ID`,
 `decline ID --text TEXT`, `postcard ID`, `licences --on`, `qrz --username U --password P`,
 `lookup CALL --name NAME`, `mailboxes --stalwart URL --key KEY --check`, `mailbox --address A`,
-`gateways`, `unregister --callsign CALL`, `lists`, `list --make`, `list --remove`
+`gateways`, `unregister --callsign CALL`, `lists`, `list --make`, `list --remove`, `trustees`
 ([chapter 21](#21-commands)).
 
 ## 10. Updating
@@ -826,7 +843,7 @@ There is no need to replace it on a schedule.
    DNS records to publish:
 
    ```
-   key 3f9a1c22  signs now  valid 2026-12-24 to 2031-12-24
+   key 3f9a1c22  signs now  valid 2026-12-24 to 2031-12-24  fingerprint 3f9a 1c22 8b04 d5e1
    key 9aa575c0  former     listed until 2027-03-24
    ```
 
@@ -893,6 +910,98 @@ radiopost-po --dir /var/lib/radiopost post-offices --block spam-relay.example
 `know` shows what it found in DNS before it takes the post office. The service fetches each known
 post office's records, information and list of revoked credentials at once and every six hours. If
 a fetch fails it keeps what it had; after a day, Health turns red.
+
+### 13.1 A post office with no Internet
+
+Two post offices cut off from the Internet can know each other by the fingerprint of each one's
+key, exchanged another way (a printed card, a voice net). Ask the other operator for theirs, and
+give them yours: `radiopost-po --dir /var/lib/radiopost key` prints it beside the key that signs
+now. Then:
+
+```
+radiopost-po --dir /var/lib/radiopost know --domain hampost.org --fingerprint "fbbd 5f5c 4b59 770c"
+```
+
+The post office holds no key for it yet. A key offered for that domain on the air is kept only
+when its fingerprint is one typed, or when a key already kept signed an information document that
+lists it (a rotated key). Any other is refused and logged. `post-offices` says how many keys were
+heard.
+
+When the post office reaches DNS it looks the domain up as for any other. DNS with the same keys
+confirms them: the domain is known by DNS from then on. DNS with other keys stops it: nothing is
+checked with its keys, no key offered for it is kept, and Health fails until you type the
+fingerprint again (with `know --fingerprint`) or `post-offices --forget` it. No record in DNS, or
+DNS not reached, changes nothing.
+
+### 13.2 Copies of recent mail at another post office
+
+Another post office, of another club and another domain, can keep the last seven days of your
+users' mail, at most 50 MB a user. While your server cannot be reached, a user reads them in the
+RadioPost client, in a folder **Held at** *their domain*, signed in with the credential they
+already have. Nobody takes over, and nobody needs a second password. Each message is sealed to
+the user's own devices, so the other post office keeps bytes its operators cannot open. A mail
+program does not see these copies. Each user chooses in the client's Setup (**Copy of recent
+mail**); nothing is copied for a user who has not.
+
+The standby of chapter 17 is the other way to keep a copy, on your own second server: it takes
+the whole post office over. The two do not exclude each other.
+
+Both post offices first know each other (chapter 13 above). Then, on your server, name the post
+office that keeps your copies:
+
+```
+sudo -u radiopost radiopost-po --dir /var/lib/radiopost held-copies --holder hampost.org
+```
+
+`held-copies` alone shows the holder, the users who chose copies and when the holder last asked.
+`--none` stops it: at its next request the other post office deletes every copy it keeps of your
+mail. The copies are read from Stalwart, so **Mailboxes** must be set with its API key, which
+needs `jmapBlobGet` (section 17.4).
+
+On the other post office its operators take you on and say how much room they give:
+
+```
+sudo -u radiopost radiopost-po --dir /var/lib/radiopost hold-for --add radiopost.org --total-mb 500
+```
+
+The room is in megabytes; every 50 MB is one more user. A user who chooses copies after the room
+is full is refused, and their client says so. The default is 500 MB, ten users. `hold-for` alone
+lists the post offices you hold for, how many users each and the last answer; `--remove` ends it
+and deletes the copies; `--fetch` asks now instead of at the next hour.
+
+The holding post office asks every hour, signed with its own key; yours answers only to the
+domain you named and only to a key it trusts for that domain. Each answer lists each user's
+current devices, so a device you revoke reads nothing more at the holder after its next request.
+A user who turns copies off is left out of the next answer, and the holder deletes their copies.
+Health has a line on each side: the time of the holder's last request on yours, the last answer
+from each post office on the holder's. It turns red after 26 hours without one.
+### 13.3 A radio link to another post office
+
+A radio link carries mail for another post office's users by radio when the Internet does not.
+Know the other post office first (13 or 13.1), and register your own gateway with your post office.
+The other operator gives you their gateway's callsign, its channel and its window. Then:
+
+```
+radiopost-po --dir /var/lib/radiopost radio-link --domain hampost.org --gateway KK4ODA-1 \
+  --partner N0CALL-5 --dial 7101000 --every 3600 --at 600 --length 900
+radiopost-po --dir /var/lib/radiopost radio-links
+radiopost-po --dir /var/lib/radiopost radio-link --remove hampost.org
+```
+
+`--gateway` is your gateway, which calls; `--partner` the other post office's, which answers.
+`--dial` is the partner's channel in hertz; `--every`, `--at` and `--length` its window in
+seconds: here 15 minutes from 10 minutes past every hour, counted from midnight UTC. A second
+`radio-link` for the same domain replaces the first. The desk does the same under *Settings,
+Radio links*.
+
+Mail for the domain goes by email first. A recipient there still in the outgoing mail 15 minutes
+after the message was queued is also handed to your gateway, with its sender's signed proof, and
+stays in the outgoing mail: whichever road delivers it first takes it off both. Only mail your
+users sent by radio goes this way. `outgoing` lists what was handed over under `relayed`. Your gateway calls the
+partner in each of its windows, even with nothing to send.
+
+The session itself (the two gateways exchanging the mail) is being built: until it is, mail
+handed to the gateway waits there.
 
 ## 14. Routes for a cut-off area
 
@@ -1449,7 +1558,7 @@ errors.
 
 ```
 apt install -y unzip
-curl -LO https://github.com/KK4ODA/RadioPost/releases/download/v0.1.0-beta.83/radiopost-tools-linux-x64.zip
+curl -LO https://github.com/KK4ODA/RadioPost/releases/download/v0.1.0-beta.86/radiopost-tools-linux-x64.zip
 unzip radiopost-tools-linux-x64.zip
 install -m 0755 radiopost-tools-linux-x64/radiopost-po /usr/local/bin/
 useradd --system --home-dir /var/lib/radiopost --create-home --shell /usr/sbin/nologin radiopost
@@ -1550,9 +1659,13 @@ All are `radiopost-po --dir /var/lib/radiopost COMMAND`, but `install` and `upda
 | `licences [--on \| --off \| --fetch \| --from ZIP]`, `qrz --username U --password P`, `lookup CALL [--name NAME]` | Licence lookups. |
 | `mailboxes [--stalwart URL --key KEY \| --command PROGRAM \| --off] [--check]` | How new accounts' mailboxes are made. |
 | `outgoing`, `outgoing --hold ID`, `outgoing --retry ID`, `outgoing --drop ID` | Mail waiting to go out by email, each with when it was queued; or one message held, retried now, or dropped (the desk's **Mail out**). |
-| `know --domain D`, `post-offices [--block D \| --unblock D \| --forget D \| --refresh]` | Other post offices (chapter 13). |
+| `held-copies [--holder D \| --none]` | Name the other post office that keeps your users' recent mail, stop it, or show it (section 13.2). |
+| `hold-for [--add D [--total-mb N] \| --remove D \| --fetch D]` | Keep another post office's users' recent mail, end it, ask now, or list them (section 13.2). |
+| `know --domain D [--fingerprint F]`, `post-offices [--block D \| --unblock D \| --forget D \| --refresh]` | Other post offices (chapter 13). |
+| `radio-link --domain D --gateway CALL --partner CALL --dial HZ --every S --at S --length S`, `radio-link --remove D`, `radio-links` | Radio links to other post offices (13.3). |
 | `route --via CALL --users-at CALL,…`, `routes` | Routes for a cut-off area (chapter 14). |
 | `lists`, `list --make ADDR --name NAME --owner ADDR,…`, `list --remove ADDR` | The lists: each one's name, owners, senders, members and gateways; make one with its first owners, or remove one (chapter 9). |
+| `trustees ADDR [--set ADDR,…]` | A role mailbox's trustees, said or named; `--set ""` names none (chapter 9). |
 | `jobs [--install]` | The runner for the desk's jobs; `--install` puts it in place once (with sudo). |
 | `backup --to FILE [--passphrase-file F]`, `restore FILE [--force] [--passphrase-file F] [--without-mail]`, `mail-backup` | Backups (chapter 11). |
 | `backup-mx [--add NAME \| --remove NAME]` | The backup mail servers: make one's token, list them, or take one away (chapter 16). |
@@ -1670,3 +1783,7 @@ drawn by `tools/figures/server.py`; its screenshots of the desk are the user's m
 | 1.19.0 | 2026-12-25 | 12.3: after a stolen key is revoked, users need no new code: a credential the post office issued with it renews under the new key (RP-5 1.13.0 §3.2), and RadioPost clients do it within the hour. Chapter 23 lists only renewal by radio for it. |
 | 1.20.0 | 2026-12-25 | 17.4: the standby keeps the recent mail of chosen accounts (`standby --choose`), and a take-over puts it back (`put-back-recent` to run it again); 17, 17.2 and the drill in 17.3 say so; section 5.2's note adds `jmapBlobGet`. |
 | 1.21.0 | 2026-12-25 | 17.5: the desk's **Standby** box; the standby checks in every 5 minutes and takes **Upgrade** and **Restart** for its own jobs runner, nothing else; 17.1 says so; chapter 21 adds `standby --job`. |
+| 1.22.0 | 2026-12-25 | 13.1: a post office with no Internet known by the fingerprint of its key (`know --fingerprint`); DNS, once reached, confirms its keys or stops it. Chapter 21 says so. |
+| 1.23.0 | 2026-12-25 | 13.2: copies of recent mail kept at another post office, sealed to each user's devices (`held-copies --holder`, `hold-for --add`, RP-5 1.15.0 §6.12); chapter 21: both commands. |
+| 1.24.0 | 2026-12-25 | Chapter 9: trustees of a role mailbox, who make its volunteers' codes and revoke their credentials (`radiopost-po trustees`, the Accounts tab's **Trustees**); chapter 21 adds `trustees`. |
+| 1.25.0 | 2026-12-25 | 13.3 (new): radio links to other post offices (`radio-link`, `radio-links`): mail for a linked domain goes by email first and also to your gateway after 15 minutes. Chapter 21 says so. |

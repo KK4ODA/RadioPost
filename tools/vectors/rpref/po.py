@@ -436,6 +436,8 @@ class PostOffice:
     list_messages: list[dict[str, Any]] = field(default_factory=list)
     # RP-5 §5.8: the last `list` item placed at each gateway for each list, as (senders, members)
     list_placed: dict[str, dict[str, tuple[list[str], list[str]]]] = field(default_factory=dict)
+    # RP-5 §6.13, §7.9: each role mailbox's trustees, by its address
+    trustees: dict[str, list[str]] = field(default_factory=dict)
 
     # -- what happens outside the API --------------------------------------------------------------
 
@@ -673,6 +675,8 @@ class PostOffice:
             return self._hand_in(parts[1], body or {})
         if parts[0] == "lists":
             return self._lists(user, method, parts[1:], body or {})
+        if parts[0] == "roles":
+            return self._roles(user, method, parts[1:], body or {})
         return problem("unknown-message", 404)
 
     @staticmethod
@@ -1388,6 +1392,96 @@ class PostOffice:
             return 204, None
         return problem("unknown-message", 404)
 
+    def _roles(
+        self, user: dict[int, Any], method: str, rest: list[str], body: dict[str, Any]
+    ) -> Response:
+        """RP-5 §6.13: a trustee's role mailboxes, a volunteer's code, a volunteer revoked."""
+        me = user[3]
+        mine = user[3].rpartition("@")[2] in self.domains  # a credential it issued
+        if method == "GET" and not rest:
+            held = [a for a in sorted(self.trustees) if mine and me in self.trustees[a]]
+            return 200, {"roles": [self._role_view(a) for a in held]}
+        if method != "POST" or len(rest) != 2 or rest[1] not in {"codes", "revoke"}:
+            return problem("unknown-message", 404)
+        address = rp.address(urllib.parse.unquote(rest[0]))
+        if not self.trustees.get(address):
+            return problem("unknown-message", 404)
+        if not mine or me not in self.trustees[address]:
+            return problem("not-authorized")
+        given = body.get("operator")
+        operator = given.upper() if isinstance(given, str) else ""
+        if not (len(operator) <= 20 and CALLSIGN.fullmatch(operator)):
+            return problem("malformed")
+        if operator in self.operators:
+            return operates(operator)  # RP-5 §6.13: never an operator's, either way
+        if rest[1] == "codes":
+            code = self._new_code()
+            flags = rp.FLAGS["send"] | rp.FLAGS["receive"] | rp.FLAGS["role"]
+            self._add_code(code, address, operator, flags)
+            return 200, {
+                "code": code,
+                "address": address,
+                "operator": operator,
+                "flags": flags,
+                "expires": self.now + CODE_S,
+            }
+        serials = [
+            s
+            for s, c in sorted(self.credentials.items())
+            if c["address"] == address and c["operator"] == operator
+        ]
+        listed = self.revoked.setdefault(self.domains[0], {"serials": [], "kids": []})
+        listed["serials"].extend(s for s in serials if s not in listed["serials"])
+        self.tokens = {k: v for k, v in self.tokens.items() if v["body"][2] not in serials}
+        self.codes = {
+            k: c
+            for k, c in self.codes.items()
+            if not (c["address"] == address and c["operator"] == operator)
+        }
+        return 200, {"revoked": serials}
+
+    def _role_view(self, address: str) -> dict[str, Any]:
+        """RP-5 §6.13: a role mailbox as its trustees see it."""
+        view: dict[str, Any] = {"address": address}
+        if address in self.names:
+            view["name"] = self.names[address]
+        view["trustees"] = list(self.trustees[address])
+        view["credentials"] = self._account(address)["credentials"]
+        view["codes"] = [
+            {"operator": c["operator"], "expires": c["expires"]}
+            for c in self.codes.values()
+            if c["address"] == address and c["expires"] > self.now
+        ]
+        return view
+
+    def _office_trustees(self, address: str, body: dict[str, Any]) -> Response:
+        """RP-5 §7.9: the operators name a role mailbox's trustees."""
+        address = rp.address(urllib.parse.unquote(address))
+        if address not in self.accounts:
+            return problem("unknown-message", 404)
+        given = body.get("trustees")
+        if not isinstance(given, list) or len(given) > 20:
+            return problem("malformed")
+        kept: list[str] = []
+        for g in given:
+            if not isinstance(g, str):
+                return problem("malformed")
+            a = rp.address(g)
+            if not (
+                ENTRY.fullmatch(a)
+                and not a.startswith("@")
+                and a.rpartition("@")[2] in self.domains
+                and a != address
+            ):
+                return problem("malformed")
+            if a not in kept:
+                kept.append(a)
+        if kept:
+            self.trustees[address] = kept
+        else:
+            self.trustees.pop(address, None)
+        return 200, {"address": address, "trustees": kept}
+
     def picked_up(self, address: str, serials: list[int]) -> None:
         """RP-5 §5.5: mark them, and have every copy placed ahead dropped (§5.8)."""
         for w in self.mailboxes.get(address, []):
@@ -1865,6 +1959,8 @@ class PostOffice:
             return self._withdraw(rest[1])  # RP-5 §7.7: whoever registered it
         if rest and rest[0] == "lists":
             return self._office_lists(method, rest[1:], body)
+        if method == "PUT" and len(rest) == 2 and rest[0] == "trustees":
+            return self._office_trustees(rest[1], body)
         return problem("unknown-message", 404)
 
     @staticmethod
@@ -1943,6 +2039,8 @@ class PostOffice:
         }
         if address in self.names:
             entry["name"] = self.names[address]
+        if self.trustees.get(address):
+            entry["trustees"] = list(self.trustees[address])
         return entry
 
     def _make_code(self, body: dict[str, Any], asking: tuple[str, str]) -> Response:
