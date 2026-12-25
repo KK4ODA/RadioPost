@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Draft |
-| **Version** | 0.3.72 |
+| **Version** | 0.3.73 |
 | **Updated** | 2026-12-25 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
@@ -148,7 +148,7 @@ rules:
 | W42 | A monitor that decodes sessions off the air | Rules | Medium | Fits today | Planned |
 | W43 | A public test service | Adapters | Low | Fits today | Implemented |
 | W44 | One install, several radios | Setup | Medium | Fits today; needs specification review for a portable callsign | Deferred |
-| W45 | Station to station under an SSID | Radio | Low | Breaking protocol change, small, failing safe (G12) | In progress |
+| W45 | Station to station under an SSID | Radio | Low | Breaking protocol change, small, failing safe (G12) | Implemented |
 | W46 | Several callsigns in one client, chosen from a list | Setup | Medium | Fits today, a call each | Implemented |
 | W47 | Deleting messages, and a trash | Mail | High | Fits today | Implemented |
 | W48 | What a session has carried, and what is left | Radio | Medium | Fits today | Implemented |
@@ -646,12 +646,12 @@ operator's several stations each keep an SSID of their own, so a listener can te
 | Requested by | The author (KK4ODA), 2026-11-11, planning a test between a laptop and the station's mini PC, both enrolled as KK4ODA. Requesters: 1. |
 | Component | Client; RP-1. |
 | Compatibility | **Breaking protocol change**, small, and failing safe. RP-1 §6.3 step 3 has the called client compare the callsign it was called at (`HELLO` `gateway`, RP-3 §5.1) with its own exactly, and its own is its credential's `operator`, so a call to `KK4ODA-2` is refused `not-authorized` by every client written to today's text (§13, G12). Comparing base callsigns (RP-0 §6.1) there, for a client answering (RP-3 §10), is a change every client must make to answer under an SSID; an older one refuses the call, so nothing is accepted that should not be. Gateways keep the exact comparison: a gateway's credential names its callsign with its SSID (RP-1 §3), and callers choose it by that name in the gateway list (RP-5 §4.4). |
-| Existing coverage | **Protocol settled** (2026-11-15, D40): RP-1 0.7.0 §6.3 has a client called compare base callsigns, the engines and the post office verify that way, and a client routes a call at an SSID of one of its callsigns to that callsign's home. The client claims its callsigns at the modem as they are, so a call to an SSID reaches it only where the modem hands it over. |
+| Existing coverage | **Protocol settled** (2026-11-15, D40): RP-1 0.7.0 §6.3 has a client called compare base callsigns, the engines and the post office verify that way, and a client routes a call at an SSID of one of its callsigns to that callsign's home. **Built** (2026-12-25, client 0.1.0-beta.85): Setup's **SSIDs** box, or `radiopost callsigns ssids`, names up to eight SSIDs of the computer's callsigns (`ssids.json` in the first home); **Listen for P2P** claims them at the modem beside the callsigns, and on a shared modem one held by another program is left out and said, the rest still answered. |
 | Dependencies | G10 (the same comparison at step 2, for a prefix or suffix); W46 (the SSIDs a client answers to are its own setting). |
 | Effort | Small: the comparison in the client's engines, the SSIDs claimed at the modem (RP-4 §9.1), test vectors, RP-1's text. |
 | Priority | **Low.** It works today at the bare callsign; the SSID only tells listeners which station is which. |
 | Recommendation | **Accept, with G10**: one change to RP-1 §6.3, base callsigns compared at steps 2 and 3 for clients, made once while the specifications are Drafts. |
-| Status | In progress. |
+| Status | Implemented. |
 | Author decision | **Accepted** (2026-11-15): base callsigns, before 1.0 (D40). **Finish** (2026-12-25, the sweep of what was discussed and not built): the client claims the SSIDs it is given at the modem, so calls to them reach it. |
 | Notes | The caller's own SSID needs nothing: its `HELLO` names its credential's `operator`, which the called station's statement echoes (RP-1 §6.5), whatever callsign the modem calls as. |
 
@@ -1392,3 +1392,4 @@ not lost. A wish is reconsidered on new evidence, not on being asked again by th
 | 0.3.70 | 2026-12-07 | W15's coverage, at the author's ask: the client asks when it starts whether to listen for P2P. |
 | 0.3.71 | 2026-12-22 | The set-aside row on Winlink narrowed by D58: a RadioPost program may also be a Winlink client. |
 | 0.3.72 | 2026-12-25 | The author's decisions in the sweep of what was not built: W3, W4, W5, W11 and W45 to build; W10, W16, W19, W34 and W37 not built; W13 and W58 later; W35 left to others; W44 waits for Aether's window per radio; W39 dropped for good. |
+| 0.3.73 | 2026-12-25 | W45 implemented: the client claims the SSIDs it is given at the modem. |

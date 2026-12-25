@@ -170,6 +170,10 @@ pub struct Options {
     /// The client's other homes, one a callsign (wishlist W46): listening, it answers calls to
     /// their callsigns too, each session carried by the home whose callsign was called.
     pub also: Vec<std::path::PathBuf>,
+    /// SSIDs of the client's callsigns that listening answers at too (wishlist W45,
+    /// [`crate::ssids`]): claimed at the modem beside the callsigns, each session carried by the
+    /// home whose callsign shares the called one's base (RP-1 §6.3).
+    pub answer_at: Vec<String>,
     /// Where the station is, as the call's record keeps it (choosing a gateway, §15.2): the
     /// panel's position in use, its GPS included. None: the places saved, without a GPS, or the
     /// grid square set before places.
@@ -295,6 +299,7 @@ impl Options {
             live: None,
             alerts: None,
             also: Vec::new(),
+            answer_at: Vec::new(),
             place: None,
             station: None,
             predicted: None,
@@ -492,6 +497,65 @@ impl Modem {
         let callsigns = modem.host.callsigns(&claimed);
         modem.ask(&callsigns)?;
         Ok((modem, me.operator))
+    }
+
+    /// Adds the SSIDs `wanted` to the callsigns `own` already claimed (wishlist W45), and returns
+    /// those the modem took. The modem refuses a whole list when another program holds one of
+    /// it (RP-4 §1.1, `claimed`): then each is added on its own, the ones held elsewhere said and
+    /// left out, so that listening still answers the rest. Only those of `wanted` whose base is
+    /// one of `own`'s are asked for: a callsign removed leaves its SSIDs behind.
+    fn claim_ssids(
+        &mut self,
+        own: &[String],
+        wanted: &[String],
+        say: &mut dyn FnMut(&str),
+    ) -> Result<Vec<String>, Error> {
+        let wanted: Vec<&String> = wanted
+            .iter()
+            .filter(|s| {
+                !own.iter().any(|c| c.eq_ignore_ascii_case(s))
+                    && own.iter().any(|c| radiopost::callsign::same_base(c, s))
+            })
+            .collect();
+        if wanted.is_empty() {
+            return Ok(Vec::new());
+        }
+        let list = |taken: &[String], also: Option<&str>| -> Vec<String> {
+            own.iter()
+                .chain(taken.iter())
+                .map(String::clone)
+                .chain(also.map(str::to_owned))
+                .collect()
+        };
+        let all: Vec<String> = list(
+            &wanted.iter().map(|s| (*s).clone()).collect::<Vec<_>>(),
+            None,
+        );
+        let claim = self
+            .host
+            .callsigns(&all.iter().map(String::as_str).collect::<Vec<_>>());
+        if self.ask(&claim).is_ok() {
+            return Ok(wanted.into_iter().cloned().collect());
+        }
+        // one is someone else's, or the whole list was refused: the callsigns alone again, then
+        // each SSID on its own
+        let alone = self
+            .host
+            .callsigns(&own.iter().map(String::as_str).collect::<Vec<_>>());
+        self.ask(&alone)?;
+        let mut taken: Vec<String> = Vec::new();
+        for s in wanted {
+            let next = list(&taken, Some(s));
+            let claim = self
+                .host
+                .callsigns(&next.iter().map(String::as_str).collect::<Vec<_>>());
+            match self.ask(&claim) {
+                Ok(_) => taken.push(s.clone()),
+                Err(why) => tell(say, &format!("{s} is not answered here: {why}")),
+            }
+        }
+        // a refused list leaves the one before it (RP-4 §1.1), which holds every SSID taken
+        Ok(taken)
     }
 
     /// The adapter, after `hello` and nothing more (RP-4 §3): no callsigns, so the station answers
@@ -2516,6 +2580,15 @@ impl Listener {
             .collect();
         let extra: Vec<String> = others.iter().map(|(c, _)| c.clone()).collect();
         let (mut modem, me) = Modem::open(store, opts, &extra)?;
+        let mut own = vec![me.clone()];
+        own.extend(extra.iter().cloned());
+        let ssids = match modem.claim_ssids(&own, &opts.answer_at, say) {
+            Ok(ssids) => ssids,
+            Err(why) => {
+                modem.conn.close();
+                return Err(why);
+            }
+        };
         modem.tune_to_listen(opts.dial_hz, say);
         let listen = modem.host.listen(true);
         if let Err(why) = modem.ask(&listen) {
@@ -2524,6 +2597,7 @@ impl Listener {
         }
         let all = std::iter::once(me.clone())
             .chain(extra.iter().cloned())
+            .chain(ssids)
             .collect::<Vec<_>>()
             .join(", ");
         tell(say, &format!("listening as {all}"));

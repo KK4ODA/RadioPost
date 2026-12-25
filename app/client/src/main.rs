@@ -23,11 +23,12 @@ usage: radiopost [--home DIR] [--as CALLSIGN] COMMAND ...
   trust DOMAIN PUBLIC_HEX [NOT_BEFORE NOT_AFTER]
                            trust a post office key (RP-1 §7.3)
   whoami                   the account and callsign the credential is for
-  callsigns [add | choose WHO | remove WHO]
+  callsigns [add | choose WHO | remove WHO | ssids [CALL ...]]
                            the callsigns this computer works, each with its own credential and
                            mail; add one (chosen, to enroll or apply for), choose the one commands
                            and the panel use, or remove one that holds no mail. WHO is a callsign,
-                           an address or the number listed
+                           an address or the number listed. `ssids KK4ODA-2 KK4ODA-7` has
+                           listening answer P2P calls at those SSIDs too; `ssids` alone, at none
   enroll --address ADDR --operator CALL --code CODE [--post-office URL]
                            enroll this device with the code the post office's operator gave
   enroll --grant GRANT     enroll this device in the account of another of your devices, with
@@ -872,7 +873,16 @@ fn run(words: &[String]) -> Result<(), Error> {
                 }
                 ["choose", who] => callsigns::choose(&base, callsigns::find(&base, who)?.id)?,
                 ["remove", who] => callsigns::remove(&base, callsigns::find(&base, who)?.id)?,
-                _ => return Err("callsigns [add | choose WHO | remove WHO]".into()),
+                ["ssids", rest @ ..] => {
+                    let own = own_callsigns(&base);
+                    let calls = radiopost_client::ssids::parse(&rest.join(" "), &own)?;
+                    radiopost_client::ssids::save(&base, &calls)?;
+                }
+                _ => {
+                    return Err(
+                        "callsigns [add | choose WHO | remove WHO | ssids [CALL ...]]".into(),
+                    );
+                }
             }
             for c in callsigns::list(&base) {
                 let until =
@@ -881,6 +891,10 @@ fn run(words: &[String]) -> Result<(), Error> {
                         .unwrap_or_default();
                 let mark = if c.chosen { "*" } else { " " };
                 println!("{mark} {}  {}{until}", c.id, c.label());
+            }
+            let ssids = radiopost_client::ssids::load(&base);
+            if !ssids.is_empty() {
+                println!("  also answers P2P calls at {}", ssids.join(", "));
             }
         }
         "whoami" => {
@@ -1379,6 +1393,7 @@ fn run(words: &[String]) -> Result<(), Error> {
             // calls to every callsign of this client are answered (W46)
             let mut opts = options(&args)?;
             opts.also = callsigns::list(&base).into_iter().map(|c| c.home).collect();
+            opts.answer_at = radiopost_client::ssids::load(&base);
             let report = session::answer(&mut store, &opts, &mut |s| {
                 println!("{s}");
             })?;
@@ -1400,6 +1415,14 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// The callsigns this computer's credentials name (wishlist W46): what its SSIDs must belong to.
+fn own_callsigns(base: &std::path::Path) -> Vec<String> {
+    callsigns::list(base)
+        .into_iter()
+        .filter_map(|c| c.me.map(|me| me.operator))
+        .collect()
 }
 
 #[cfg(test)]
