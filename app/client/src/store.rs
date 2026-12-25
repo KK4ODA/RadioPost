@@ -529,6 +529,9 @@ impl Store {
     ///
     /// The file cannot be written.
     pub fn set_device(&self, key: &SigningKey) -> Result<(), Error> {
+        if crate::accounts::sealed(&self.home) {
+            return Err("this account's key is sealed with its passcode: it stays".into());
+        }
         write(
             &self.home.join("device.key"),
             hex(&key.to_bytes()).as_bytes(),
@@ -541,6 +544,11 @@ impl Store {
     ///
     /// No key yet, or not a key.
     pub fn device(&self) -> Result<SigningKey, Error> {
+        if crate::accounts::sealed(&self.home) {
+            return crate::accounts::unlocked(&self.home).ok_or_else(|| {
+                "this account is locked: sign in at the RadioPost app with its passcode".to_owned()
+            });
+        }
         let path = self.home.join("device.key");
         let text = fs::read_to_string(&path)
             .map_err(|_| "no device key: run `radiopost key` or `radiopost init`".to_owned())?;

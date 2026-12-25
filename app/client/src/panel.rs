@@ -49,6 +49,7 @@ use tiny_http::{Header, Method, Request, Response, Server};
 
 use radiopost_update::{Product, Watch};
 
+use crate::accounts;
 use crate::addresses;
 use crate::alerts::{self, Alerts, Level};
 use crate::callsigns;
@@ -204,6 +205,57 @@ pub struct Panel {
     /// The question at start, whether to listen for P2P, answered or made moot (Listen pressed, a
     /// call made): the page asks it once a run, not at each load.
     asked: Arc<AtomicBool>,
+    /// Who is signed in at a shared computer (design 10 §13), and when a person last asked
+    /// anything: none at start.
+    signed: Arc<Mutex<Option<Signed>>>,
+    /// Seconds with no request from a person before a shared computer's account signs out.
+    signed_idle: u64,
+}
+
+/// The account signed in at a shared computer, and when a person last made a request.
+#[derive(Clone, Copy, Debug)]
+struct Signed {
+    id: u32,
+    last: u64,
+}
+
+/// Seconds with no request from a person after which a shared computer's account is signed out.
+pub const SIGNED_IDLE_S: u64 = 600;
+
+/// What a route answers at a shared computer while nobody is signed in.
+pub const SIGNED_OUT: &str = "nobody is signed in: choose your account and type its passcode";
+
+/// Whether a route answers at a shared computer while nobody is signed in: the sign-in, adding a
+/// user, sharing, updates, the manual and the notification settings.
+fn open_while_signed_out(method: &Method, path: &str) -> bool {
+    matches!(
+        (method, path),
+        (Method::Get, "/api/state")
+            | (
+                Method::Post,
+                "/api/sign-in"
+                    | "/api/sign-out"
+                    | "/api/add-user"
+                    | "/api/share"
+                    | "/api/awake"
+                    | "/api/update/check"
+                    | "/api/doc"
+            )
+            | (_, "/api/update" | "/api/notify")
+    )
+}
+
+/// Whether a route is the operator's alone at a shared computer: refused to a user added there.
+fn operators_alone(path: &str) -> bool {
+    matches!(
+        path,
+        "/api/office"
+            | "/api/office-backup"
+            | "/api/backups/fetch"
+            | "/api/terminal"
+            | "/api/alerts"
+            | "/api/circles"
+    )
 }
 
 /// What the modem in the page's Modem box calls itself (RP-4 §3 `hello`), learned by a short
@@ -452,12 +504,21 @@ impl Panel {
             modem_named: Arc::default(),
             docs: radiopost_update::docs::beside_program(),
             asked: Arc::new(AtomicBool::new(false)),
+            signed: Arc::default(),
+            signed_idle: SIGNED_IDLE_S,
         };
         // a copy run from a USB stick is refreshed from the computer it was made on
         if crate::portable::is_portable() {
             panel.updates.turn_off(crate::portable::NO_UPDATES);
         }
         panel
+    }
+
+    /// How long a shared computer's account stays signed in with nothing asked: tests shorten it.
+    #[must_use]
+    pub fn with_signed_idle(mut self, idle: std::time::Duration) -> Panel {
+        self.signed_idle = idle.as_secs();
+        self
     }
 
     /// The same panel, opening the manual and the licences from `dir`: the desktop application's
@@ -693,6 +754,9 @@ impl Panel {
     fn keep_beaconing(&self) {
         loop {
             thread::sleep(std::time::Duration::from_secs(2));
+            if !self.may_act() {
+                continue;
+            }
             let now = now();
             let (state, ctx) = {
                 let a = lock(&self.activity);
@@ -908,6 +972,13 @@ impl Panel {
         thread::spawn(move || beaconing.keep_beaconing());
         let backing_up = self.clone();
         thread::spawn(move || backing_up.keep_backed_up());
+        let signing_out = self.clone();
+        thread::spawn(move || {
+            loop {
+                thread::sleep(std::time::Duration::from_secs(5));
+                let _ = signing_out.signed_in();
+            }
+        });
         thread::spawn(move || {
             for request in server.incoming_requests() {
                 self.handle(request);
@@ -921,6 +992,175 @@ impl Panel {
         callsigns::chosen(&self.base)
     }
 
+    /// Where the address list is kept: a user's own home for a user added at a shared computer,
+    /// else the first home, as for every callsign of the operator's.
+    fn book(&self) -> PathBuf {
+        let home = self.home();
+        if accounts::is_user(&home) {
+            home
+        } else {
+            self.base.clone()
+        }
+    }
+
+    /// The account signed in at a shared computer: none when the computer is not shared, nobody
+    /// is, or nobody has asked anything for [`SIGNED_IDLE_S`], which signs that account out.
+    fn signed_in(&self) -> Option<u32> {
+        let idle = {
+            let mut signed = self.signed.lock().unwrap_or_else(PoisonError::into_inner);
+            match *signed {
+                Some(s) if now().saturating_sub(s.last) > self.signed_idle => {
+                    *signed = None;
+                    Some(s.id)
+                }
+                Some(s) => return Some(s.id),
+                None => return None,
+            }
+        };
+        if let Some(id) = idle {
+            self.signed_out(id, "signed out after ten minutes with nothing asked");
+        }
+        None
+    }
+
+    /// Whether the program may act for the account chosen: the computer is not shared, or someone
+    /// is signed in.
+    fn may_act(&self) -> bool {
+        !accounts::shared(&self.base) || self.signed_in().is_some()
+    }
+
+    /// Signs the account in with its passcode: its seed held until it signs out, chosen for what
+    /// comes next. Whoever was signed in is signed out first.
+    fn sign_in(&self, body: &Value) -> Result<Value, Error> {
+        let id = body["id"]
+            .as_u64()
+            .and_then(|n| u32::try_from(n).ok())
+            .ok_or("id: which account")?;
+        if !callsigns::list(&self.base).iter().any(|e| e.id == id) {
+            return Err(format!("there is no account {id} on this computer"));
+        }
+        self.idle_for_accounts()?;
+        let previous = self
+            .signed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        if let Some(p) = previous {
+            self.signed_out(p.id, "signed out");
+        }
+        let home = callsigns::home_of(&self.base, id);
+        accounts::open(&home, body["passcode"].as_str().unwrap_or(""), now())?;
+        callsigns::choose(&self.base, id)?;
+        *self.signed.lock().unwrap_or_else(PoisonError::into_inner) =
+            Some(Signed { id, last: now() });
+        self.say(&format!("signed in: account {id}"));
+        self.state()
+    }
+
+    /// What follows an account signed out: its seed dropped, listening and repeating beacons
+    /// stopped, the desk's token forgotten.
+    fn signed_out(&self, id: u32, why: &str) {
+        accounts::close(&callsigns::home_of(&self.base, id));
+        let _ = self.stop_listening();
+        *self
+            .office_token
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = None;
+        self.say(&format!("{why}: account {id}"));
+    }
+
+    fn say(&self, line: &str) {
+        radiopost::logfile::line(line);
+        lock(&self.activity).log.push(line.to_owned());
+    }
+
+    /// Accounts change only while the station is idle or listening: never in a session.
+    fn idle_for_accounts(&self) -> Result<(), Error> {
+        let state = lock(&self.activity).state;
+        match state {
+            "idle" | "listening" | "" => Ok(()),
+            _ => Err("a session or a call is under way: try again when it ends".into()),
+        }
+    }
+
+    /// **Share this computer** on (`on` true, a passcode for each account by its number in
+    /// `passcodes`) or off (every account's passcode). Nobody is signed in afterwards.
+    fn share(&self, body: &Value) -> Result<Value, Error> {
+        self.idle_for_accounts()?;
+        let passcodes: std::collections::BTreeMap<u32, String> = body["passcodes"]
+            .as_object()
+            .map(|m| {
+                m.iter()
+                    .filter_map(|(k, v)| Some((k.parse().ok()?, v.as_str()?.to_owned())))
+                    .collect()
+            })
+            .unwrap_or_default();
+        if body["on"] == true {
+            accounts::share(&self.base, &passcodes)?;
+            self.say("this computer is shared: every account's key is sealed with its passcode");
+        } else {
+            accounts::unshare(&self.base, &passcodes)?;
+            self.say("this computer is no longer shared");
+        }
+        if let Some(p) = self
+            .signed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+        {
+            self.signed_out(p.id, "signed out");
+        }
+        accounts::close_all();
+        self.state()
+    }
+
+    /// **Add a user here**: a home with a key of its own sealed with the user's passcode, enrolled
+    /// at the station's post office with the operator's code, and signed in. A refused code leaves
+    /// no home.
+    fn add_user(&self, body: &Value) -> Result<Value, Error> {
+        let text = |name: &str| body[name].as_str().unwrap_or("").trim().to_owned();
+        self.idle_for_accounts()?;
+        let passcode = body["passcode"].as_str().unwrap_or("");
+        let id = accounts::add_user(&self.base, &text("name"), passcode)?;
+        let home = callsigns::home_of(&self.base, id);
+        let enrolled = Store::open(&home).and_then(|mut store| {
+            let url = text("url");
+            let url = if url.is_empty() {
+                store.post_office.clone().unwrap_or_default()
+            } else {
+                url
+            };
+            online::enroll(
+                &mut store,
+                (!url.is_empty()).then_some(url.as_str()),
+                &text("address"),
+                &text("operator"),
+                &text("code"),
+            )
+        });
+        let said = match enrolled {
+            Ok(said) => said,
+            Err(e) => {
+                accounts::forget_user(&self.base, id);
+                return Err(e);
+            }
+        };
+        if let Some(p) = self
+            .signed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+        {
+            self.signed_out(p.id, "signed out");
+        }
+        callsigns::choose(&self.base, id)?;
+        *self.signed.lock().unwrap_or_else(PoisonError::into_inner) =
+            Some(Signed { id, last: now() });
+        self.say(&format!("a user added here: {said}"));
+        self.ask_modem_now();
+        Ok(json!({"said": said, "id": id}))
+    }
+
     /// Renews each callsign's credential over the Internet whenever it is due, for as long as the
     /// panel runs: a callsign not chosen for months still keeps its credential. A failure is said
     /// once until it changes: with no Internet, the hourly try is quiet. Each hour it also trusts
@@ -931,6 +1171,10 @@ impl Panel {
         thread::sleep(self.renewal.first);
         loop {
             for c in callsigns::list(&self.base) {
+                // a locked account cannot sign: its owner's own call renews it
+                if accounts::locked(&c.home) {
+                    continue;
+                }
                 if let Some(line) = self.renew_now(&c.home, said.entry(c.id).or_default()) {
                     radiopost::logfile::line(&line);
                     lock(&self.activity).log.push(line);
@@ -1298,7 +1542,25 @@ impl Panel {
                 "beaconing" => return Err("a beacon is going out: try again in a moment".into()),
                 _ => return Err("a session is under way: change callsign when it ends".into()),
             }
-            if !body["choose"].is_null() {
+            if accounts::shared(&self.base) {
+                let me = self.signed_in();
+                let remove = id("remove").ok();
+                match (me, remove) {
+                    (Some(me), Some(r)) if r == me && r != callsigns::FIRST => {
+                        callsigns::remove(&self.base, r)?;
+                        self.signed
+                            .lock()
+                            .unwrap_or_else(PoisonError::into_inner)
+                            .take();
+                        accounts::close(&callsigns::home_of(&self.base, r));
+                    }
+                    _ => {
+                        return Err("this computer is shared: sign in as an account to use it; \
+                                    a user removes only their own account"
+                            .into());
+                    }
+                }
+            } else if !body["choose"].is_null() {
                 callsigns::choose(&self.base, id("choose")?)?;
             } else if body["add"] == true {
                 callsigns::add(&self.base)?;
@@ -1325,8 +1587,40 @@ impl Panel {
                 .to_owned()
         };
         let text = |name: &str| body[name].as_str().unwrap_or("").trim().to_owned();
+        if accounts::shared(&self.base) {
+            let who = self.signed_in();
+            if let (Method::Post, Some(id)) = (method, who) {
+                *self.signed.lock().unwrap_or_else(PoisonError::into_inner) =
+                    Some(Signed { id, last: now() });
+            }
+            match who {
+                None if !open_while_signed_out(method, path) => return Err(SIGNED_OUT.into()),
+                Some(id)
+                    if operators_alone(path)
+                        && accounts::is_user(&callsigns::home_of(&self.base, id)) =>
+                {
+                    return Err("that is the station operator's alone".into());
+                }
+                _ => {}
+            }
+        }
         match (method, path) {
             (Method::Get, "/api/state") => self.state(),
+            (Method::Post, "/api/sign-in") => self.sign_in(body),
+            (Method::Post, "/api/sign-out") => {
+                if let Some(p) = self
+                    .signed
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .take()
+                {
+                    self.signed_out(p.id, "signed out");
+                }
+                self.state()
+            }
+            (Method::Post, "/api/awake") => Ok(json!({})),
+            (Method::Post, "/api/share") => self.share(body),
+            (Method::Post, "/api/add-user") => self.add_user(body),
             (Method::Get, "/api/forms") => Ok(forms_json(&self.home())),
             (Method::Post, "/api/forms/import") => self.import_template(body),
             (Method::Post, "/api/forms/export") => self.export_template(&text("template")),
@@ -2374,13 +2668,22 @@ impl Panel {
             .into_iter()
             .filter(|(_, a)| !before.contains(a))
             .collect();
-        if let Err(why) = addresses::remember(&self.base, &learned, now()) {
+        if let Err(why) = addresses::remember(&self.book(), &learned, now()) {
             radiopost::logfile::line(&format!("the address list was not updated: {why}"));
         }
         Ok(json!({"id": id.text(), "replaced": was}))
     }
 
     fn state(&self) -> Result<Value, Error> {
+        let shared = accounts::shared(&self.base);
+        let signed = self.signed_in();
+        if shared && signed.is_none() {
+            return Ok(json!({
+                "shared": true, "signed_in": null,
+                "accounts": accounts::who(&self.base),
+                "update": self.updates.status(),
+            }));
+        }
         let store = Store::open(&self.home())?;
         let me = store
             .me()
@@ -2434,6 +2737,11 @@ impl Panel {
             "progress": self.live.lock().unwrap_or_else(PoisonError::into_inner).summary(),
             "update": self.updates.status(),
             "log": a.log.len(),
+            "shared": shared,
+            "signed_in": signed.map(|id| {
+                let home = callsigns::home_of(&self.base, id);
+                json!({"id": id, "name": accounts::name_of(&home), "user": accounts::is_user(&home)})
+            }),
         }))
     }
 
@@ -2481,10 +2789,10 @@ impl Panel {
 
     /// The address list and its groups, each group with its members written as To takes them.
     fn address_book(&self) -> Value {
-        let groups: Vec<Value> = addresses::groups(&self.base)
+        let groups: Vec<Value> = addresses::groups(&self.book())
             .iter()
             .map(|g| {
-                let written: Vec<Value> = addresses::members(&self.base, &g.name)
+                let written: Vec<Value> = addresses::members(&self.book(), &g.name)
                     .unwrap_or_default()
                     .into_iter()
                     .map(|(name, address)| json!({"name": name, "address": address}))
@@ -2492,7 +2800,7 @@ impl Panel {
                 json!({"name": g.name, "members": written})
             })
             .collect();
-        let entries: Vec<Value> = addresses::list(&self.base)
+        let entries: Vec<Value> = addresses::list(&self.book())
             .iter()
             .map(addresses::Entry::json)
             .collect();
@@ -2520,7 +2828,7 @@ impl Panel {
             return Ok(self.address_book());
         }
         if let Some(name) = body["group_remove"].as_str() {
-            let (gone, _) = addresses::remove_group(&self.base, name)?;
+            let (gone, _) = addresses::remove_group(&self.book(), name)?;
             let mut book = self.address_book();
             book["removed_group"] = gone.json();
             return Ok(book);
@@ -2535,20 +2843,20 @@ impl Panel {
                     .filter_map(|m| m.as_str().map(str::to_owned))
                     .collect(),
             };
-            addresses::put_back_group(&self.base, group)?;
+            addresses::put_back_group(&self.book(), group)?;
             return Ok(self.address_book());
         }
         if let Some(text) = body["import"].as_str() {
-            let done = addresses::import(&self.base, text)?;
+            let done = addresses::import(&self.book(), text)?;
             let mut book = self.address_book();
             book["imported"] = done.json();
             return Ok(book);
         }
         if let Some(typed) = body["add"].as_str() {
-            return Ok(json!({"entries": entries(addresses::add(&self.base, typed)?)}));
+            return Ok(json!({"entries": entries(addresses::add(&self.book(), typed)?)}));
         }
         if let Some(address) = body["remove"].as_str() {
-            let (gone, left) = addresses::remove(&self.base, address)?;
+            let (gone, left) = addresses::remove(&self.book(), address)?;
             return Ok(json!({"entries": entries(left), "removed": gone.json()}));
         }
         let e = &body["put_back"];
@@ -2561,7 +2869,7 @@ impl Panel {
             used: e["used"].as_u64().unwrap_or(0),
             uses: e["uses"].as_u64().unwrap_or(0),
         };
-        Ok(json!({"entries": entries(addresses::put_back(&self.base, entry)?)}))
+        Ok(json!({"entries": entries(addresses::put_back(&self.book(), entry)?)}))
     }
 
     /// The trash: a message moved there from a folder (`delete`, `folder` and `id`), put back
@@ -3453,10 +3761,14 @@ impl Panel {
         *self.live.lock().unwrap_or_else(PoisonError::into_inner) = session::Live::default();
         opts.live = Some(Arc::clone(&self.live));
         opts.alerts = Some(self.carrier());
-        opts.also = callsigns::list(&self.base)
-            .into_iter()
-            .map(|c| c.home)
-            .collect();
+        opts.also = if accounts::shared(&self.base) {
+            vec![self.home()]
+        } else {
+            callsigns::list(&self.base)
+                .into_iter()
+                .map(|c| c.home)
+                .collect()
+        };
         opts.place = self.position.for_record();
         opts.station = self.position.station_for_record();
         opts

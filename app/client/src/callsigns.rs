@@ -188,6 +188,13 @@ pub fn choose(base: &Path, id: u32) -> Result<(), Error> {
 ///
 /// A home cannot be made or written.
 pub fn add(base: &Path) -> Result<u32, Error> {
+    if crate::accounts::shared(base) {
+        return Err(
+            "this computer is shared: add a user here, or stop sharing to add a callsign of \
+             your own"
+                .into(),
+        );
+    }
     let first = Store::open(base)?;
     for e in list(base).into_iter().filter(|e| e.id != FIRST) {
         if e.me.is_none() && e.application.is_none() && holds_nothing(&e.home) {
@@ -216,6 +223,19 @@ pub fn add(base: &Path) -> Result<u32, Error> {
     store.grid.clone_from(&first.grid);
     store.save()?;
     choose(base, id)?;
+    Ok(id)
+}
+
+/// Makes an empty home under [`DIR`], with nothing in it, and returns its number: for a user added
+/// at a shared computer ([`crate::accounts::add_user`]), which fills it. It is not chosen.
+///
+/// # Errors
+///
+/// The home cannot be made.
+pub fn add_empty(base: &Path) -> Result<u32, Error> {
+    let id = added(base).last().map_or(FIRST + 1, |n| n + 1);
+    let home = home_of(base, id);
+    fs::create_dir_all(&home).map_err(|e| format!("cannot make {}: {e}", home.display()))?;
     Ok(id)
 }
 
