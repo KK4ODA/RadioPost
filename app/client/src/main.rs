@@ -97,6 +97,8 @@ usage: radiopost [--home DIR] [--as CALLSIGN] COMMAND ...
                            fetch a form's template from your post office, then the sender's
   forms hand-in            hand the forms kept in to your post office (RP-5 §6.8)
   import FILE              put a message, in its canonical encoding (RP-2), in the outbox
+  eml export DIR           write the Inbox, Sent and Outbox as .eml files (RP-6 §3.1), a folder each
+  eml import FILE...       read .eml files in: your own to Sent, the rest to the inbox
   outbox | inbox | sent | trash
                            list a folder
   show ID                  show a message (ID: the start of its content ID)
@@ -1034,6 +1036,48 @@ fn run(words: &[String]) -> Result<(), Error> {
                 format!("{path} is not a message in its canonical encoding: {}", e.0)
             })?;
             println!("{}", store.queue(&m)?.text());
+        }
+        #[cfg(feature = "eml")]
+        "eml" => {
+            // wishlist W5: mail as .eml files (RP-6 §3.1)
+            let templates = radiopost_client::templates::held(store.home());
+            match args.rest.first().map(String::as_str) {
+                Some("export") => {
+                    let dir = args.rest.get(1).ok_or("eml export DIR")?;
+                    let dir = std::path::Path::new(dir);
+                    let n = radiopost_client::eml::export_all(&store, &templates, dir)?;
+                    println!(
+                        "{n} message{} written to {}",
+                        if n == 1 { "" } else { "s" },
+                        dir.display()
+                    );
+                }
+                Some("import") if args.rest.len() > 1 => {
+                    let me = store.me()?.address;
+                    let paths = &args.rest[1..];
+                    let raws = paths
+                        .iter()
+                        .map(|path| std::fs::read(path).map_err(|e| format!("{path}: {e}")))
+                        .collect::<Result<Vec<_>, _>>()?;
+                    let outcomes = radiopost_client::eml::import_all(&mut store, &raws, &me, now());
+                    for (path, outcome) in paths.iter().zip(outcomes) {
+                        let said = match outcome {
+                            Ok(radiopost_client::eml::Imported::Inbox(id)) => {
+                                format!("{} in the inbox", id.text())
+                            }
+                            Ok(radiopost_client::eml::Imported::Sent(id)) => {
+                                format!("{} in Sent", id.text())
+                            }
+                            Ok(radiopost_client::eml::Imported::AlreadyHere(id)) => {
+                                format!("{} already here", id.text())
+                            }
+                            Err(e) => format!("not read: {e}"),
+                        };
+                        println!("{path}: {said}");
+                    }
+                }
+                _ => return Err("eml export DIR | eml import FILE...".into()),
+            }
         }
         "outbox" => {
             let at = now();

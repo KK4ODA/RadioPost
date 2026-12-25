@@ -4449,6 +4449,51 @@ function showKeptForms() {
 }
 
 // a form's file, its JSON or CBOR, kept and handed in to the post office
+// wishlist W5: mail as .eml files, written as the post office writes email (RP-6 §3.1)
+async function saveEml() {
+  try {
+    const s = await api("eml/save", {id: reading.id});
+    toast(`Saved as ${s.name} in ${s.path.slice(0, s.path.length - s.name.length - 1)}`);
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+
+async function exportEml() {
+  try {
+    const s = await api("eml/export", {});
+    $("eml-said").textContent = `${s.written} message${s.written === 1 ? "" : "s"} written to ${s.path}`;
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+
+async function importEml(list) {
+  const files = [];
+  for (const file of list) {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    let binary = "";
+    for (const b of bytes) binary += String.fromCharCode(b);
+    files.push({name: file.name,
+      data: btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")});
+  }
+  if (!files.length) return;
+  try {
+    const r = await api("eml/import", {files});
+    const n = (f) => r.files.filter(f).length;
+    const said = [];
+    if (n((f) => f.to === "inbox")) said.push(`${n((f) => f.to === "inbox")} to the Inbox`);
+    if (n((f) => f.to === "sent")) said.push(`${n((f) => f.to === "sent")} to Sent`);
+    if (n((f) => f.already)) said.push(`${n((f) => f.already)} already here`);
+    const refused = r.files.filter((f) => f.error);
+    if (refused.length) said.push(`${refused.length} not read (${refused.map((f) => `${f.name}: ${f.error}`).join("; ")})`);
+    $("eml-said").textContent = `Read in: ${said.join(", ")}.`;
+    await refresh();
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+
 async function importForm(file) {
   if (!file) return;
   const bytes = new Uint8Array(await file.arrayBuffer());
@@ -8224,6 +8269,13 @@ function wire() {
     }
   };
   $("address-add").addEventListener("click", addAddress);
+  $("eml-export").addEventListener("click", exportEml);
+  $("eml-import").addEventListener("click", () => $("eml-file").click());
+  $("eml-file").addEventListener("change", async (e) => {
+    await importEml([...e.target.files]);
+    e.target.value = "";
+  });
+  $("r-eml").addEventListener("click", saveEml);
   $("forms-import").addEventListener("click", () => $("forms-file").click());
   $("forms-file").addEventListener("change", async (e) => {
     await importForm(e.target.files[0]);

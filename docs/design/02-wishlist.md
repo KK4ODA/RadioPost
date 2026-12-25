@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Draft |
-| **Version** | 0.3.75 |
+| **Version** | 0.3.76 |
 | **Updated** | 2026-12-25 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
@@ -108,7 +108,7 @@ rules:
 | W2 | An address book and groups | Mail | Medium | Fits today | Implemented |
 | W3 | Photos made small, and the time on the air shown | Mail | Medium | Fits today | Implemented |
 | W4 | The full text of a trimmed message | Mail | Low | Fits today as modified; optional addition as asked | Implemented |
-| W5 | Mail kept as `.eml` files | Mail | Low | Fits today | In progress |
+| W5 | Mail kept as `.eml` files | Mail | Low | Fits today | Implemented |
 | W6 | Where each message is | Mail | Medium | Fits today | Implemented |
 | W7 | Several accounts in one client | Setup | Medium | Fits today, a call each | Implemented |
 | W8 | Credentials renewed before they lapse | Setup | High | Fits today | Implemented |
@@ -252,12 +252,12 @@ Open the client's mail in any mail program, and back it up as ordinary files.
 | Requested by | The plan: concept §10 and design §5.1 say the client keeps mail as `.eml`. Requesters: 0. |
 | Component | Client. |
 | Compatibility | **Fits today.** RP-6 §3.1 says how a message becomes an email. |
-| Existing coverage | Not built: the client keeps each message's canonical encoding (RP-2 §3). The design and the program disagree (§13, G6). |
+| Existing coverage | **Built as modified** (2026-12-25, client 0.1.0-beta.85): Setup's **Mail as files** (**Export all mail**, **Import email files…**), the reader's **Save as email**, `radiopost eml export|import`; written and read by the post office's own RP-6 code, a message already held not read twice. Design §5.1 says the client keeps its canonical store. |
 | Dependencies | None. |
 | Effort | Small for export and import; medium to change the store. |
 | Priority | **Low.** Matters for trust and backups; no one has asked. |
 | Recommendation | **Modify**: export and import `.eml`, keep the canonical store (the content ID comes from it), and have design §5.1 say so. Changing the design is the author's call. |
-| Status | In progress. |
+| Status | Implemented. |
 | Author decision | **Build, as modified** (2026-12-25, the sweep of what was discussed and not built): export and import `.eml`; the client keeps its canonical store, and design §5.1 says so. |
 
 ### W6. Where each message is
@@ -1395,3 +1395,4 @@ not lost. A wish is reconsidered on new evidence, not on being asked again by th
 | 0.3.73 | 2026-12-25 | W45 implemented: the client claims the SSIDs it is given at the modem. |
 | 0.3.74 | 2026-12-25 | W3 implemented: photos made 640 px JPEGs, and the air time shown in the composer and the outbox. |
 | 0.3.75 | 2026-12-25 | W4 implemented as modified: the reader shows the message a trimmed reply answers, from the client's store. |
+| 0.3.76 | 2026-12-25 | W5 implemented as modified: mail exported and imported as `.eml`, the canonical store kept. |
