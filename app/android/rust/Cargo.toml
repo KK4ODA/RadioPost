@@ -23,7 +23,7 @@ uniffi = { version = "0.33", features = ["cli"] }
 aether-phy-fm = { git = "https://github.com/KK4ODA/aether-hf", rev = "eeb16c2a704f4975e6bf17e3a4048ea686f2f6e7" }
 aether-link = { git = "https://github.com/KK4ODA/aether-hf", rev = "eeb16c2a704f4975e6bf17e3a4048ea686f2f6e7" }
 aetherd = { git = "https://github.com/KK4ODA/aether-hf", rev = "eeb16c2a704f4975e6bf17e3a4048ea686f2f6e7" }
-radiopost-client = { path = "../../client" }
+radiopost-client = { path = "../../client", default-features = false }
 radiopost = { path = "../../../core/radiopost" }
 radiopost-api = { path = "../../../core/api" }
 radiopost-winlink = { path = "../../../core/winlink" }

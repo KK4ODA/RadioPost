@@ -45,6 +45,8 @@ pub mod callsigns;
 pub mod compose;
 pub mod contacts;
 pub mod downloads;
+#[cfg(feature = "eml")]
+pub mod eml;
 pub mod grid;
 pub mod held;
 pub mod issue;
