@@ -78,6 +78,7 @@ fn post_office(dir: &Path) -> Arc<Running> {
             ..Default::default()
         },
         health: radiopost_postoffice::serve::HealthSettings::default(),
+        mail_server: true,
         compress: true,
     };
     files

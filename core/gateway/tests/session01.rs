@@ -132,6 +132,7 @@ fn post_office_with(
         applications_open: false,
         device_grants: true,
         automatic_approval: false,
+        mail_server: true,
         // session-01's and session-02's air forms are uncompressed, so they replay byte for byte
         compress: false,
     };

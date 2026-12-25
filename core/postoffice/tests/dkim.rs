@@ -164,6 +164,7 @@ fn post_office(dir: &Path, at: &str) -> Arc<Running> {
             dkim: vec!["v1-rsa-20260101".into(), "v1-ed25519-20260101".into()],
         },
         compress: true,
+        mail_server: true,
     };
     files
         .write(

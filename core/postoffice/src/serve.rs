@@ -76,6 +76,11 @@ pub struct Settings {
     /// `false`. A message already made keeps the air form it was made with.
     #[serde(default = "on", skip_serializing_if = "is_on")]
     pub compress: bool,
+    /// Whether a mail server keeps the accounts' mailboxes (RP-6 §2.6). On unless the file says
+    /// `false`, as a station with no Internet's does: its users read their mail by radio alone,
+    /// so nothing for them is queued for email.
+    #[serde(default = "on", skip_serializing_if = "is_on")]
+    pub mail_server: bool,
 }
 
 fn on() -> bool {
@@ -359,6 +364,7 @@ impl Running {
             applications_open: settings.info.applications.as_deref() == Some("open"),
             device_grants: settings.info.grants_on(),
             automatic_approval: settings.info.approves_automatically(),
+            mail_server: settings.mail_server,
             compress: settings.compress,
         };
         let mut office = PostOffice::new(config, files.state()?, draw);
@@ -795,6 +801,13 @@ impl Running {
             ("GET", "/outgoing") => Ok(json!({
                 "outgoing": office.state.outgoing.iter().map(Outgoing::shown).collect::<Vec<_>>()
             })),
+            ("POST", "/outgoing") => crate::email::act_on_outgoing(
+                &mut office.state.outgoing,
+                &text("id"),
+                &text("action"),
+                now(),
+            )
+            .map_err(|(_, why)| why),
             ("GET", "/applications") | ("POST", "/decide") => {
                 admin_applications(&mut office, path, &body, &mut decided)
             }
@@ -805,6 +818,8 @@ impl Running {
                 "gateways": office.state.gateways.keys().collect::<Vec<_>>(),
                 "codes": office.state.codes.len(),
                 "outgoing": office.state.outgoing.len(),
+                "outgoing_oldest": crate::email::oldest_tried(&office.state.outgoing),
+                "outgoing_held": office.state.outgoing.iter().filter(|o| o.held).count(),
                 "sessions_open": office.state.sessions.len(),
                 "next_serial": office.state.next_serial,
             })),
