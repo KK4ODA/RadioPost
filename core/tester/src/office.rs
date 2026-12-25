@@ -164,11 +164,47 @@ impl TestOffice {
     /// # Panics
     ///
     /// When the system has no random numbers for the post office.
+    pub fn start(offices: &PostOffices) -> Result<TestOffice, String> {
+        Self::start_with(offices, offices.trust())
+    }
+
+    /// As [`TestOffice::start`], after the post office replaced a stolen key and revoked it (RP-1
+    /// §7.4, §8): `old` stays in its own trust, its ID in its revocation list, and its
+    /// verifiers are told so.
+    ///
+    /// # Errors
+    ///
+    /// As [`TestOffice::start`].
+    pub fn start_revoked(offices: &PostOffices, old: &SigningKey) -> Result<TestOffice, String> {
+        let public = old.verifying_key().to_bytes();
+        let mut trust = offices.trust();
+        trust
+            .keys
+            .entry(DOMAIN.into())
+            .or_default()
+            .push(radiopost::credential::PostOfficeKey {
+                public,
+                not_before: 0,
+                not_after: u64::MAX,
+            });
+        trust
+            .revoked
+            .entry(DOMAIN.into())
+            .or_default()
+            .kids
+            .push(radiopost::crypto::kid(&public));
+        Self::start_with(offices, trust)
+    }
+
+    /// Starts it with the trust given.
     #[allow(
         clippy::too_many_lines,
         reason = "the post office, the zone and the server, together"
     )]
-    pub fn start(offices: &PostOffices) -> Result<TestOffice, String> {
+    fn start_with(
+        offices: &PostOffices,
+        trust: radiopost::credential::Trust,
+    ) -> Result<TestOffice, String> {
         let server = Server::http("127.0.0.1:0").map_err(|e| e.to_string())?;
         let port = server
             .server_addr()
@@ -185,7 +221,7 @@ impl TestOffice {
             domains: vec![DOMAIN.into()],
             base_url: base.clone(),
             key,
-            trust: offices.trust(),
+            trust,
             operators: Vec::new(),
             applications_open: false,
             device_grants: true,

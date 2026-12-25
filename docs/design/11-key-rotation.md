@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Accepted (the author, 2026-12-24, Phase 2 of the post office resilience plan); being built |
-| **Version** | 0.2.0 |
+| **Version** | 0.3.0 |
 | **Updated** | 2026-12-25 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
@@ -72,11 +72,22 @@ credential it signed. The result replaces what `trust.json` holds for the domain
 holds both keys and checks the list, and after the revoke holds only the new key. With the follow
 taken out the test fails.
 
-## 4. Still to build
+## 4. The conformance case, as built
+
+G-12 (K4, [the conformance tester](01-conformance.md)) shows a gateway a credential signed by a
+revoked key. Online, the post office refuses it `credential-revoked`, and the same account's
+credential from the new key is welcomed. Cut off, the gateway refuses it with what it kept. A
+gateway that found its post office's keys in DNS while DNS still named the old key holds the key
+and the revocation list, so it says `credential-revoked`. One that took the keys from the info
+document, which lists no revoked key, no longer holds the key, so it says `credential-invalid`
+(RP-1 §5 step 3). The tester's own gateway is the second kind: in conformance mode it reaches the
+test post office by a plain `http://` URL, which RP-1 §7.1 ignores in DNS. G-12 fails on two
+planted faults: a post office that ignores a revoked key's ID, and a gateway that keeps the key
+but not the revocation list.
+
+## 5. Still to build
 
 
-* **A conformance case** (K4): a gateway shown a credential signed by a revoked key refuses it.
-  Gateways honour `kids` already (`gateway/src/keys.rs`).
 * **Enrolling again without a code** (K3). This changes what the post office trusts, so it waits on
   a branch with a recommendation for the author.
 
@@ -86,3 +97,4 @@ taken out the test fails.
 |---|---|---|
 | 0.1.0 | 2026-12-24 | First version: the criteria, and the post office's side built (`radiopost-po key`, former and revoked keys, `check`). |
 | 0.2.0 | 2026-12-25 | §3: the client follows its post office's keys (K2), RP-1 1.5.0 §7.3. |
+| 0.3.0 | 2026-12-25 | §4: the conformance case G-12 (K4). |

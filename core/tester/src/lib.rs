@@ -214,6 +214,12 @@ pub const GATEWAY_TESTS: &[GatewayTest] = &[
         slow: false,
     },
     GatewayTest {
+        id: "G-12",
+        checks: "A credential signed by a revoked post office key: refused online, and the new key's welcomed; refused cut off, with what the gateway kept (RP-1 §5, §7.4, §8)",
+        run: |r, t, _| r.g12(t),
+        slow: false,
+    },
+    GatewayTest {
         id: "F-01",
         checks: "Cut off, it calls a partner only inside the partner's window, at most three tries a minute apart, not on a busy channel (RP-7 §5)",
         run: |r, t, _| r.f01(t),
