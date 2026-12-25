@@ -54,6 +54,8 @@ pub fn post_office(settings: &Settings, url: &str) -> Result<Arc<Running>, Strin
             applications: Some("open".into()),
             approval: Some("automatic".into()),
             device_grants: None,
+            former_keys: Vec::new(),
+            revoked_keys: Vec::new(),
         },
         known: Vec::new(),
         blocked: Vec::new(),

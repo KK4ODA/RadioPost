@@ -32,6 +32,11 @@ usage: radiopost-po --dir DIR COMMAND
   serve              serve the API (plain HTTP: put HTTPS in front), the operator's port, the
                      door for the mail server's MTA hooks, and send email out by SMTP
   dns                the DNS records to publish (RP-1 §7.1)
+  key [--new | --revoke KID]
+                     the post office's keys (RP-1 §7.4): --new replaces the key it signs with,
+                     the old one listed until its last credential expires; --revoke takes a
+                     former key out and revokes every credential it signed (RP-1 §8). Shows the
+                     keys and the DNS records to publish
   know --domain D [--resolver URL]
                      know another post office (RP-1 §7.5): its DNS records and documents are
                      fetched, shown, and refreshed every six hours by the service
@@ -202,6 +207,8 @@ fn init(files: &Files, a: &Args) -> Result<(), String> {
             applications: None,
             approval: None,
             device_grants: None,
+            former_keys: Vec::new(),
+            revoked_keys: Vec::new(),
         },
         known: Vec::new(),
         blocked: Vec::new(),
@@ -239,7 +246,7 @@ fn init(files: &Files, a: &Args) -> Result<(), String> {
     let public_hex: String = radiopost::cbor::hex(&public);
     println!("Post office made. key.hex is its secret: keep it, and back it up.\n");
     println!("Publish these DNS records:");
-    for r in office.dns_records() {
+    for r in office.dns_records(&settings.info, serve::now()) {
         println!("  {r}");
     }
     println!("\nIts users trust it with:");
@@ -1026,11 +1033,13 @@ fn run(a: &Args, command: &str) -> Result<(), String> {
         "take-over" => take_over(&dir, a),
         "dns" => {
             let running = Running::load(&dir, serve::system_draw())?;
-            for r in running.office().dns_records() {
+            let info = files.settings()?.info;
+            for r in running.office().dns_records(&info, serve::now()) {
                 println!("{r}");
             }
             Ok(())
         }
+        "key" => key_command(&files, a),
         "know" => know(&files, a),
         "post-offices" => post_offices(&files, a),
         "code" => code(&files, a),
@@ -1109,6 +1118,52 @@ fn run(a: &Args, command: &str) -> Result<(), String> {
         "check" => check(&files, a),
         _ => Err(format!("unknown command {command}\n{USAGE}")),
     }
+}
+
+/// `key`: the post office's own keys, replaced or revoked by the running service (RP-1 §7.4, §8).
+fn key_command(files: &Files, a: &Args) -> Result<(), String> {
+    let answer = if a.has("--new") {
+        admin(files, "POST", "/keys", &json!({"new": true}))?
+    } else if let Some(kid) = a.one("--revoke") {
+        admin(files, "POST", "/keys", &json!({"revoke": kid}))?
+    } else {
+        admin(files, "GET", "/keys", &Json::Null)?
+    };
+    for k in answer["keys"].as_array().into_iter().flatten() {
+        let day = |field: &str| match k[field].as_u64() {
+            Some(u64::MAX) => "no end".to_owned(),
+            Some(t) => radiopost_postoffice::lookups::day(t),
+            None => "?".to_owned(),
+        };
+        if k["signing"].as_bool() == Some(true) {
+            println!(
+                "key {}  signs now  valid {} to {}",
+                k["kid"].as_str().unwrap_or("?"),
+                day("not_before"),
+                day("not_after")
+            );
+        } else {
+            println!(
+                "key {}  former     listed until {}",
+                k["kid"].as_str().unwrap_or("?"),
+                day("not_after")
+            );
+        }
+    }
+    for kid in answer["revoked"].as_array().into_iter().flatten() {
+        println!("key {}  revoked", kid.as_str().unwrap_or("?"));
+    }
+    println!("\nPublish these DNS records (replace every _radiopost TXT record with them):");
+    for r in answer["dns"].as_array().into_iter().flatten() {
+        println!("  {}", r.as_str().unwrap_or_default());
+    }
+    if a.has("--new") || a.one("--revoke").is_some() {
+        println!(
+            "\nThe keys have changed: make a backup now, and copy it to your computers \
+             (radiopost-po backup)."
+        );
+    }
+    Ok(())
 }
 
 /// `gateways`: each gateway registered here, who registered it and what it holds.

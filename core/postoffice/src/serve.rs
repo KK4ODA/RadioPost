@@ -248,16 +248,36 @@ pub fn system_draw() -> Draw {
 #[must_use]
 pub fn trust_of(settings: &Settings, key: &SigningKey) -> Trust {
     let mut trust = Trust::default();
+    // RP-1 §7.4: its own keys are the one it signs with and the former ones; a key it revoked is
+    // kept so that what it signed is found and refused as revoked (§8), and is listed nowhere
+    let revoked: Vec<[u8; 4]> = settings
+        .info
+        .revoked_keys
+        .iter()
+        .filter_map(|k| crate::known::unhex(k)?.try_into().ok())
+        .collect();
     for domain in &settings.domains {
-        trust
-            .keys
-            .entry(domain.clone())
-            .or_default()
-            .push(PostOfficeKey {
-                public: key.verifying_key().to_bytes(),
-                not_before: settings.info.not_before,
-                not_after: settings.info.not_after,
-            });
+        let own = trust.keys.entry(domain.clone()).or_default();
+        own.push(PostOfficeKey {
+            public: key.verifying_key().to_bytes(),
+            not_before: settings.info.not_before,
+            not_after: settings.info.not_after,
+        });
+        own.extend(
+            settings
+                .info
+                .former_keys
+                .iter()
+                .filter_map(crate::documents::FormerKey::key),
+        );
+        if !revoked.is_empty() {
+            trust
+                .revoked
+                .entry(domain.clone())
+                .or_default()
+                .kids
+                .clone_from(&revoked);
+        }
     }
     for k in &settings.known {
         let Some(domain) = k
@@ -402,6 +422,12 @@ impl Running {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
+    }
+
+    /// What its info document says (RP-5 §4.1), as the settings hold it.
+    #[must_use]
+    pub fn info(&self) -> crate::documents::Info {
+        self.settings().info
     }
 
     /// Its directory's files.
@@ -753,6 +779,13 @@ impl Running {
             }
             (_, "/routes") => admin_routes(&mut office, method, &body),
             (_, "/backup-mx") => admin_backup_mx(&mut office, method, &body),
+            (_, "/keys") => {
+                drop(office);
+                return match self.admin_keys(method, &body) {
+                    Ok(j) => (200, j.to_string()),
+                    Err(e) => (400, json!({"error": e}).to_string()),
+                };
+            }
             (_, "/standby") => admin_standby(self.files().dir(), &mut office, method, &body),
             ("POST", "/name") => {
                 let address = radiopost::address::lowercase(&text("address"));

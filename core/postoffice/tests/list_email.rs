@@ -53,6 +53,8 @@ fn post_office(dir: &Path) -> Arc<Running> {
             applications: None,
             approval: None,
             device_grants: None,
+            former_keys: Vec::new(),
+            revoked_keys: Vec::new(),
         },
         known: Vec::new(),
         blocked: Vec::new(),
