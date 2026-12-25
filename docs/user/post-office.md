@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.28.0 |
+| **Version** | 1.29.0 |
 | **Updated** | 2026-12-25 |
 | **Describes** | RadioPost 0.1.0-beta.87 |
 | **Licence** | CC BY 4.0 |
@@ -128,6 +128,14 @@ Email comes in and goes out like this:
 
 There is no administration page on the Internet and no administrator password. You run the post
 office from the RadioPost client on your own computer: your credential is your login.
+
+When part of the Internet is gone, RadioPost keeps mail moving in ten ways, from a user with no
+Internet to two post offices linked by radio. [RadioPost when the Internet is missing](../offline/offline-cases.md)
+draws each case and says how far it has been tested. Those a post office's operator sets up are
+here: a standby server that takes over (case 5, chapter 17), recent mail held at another post
+office (case 6, 13.2), mail that waits while the Internet comes and goes (case 7, chapter 8), and a
+radio link to a post office with no Internet (case 10, 13.3). A whole post office on one computer
+with no Internet (case 8) has a guide of its own, [the off-grid station](offline-post-office.md).
 
 ## 3. What you need
 
@@ -569,6 +577,11 @@ A code for a new address makes the account's mailbox too, and shows its password
 code. The post office keeps no copy. Give both to the user together, off the air: by email, by
 phone or in person, never in a message by radio, since nothing on the air is encrypted. A code
 for an account that already exists (a new device) makes no mailbox.
+
+**Credentials** last 90 days, and a user's RadioPost renews its own in the last 30, over the
+Internet or by radio through a gateway. One that ran out during a cut, with no Internet and no
+gateway call in that month, still renews for 30 days after its end, over the Internet; it logs in
+for nothing else. Past that, or for a revoked device, the user needs a new code.
 
 **Mailboxes.** Each account needs a mailbox at Stalwart, or Stalwart refuses email from outside
 for it before the post office is asked: the sender gets *550 5.1.1 Mailbox does not exist*. With
@@ -1761,6 +1774,20 @@ All are `radiopost-po --dir /var/lib/radiopost COMMAND`, but `install` and `upda
 - **A user's own mail program counts as third-party mail**, as mail from the Internet does: it is
   held back from stations abroad without an arrangement.
 
+These are built and pass RadioPost's automated tests, but have not yet run on a real server or on
+the air:
+
+- **Taking over on the standby** (17.2). The standby takes its hourly copies on radiopost.org's
+  real servers; the take-over itself and the first drill (17.3) are planned for late January 2027.
+- **Recent mail for chosen accounts** (17.4): tried against a stand-in for Stalwart only.
+- **Upgrade** and **Restart** of the standby from the desk, and the saved take-over checklist
+  (17.5).
+- **Copies of recent mail at another post office** (13.2).
+- **A post office known by its key's fingerprint, and a radio link to it** (13.1, 13.3): tried
+  with two post offices and gateways with networking switched off, not on the air.
+- **Trustees of a role mailbox** (chapter 9): not yet used by an operator.
+- **A credential that lapsed during a cut, renewed for 30 days more** (chapter 9).
+
 ## 24. Glossary
 
 | Word | Means |
@@ -1844,3 +1871,4 @@ drawn by `tools/figures/server.py`; its screenshots of the desk are the user's m
 | 1.26.0 | 2026-12-25 | 13.3: what your post office checks in mail from a linked post office (the sender's proof, your own accounts only) and that mail arriving by both email and radio is filed once. |
 | 1.27.0 | 2026-12-25 | 13.3: the gateways now call each other in the partner's window and one session carries the mail both ways; the log line; a session cut short is tried again and files nothing twice. |
 | 1.28.0 | 2026-12-25 | Chapter 3: outside the United States, the questions to settle with the regulator before Internet mail goes to radio, each with where the country's rules file answers it; in the European Union or the United Kingdom, a note on personal data under the GDPR. |
+| 1.29.0 | 2026-12-25 | Chapter 2 points to *RadioPost when the Internet is missing* (the ten offline cases) and says which chapters set up cases 5, 6, 7 and 10, and the off-grid guide for case 8. Chapter 23 lists what is built and tested but not yet run on a real server or on the air: the standby's take-over and recent mail, the standby's desk buttons, held copies, the radio link, trustees and lapsed credentials. Chapter 9: a credential that ran out during a cut renews for 30 days more. |
