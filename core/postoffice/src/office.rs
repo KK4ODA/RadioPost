@@ -27,6 +27,8 @@ use serde_json::{Map, Value as Json, json};
 pub const SESSION_S: u64 = 3600;
 /// How long a token lasts, at most (RP-5 §3.2).
 pub const TOKEN_S: u64 = 3600;
+/// How long after its end a credential still renews (design 13 §4).
+pub use radiopost::credential::LAPSE_GRACE_S;
 /// How long a login nonce is good for (RP-5 §3.1).
 pub const NONCE_S: u64 = 300;
 /// How long a credential lasts (RP-1 §4.2).
@@ -730,22 +732,33 @@ impl PostOffice {
     }
 
     /// RP-5 §3.2: the body of a credential that fails RP-1 §5 only because the post office
-    /// revoked the key that signed it (RP-1 §8 `kids`), when this post office's own record of
-    /// what it issued (§7.4) names the same account, callsign, device key, flags and end. A
-    /// credential the revoked key signed elsewhere, a thief's, is in no record. One revoked by
-    /// its serial or its device, or expired, is refused as before.
-    fn renewable_after_revocation(&self, credential: &[u8]) -> Option<Body> {
+    /// revoked the key that signed it (RP-1 §8 `kids`), or because it ran out less than
+    /// [`LAPSE_GRACE_S`] ago (design 13 §4), when this post office's own record of what it issued
+    /// (§7.4) names the same account, callsign, device key, flags and end. A credential the
+    /// revoked key signed elsewhere, a thief's, is in no record. One revoked by its serial or its
+    /// device, or expired longer ago, is refused as before.
+    fn renewable(&self, credential: &[u8], refused: ErrorCode) -> Option<Body> {
         let c = Credential::decode(credential)?;
-        if !self.revoked_kids().contains(&c.sign1.kid) {
+        let expires = c.body.expires;
+        let lapsed = refused == ErrorCode::CredentialExpired
+            && self.now >= expires
+            && self.now - expires <= LAPSE_GRACE_S;
+        let withdrawn = self.revoked_kids().contains(&c.sign1.kid);
+        let renewal_alone = lapsed || (withdrawn && refused == ErrorCode::CredentialRevoked);
+        if !renewal_alone {
             return None;
         }
         let mut trust = self.trust();
-        for d in &self.config.domains {
-            if let Some(r) = trust.revoked.get_mut(d) {
-                r.kids.clear();
+        if withdrawn {
+            for d in &self.config.domains {
+                if let Some(r) = trust.revoked.get_mut(d) {
+                    r.kids.clear();
+                }
             }
         }
-        let body = credential::verify(credential, &trust, self.now, 0).ok()?;
+        // a lapsed credential is checked as it stood in its last second
+        let clock = if lapsed { expires - 1 } else { self.now };
+        let body = credential::verify(credential, &trust, clock, 0).ok()?;
         let issued = self.state.credentials.get(&body.serial)?;
         (self.ours(&body.address)
             && address::same(&issued.address, &body.address)
@@ -1445,9 +1458,9 @@ impl PostOffice {
         let (cbody, renew_only) =
             match self.verify_credential(&credential, &self.trust(), self.now, 0) {
                 Ok(b) => (b, false),
-                Err(r) => match self.renewable_after_revocation(&credential) {
-                    Some(b) if r.code == ErrorCode::CredentialRevoked => (b, true),
-                    _ => return problem(r.code, None),
+                Err(r) => match self.renewable(&credential, r.code) {
+                    Some(b) => (b, true),
+                    None => return problem(r.code, None),
                 },
             };
         let mut signed = nonce;
@@ -1456,7 +1469,12 @@ impl PostOffice {
             return problem(ErrorCode::SignatureInvalid, None);
         }
         let token = format!("tok_{}", base64url::encode(&self.fresh("token", 18)));
-        let expires = (self.now + TOKEN_S).min(cbody.expires);
+        // a renewal-only token outlives a lapsed credential: it serves only the renewal
+        let expires = if renew_only {
+            self.now + TOKEN_S
+        } else {
+            (self.now + TOKEN_S).min(cbody.expires)
+        };
         // the account by its address in lowercase (RP-0 §6.2), which every map here is keyed by,
         // whatever case an older post office issued the credential in
         let account = address::lowercase(&cbody.address);
