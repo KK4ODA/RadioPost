@@ -132,6 +132,14 @@ usage: radiopost-po --dir DIR COMMAND
                      (the main post office's base URL and the token it gave; a copy is taken at
                      once), or what it holds. With no flags, its service: a copy asked for every
                      hour, put in the directory with the post office stopped
+  held-copies --holder DOMAIN | --none
+                     on a home post office: the known post office that holds a copy of its
+                     users' recent mail (7 days, 50 MB each), for the users who opt in from
+                     their client; --none ends it. With no flags, how it stands
+  hold-for --add DOMAIN [--total-mb N] | --remove DOMAIN | --fetch DOMAIN
+                     on a holding post office: hold copies for a known post office's users,
+                     N MB in all (500 by default; 50 an account, users past it refused), stop
+                     and delete them, or ask now. With no flags, what it holds
   take-over [--without-mail] [--no-start]
                      on the standby (as root): refused while the main post office answers; the
                      mailboxes put back, the standby's service stopped and the post office's
@@ -1045,6 +1053,65 @@ fn run(a: &Args, command: &str) -> Result<(), String> {
         "serve" => serve_guarded(&dir, &files),
         "standby" => standby(&dir, &files, a),
         "take-over" => take_over(&dir, &files, a),
+        "held-copies" => {
+            let body = if let Some(d) = a.one("--holder") {
+                json!({"holder": d})
+            } else if a.has("--none") {
+                json!({"holder": null})
+            } else {
+                Json::Null
+            };
+            let method = if body.is_null() { "GET" } else { "POST" };
+            let h = admin(&files, method, "/held-copies", &body)?;
+            match h["holder"].as_str() {
+                None => println!("no post office holds copies of this one's mail"),
+                Some(d) => {
+                    println!("copies held at {d}");
+                    if h["holder_known"] != json!(true) {
+                        println!("  {d} is not a known post office yet: accept it (`know`)");
+                    }
+                    let list = |k: &str| {
+                        h[k].as_array()
+                            .map(|a| a.iter().filter_map(Json::as_str).collect::<Vec<_>>().join(", "))
+                            .unwrap_or_default()
+                    };
+                    println!("  opted in: {}", list("accounts"));
+                    println!("  held at the last request: {}", list("taken"));
+                    if !list("refused").is_empty() {
+                        println!("  refused, the holder full: {}", list("refused"));
+                    }
+                }
+            }
+            Ok(())
+        }
+        "hold-for" => {
+            let body = if let Some(d) = a.one("--add") {
+                let mb = a.one("--total-mb").map(|m| m.parse::<u64>()).transpose();
+                let mb = mb.map_err(|e| format!("--total-mb: {e}"))?.unwrap_or(500);
+                json!({"add": d, "total_mb": mb})
+            } else if let Some(d) = a.one("--remove") {
+                json!({"remove": d})
+            } else if let Some(d) = a.one("--fetch") {
+                json!({"fetch": d})
+            } else {
+                Json::Null
+            };
+            let method = if body.is_null() { "GET" } else { "POST" };
+            let h = admin(&files, method, "/holding", &body)?;
+            if let Some(said) = h["said"].as_str() {
+                println!("{said}");
+            }
+            for (home, e) in h["holding"].as_object().into_iter().flatten() {
+                println!(
+                    "{home}: {} MB in all, {} accounts held, last answer {}{}",
+                    e["total_mb"],
+                    e["accounts"].as_array().map_or(0, Vec::len),
+                    e["answered_at"].as_u64().map_or("never".into(), |t| t.to_string()),
+                    e["error"].as_str().map_or(String::new(), |x| format!(" (error: {x})"))
+                );
+            }
+            Ok(())
+        }
         "put-back-recent" => {
             put_back_recent(&dir, &files, 1);
             Ok(())

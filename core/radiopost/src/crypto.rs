@@ -35,6 +35,9 @@ pub mod context {
     pub const CIRCLE_ID: &str = "RadioPost-circle-id-v1";
     /// An alert's tag, under its circle's key (RP-8 §3).
     pub const ALERT: &str = "RadioPost-alert-v1";
+    /// A holding post office asking a user's home post office for the copies of its users'
+    /// recent mail (RP-5 §6.12).
+    pub const HELD_COPIES: &str = "RadioPost-held-copies-v1";
 }
 
 /// SHA-256.

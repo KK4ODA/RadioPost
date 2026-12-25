@@ -218,6 +218,113 @@ pub fn open(file: &[u8], keys: &KeyPair) -> Result<Vec<u8>, String> {
     Ok(opened.to_vec())
 }
 
+/// The first bytes of a message sealed to a user's devices (design 14): read only by the account's
+/// own devices, wherever it is held.
+pub const DEVICES_MAGIC: &[u8] = b"RADIOPOST-DEVICES-1\n";
+
+/// The most devices one message is sealed to.
+pub const MOST_DEVICES: usize = 32;
+
+/// The X25519 public key of an Ed25519 device key (RFC 7748's birational map), for sealing to a
+/// device that holds only its signing key. Using one key both ways is shown sound in Thormarker,
+/// "On using the same key pair for Ed25519 and an X25519 based KEM" (IACR ePrint 2021/509).
+///
+/// # Errors
+///
+/// Not an Ed25519 public key.
+pub fn device_public(device: &[u8; 32]) -> Result<[u8; 32], String> {
+    ed25519_dalek::VerifyingKey::from_bytes(device)
+        .map(|k| k.to_montgomery().to_bytes())
+        .map_err(|_| "not a device key".to_owned())
+}
+
+/// The X25519 key pair of a device's Ed25519 signing key: what opens a message sealed to it.
+#[must_use]
+pub fn device_keys(device: &ed25519_dalek::SigningKey) -> KeyPair {
+    KeyPair::from_seed(device.to_scalar_bytes())
+}
+
+/// `plain` sealed to every device key in `devices` (Ed25519, 32 bytes each): a fresh content key
+/// seals the message, and that key is sealed to each device with [`seal`]. What is written: the
+/// magic line, the number of devices (one byte), each device's sealed key with its length (two
+/// bytes, big-endian), the nonce (12), then the sealed message and its tag, the whole header
+/// bound to the seal. Whoever holds it without one of the devices learns its size and nothing
+/// else.
+///
+/// # Errors
+///
+/// No devices, more than [`MOST_DEVICES`], a key that is not a device's, or no random numbers.
+pub fn seal_to_devices(plain: &[u8], devices: &[[u8; 32]]) -> Result<Vec<u8>, String> {
+    if devices.is_empty() {
+        return Err("no device to seal to".into());
+    }
+    if devices.len() > MOST_DEVICES {
+        return Err(format!("more than {MOST_DEVICES} devices"));
+    }
+    let mut content = [0u8; 32];
+    getrandom::fill(&mut content).map_err(|e| e.to_string())?;
+    let mut nonce = [0u8; 12];
+    getrandom::fill(&mut nonce).map_err(|e| e.to_string())?;
+    let mut out = DEVICES_MAGIC.to_vec();
+    out.push(u8::try_from(devices.len()).map_err(|_| "too many devices")?);
+    for device in devices {
+        let wrapped = seal(&content, &device_public(device)?)?;
+        let len = u16::try_from(wrapped.len()).map_err(|_| "a key too long")?;
+        out.extend_from_slice(&len.to_be_bytes());
+        out.extend_from_slice(&wrapped);
+    }
+    out.extend_from_slice(&nonce);
+    let key = LessSafeKey::new(
+        UnboundKey::new(&CHACHA20_POLY1305, &content).map_err(|_| "the key could not be made")?,
+    );
+    let mut data = plain.to_vec();
+    key.seal_in_place_append_tag(
+        Nonce::assume_unique_for_key(nonce),
+        Aad::from(out.as_slice()),
+        &mut data,
+    )
+    .map_err(|_| "the message could not be sealed".to_owned())?;
+    out.extend_from_slice(&data);
+    Ok(out)
+}
+
+/// What `file` ([`seal_to_devices`]) holds, opened with one of the devices it was sealed to.
+///
+/// # Errors
+///
+/// Not sealed this way, not sealed to this device, cut short, or changed since it was sealed.
+pub fn open_as_device(file: &[u8], device: &ed25519_dalek::SigningKey) -> Result<Vec<u8>, String> {
+    let short = || "the message is cut short".to_owned();
+    let rest = file
+        .strip_prefix(DEVICES_MAGIC)
+        .ok_or("not a message sealed to devices")?;
+    let (&count, mut rest) = rest.split_first().ok_or_else(short)?;
+    let keys = device_keys(device);
+    let mut content = None;
+    for _ in 0..count {
+        let len = usize::from(u16::from_be_bytes(
+            rest.get(..2).ok_or_else(short)?.try_into().map_err(|_| short())?,
+        ));
+        let wrapped = rest.get(2..2 + len).ok_or_else(short)?;
+        if content.is_none() && recipient(wrapped).as_deref() == Some(keys.id().as_str()) {
+            content = Some(open(wrapped, &keys)?);
+        }
+        rest = &rest[2 + len..];
+    }
+    let content = content.ok_or("not sealed to this device")?;
+    let nonce = Nonce::try_assume_unique_for_key(rest.get(..12).ok_or_else(short)?)
+        .map_err(|_| "a bad nonce")?;
+    let header_len = file.len() - rest.len() + 12;
+    let key = LessSafeKey::new(
+        UnboundKey::new(&CHACHA20_POLY1305, &content).map_err(|_| "a bad key in the message")?,
+    );
+    let mut data = rest[12..].to_vec();
+    let opened = key
+        .open_in_place(nonce, Aad::from(&file[..header_len]), &mut data)
+        .map_err(|_| "the message has changed since it was sealed".to_owned())?;
+    Ok(opened.to_vec())
+}
+
 #[cfg(test)]
 mod tests {
     use super::{KeyPair, MAGIC, is_sealed, key_id, open, public_from_hex, recipient, seal};
@@ -264,4 +371,31 @@ mod tests {
             laptop.public()
         );
     }
+    /// Design 14: a message sealed to an account's devices opens on each of them, on no other
+    /// device, and not once a byte is changed; the holder sees no word of it.
+    #[test]
+    fn a_message_sealed_to_devices_opens_on_each_and_on_no_other() {
+        use super::{open_as_device, seal_to_devices};
+        let phone = ed25519_dalek::SigningKey::from_bytes(&[7; 32]);
+        let laptop = ed25519_dalek::SigningKey::from_bytes(&[8; 32]);
+        let stranger = ed25519_dalek::SigningKey::from_bytes(&[9; 32]);
+        let plain = b"Subject: the net tonight\r\n\r\nmeet on 3.590".to_vec();
+        let devices = [
+            phone.verifying_key().to_bytes(),
+            laptop.verifying_key().to_bytes(),
+        ];
+        let sealed = seal_to_devices(&plain, &devices).expect("sealed");
+        assert!(!sealed.windows(5).any(|w| w == b"3.590"));
+        assert_eq!(open_as_device(&sealed, &phone).expect("phone"), plain);
+        assert_eq!(open_as_device(&sealed, &laptop).expect("laptop"), plain);
+        assert!(open_as_device(&sealed, &stranger).is_err());
+        for at in [sealed.len() - 1, sealed.len() - 30, 21, 30] {
+            let mut bent = sealed.clone();
+            bent[at] ^= 1;
+            assert!(open_as_device(&bent, &phone).is_err(), "changed at {at}");
+        }
+        assert!(open_as_device(&sealed[..sealed.len() - 5], &phone).is_err());
+        assert!(seal_to_devices(&plain, &[]).is_err());
+    }
+
 }
