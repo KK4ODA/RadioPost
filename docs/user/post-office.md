@@ -5,9 +5,9 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.23.0 |
+| **Version** | 1.24.0 |
 | **Updated** | 2026-12-25 |
-| **Describes** | RadioPost 0.1.0-beta.84 |
+| **Describes** | RadioPost 0.1.0-beta.85 |
 | **Licence** | CC BY 4.0 |
 
 This guide shows a club or a group how to run its own RadioPost post office: rent a server, set it
@@ -229,7 +229,7 @@ moment; it says so and waits.
 1. **Download the RadioPost tools** onto the server:
 
    ```
-   curl -LO https://github.com/KK4ODA/RadioPost/releases/download/v0.1.0-beta.84/radiopost-tools-linux-x64.zip
+   curl -LO https://github.com/KK4ODA/RadioPost/releases/download/v0.1.0-beta.85/radiopost-tools-linux-x64.zip
    apt-get install -y unzip
    unzip radiopost-tools-linux-x64.zip
    ```
@@ -916,7 +916,49 @@ checked with its keys, no key offered for it is kept, and Health fails until you
 fingerprint again (with `know --fingerprint`) or `post-offices --forget` it. No record in DNS, or
 DNS not reached, changes nothing.
 
-### 13.2 A radio link to another post office
+### 13.2 Copies of recent mail at another post office
+
+Another post office, of another club and another domain, can keep the last seven days of your
+users' mail, at most 50 MB a user. While your server cannot be reached, a user reads them in the
+RadioPost client, in a folder **Held at** *their domain*, signed in with the credential they
+already have. Nobody takes over, and nobody needs a second password. Each message is sealed to
+the user's own devices, so the other post office keeps bytes its operators cannot open. A mail
+program does not see these copies. Each user chooses in the client's Setup (**Copy of recent
+mail**); nothing is copied for a user who has not.
+
+The standby of chapter 17 is the other way to keep a copy, on your own second server: it takes
+the whole post office over. The two do not exclude each other.
+
+Both post offices first know each other (chapter 13 above). Then, on your server, name the post
+office that keeps your copies:
+
+```
+sudo -u radiopost radiopost-po --dir /var/lib/radiopost held-copies --holder hampost.org
+```
+
+`held-copies` alone shows the holder, the users who chose copies and when the holder last asked.
+`--none` stops it: at its next request the other post office deletes every copy it keeps of your
+mail. The copies are read from Stalwart, so **Mailboxes** must be set with its API key, which
+needs `jmapBlobGet` (section 17.4).
+
+On the other post office its operators take you on and say how much room they give:
+
+```
+sudo -u radiopost radiopost-po --dir /var/lib/radiopost hold-for --add radiopost.org --total-mb 500
+```
+
+The room is in megabytes; every 50 MB is one more user. A user who chooses copies after the room
+is full is refused, and their client says so. The default is 500 MB, ten users. `hold-for` alone
+lists the post offices you hold for, how many users each and the last answer; `--remove` ends it
+and deletes the copies; `--fetch` asks now instead of at the next hour.
+
+The holding post office asks every hour, signed with its own key; yours answers only to the
+domain you named and only to a key it trusts for that domain. Each answer lists each user's
+current devices, so a device you revoke reads nothing more at the holder after its next request.
+A user who turns copies off is left out of the next answer, and the holder deletes their copies.
+Health has a line on each side: the time of the holder's last request on yours, the last answer
+from each post office on the holder's. It turns red after 26 hours without one.
+### 13.3 A radio link to another post office
 
 A radio link carries mail for another post office's users by radio when the Internet does not.
 Know the other post office first (13 or 13.1), and register your own gateway with your post office.
@@ -1499,7 +1541,7 @@ errors.
 
 ```
 apt install -y unzip
-curl -LO https://github.com/KK4ODA/RadioPost/releases/download/v0.1.0-beta.84/radiopost-tools-linux-x64.zip
+curl -LO https://github.com/KK4ODA/RadioPost/releases/download/v0.1.0-beta.85/radiopost-tools-linux-x64.zip
 unzip radiopost-tools-linux-x64.zip
 install -m 0755 radiopost-tools-linux-x64/radiopost-po /usr/local/bin/
 useradd --system --home-dir /var/lib/radiopost --create-home --shell /usr/sbin/nologin radiopost
@@ -1600,8 +1642,10 @@ All are `radiopost-po --dir /var/lib/radiopost COMMAND`, but `install` and `upda
 | `licences [--on \| --off \| --fetch \| --from ZIP]`, `qrz --username U --password P`, `lookup CALL [--name NAME]` | Licence lookups. |
 | `mailboxes [--stalwart URL --key KEY \| --command PROGRAM \| --off] [--check]` | How new accounts' mailboxes are made. |
 | `outgoing`, `outgoing --hold ID`, `outgoing --retry ID`, `outgoing --drop ID` | Mail waiting to go out by email, each with when it was queued; or one message held, retried now, or dropped (the desk's **Mail out**). |
+| `held-copies [--holder D \| --none]` | Name the other post office that keeps your users' recent mail, stop it, or show it (section 13.2). |
+| `hold-for [--add D [--total-mb N] \| --remove D \| --fetch D]` | Keep another post office's users' recent mail, end it, ask now, or list them (section 13.2). |
 | `know --domain D [--fingerprint F]`, `post-offices [--block D \| --unblock D \| --forget D \| --refresh]` | Other post offices (chapter 13). |
-| `radio-link --domain D --gateway CALL --partner CALL --dial HZ --every S --at S --length S`, `radio-link --remove D`, `radio-links` | Radio links to other post offices (13.2). |
+| `radio-link --domain D --gateway CALL --partner CALL --dial HZ --every S --at S --length S`, `radio-link --remove D`, `radio-links` | Radio links to other post offices (13.3). |
 | `route --via CALL --users-at CALL,…`, `routes` | Routes for a cut-off area (chapter 14). |
 | `lists`, `list --make ADDR --name NAME --owner ADDR,…`, `list --remove ADDR` | The lists: each one's name, owners, senders, members and gateways; make one with its first owners, or remove one (chapter 9). |
 | `jobs [--install]` | The runner for the desk's jobs; `--install` puts it in place once (with sudo). |
@@ -1722,4 +1766,5 @@ drawn by `tools/figures/server.py`; its screenshots of the desk are the user's m
 | 1.20.0 | 2026-12-25 | 17.4: the standby keeps the recent mail of chosen accounts (`standby --choose`), and a take-over puts it back (`put-back-recent` to run it again); 17, 17.2 and the drill in 17.3 say so; section 5.2's note adds `jmapBlobGet`. |
 | 1.21.0 | 2026-12-25 | 17.5: the desk's **Standby** box; the standby checks in every 5 minutes and takes **Upgrade** and **Restart** for its own jobs runner, nothing else; 17.1 says so; chapter 21 adds `standby --job`. |
 | 1.22.0 | 2026-12-25 | 13.1: a post office with no Internet known by the fingerprint of its key (`know --fingerprint`); DNS, once reached, confirms its keys or stops it. Chapter 21 says so. |
-| 1.23.0 | 2026-12-25 | 13.2 (new): radio links to other post offices (`radio-link`, `radio-links`): mail for a linked domain goes by email first and also to your gateway after 15 minutes. Chapter 21 says so. |
+| 1.23.0 | 2026-12-25 | 13.2: copies of recent mail kept at another post office, sealed to each user's devices (`held-copies --holder`, `hold-for --add`, RP-5 1.15.0 §6.12); chapter 21: both commands. |
+| 1.24.0 | 2026-12-25 | 13.3 (new): radio links to other post offices (`radio-link`, `radio-links`): mail for a linked domain goes by email first and also to your gateway after 15 minutes. Chapter 21 says so. |

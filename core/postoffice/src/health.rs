@@ -185,6 +185,12 @@ impl Running {
             let (failed, text) = crate::standby::health_text(&standby, at);
             out.push(line(if failed { Verdict::Fail } else { Verdict::Ok }, text));
         }
+        if let Some((failed, text)) = crate::held_copies::health_text(&dir, at) {
+            out.push(line(if failed { Verdict::Fail } else { Verdict::Ok }, text));
+        }
+        for (failed, text) in crate::held_copies::holder_health(&dir, at) {
+            out.push(line(if failed { Verdict::Fail } else { Verdict::Ok }, text));
+        }
         out.extend(self.known_lines(at));
         if !jobs::runner_installed() {
             out.push(line(

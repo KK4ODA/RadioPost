@@ -8,7 +8,7 @@ only.**
 | **Status** | Draft |
 | **Version** | 0.5.0 |
 | **Updated** | 2026-12-25 |
-| **Describes** | RadioPost 0.1.0-beta.84 |
+| **Describes** | RadioPost 0.1.0-beta.85 |
 | **Licence** | CC BY 4.0 |
 
 This guide is for an operator who wants RadioPost mail to keep moving when there is no Internet
@@ -430,7 +430,7 @@ These would make the station simpler or sturdier. None is needed for the steps a
   it runs from a scheduled task.
 - **No mail to another station's users yet.** Two such stations can already know each other's
   post office by the fingerprint of its key ([server guide, 13.1](post-office.md#131-a-post-office-with-no-internet)),
-  and set a radio link to it ([server guide, 13.2](post-office.md#132-a-radio-link-to-another-post-office)):
+  and set a radio link to it ([server guide, 13.3](post-office.md#133-a-radio-link-to-another-post-office)):
   mail for the other station's users then waits at this station's gateway. The session in which
   the two gateways exchange it is being built.
 - **No enrollment by radio.** A user who makes no gateway call in their credential's last 30 days

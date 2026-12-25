@@ -535,6 +535,21 @@ fn ask(store: &Store, method: &str, path: &str, body: Option<&Value>) -> Result<
     }
 }
 
+/// One request to the home post office as this user (RP-5 §6.12's held copies): the body of a
+/// 2xx answer, or why not.
+///
+/// # Errors
+///
+/// No credential, a refusal, or no answer.
+pub fn ask_home(
+    store: &Store,
+    method: &str,
+    path: &str,
+    body: Option<&Value>,
+) -> Result<Value, Error> {
+    ask(store, method, path, body)
+}
+
 /// RP-5 §6.2: a new credential for this device, kept.
 ///
 /// # Errors

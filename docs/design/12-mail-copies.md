@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Accepted and built (Phase 3 of the post office resilience plan) |
-| **Version** | 0.2.0 |
+| **Version** | 0.3.0 |
 | **Updated** | 2026-12-25 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
@@ -57,8 +57,9 @@ another operator with users' mail.
 ## 3. Decision
 
 The author chose A on 2026-12-25: the standby at the second provider holds the recent mail of
-chosen accounts. B is worth a design of its own only if a second club wants to back radiopost.org
-up, or radiopost.org to back another post office up.
+chosen accounts. The author asked for B as well later the same day; it is built as its own design,
+[14-held-copies.md](14-held-copies.md), with the copies sealed to each user's devices so the
+other post office's operators cannot read them.
 
 ## 4. What was built
 
@@ -99,3 +100,4 @@ for the take-over drill (server guide section 17.3): not run against a real Stal
 |---|---|---|
 | 0.1.0 | 2026-12-25 | First draft: criteria M1 to M4, two readings, recommendation A. |
 | 0.2.0 | 2026-12-25 | Accepted (A) and built: section 3 the decision, section 4 what was built and how it differs from the sketch. |
+| 0.3.0 | 2026-12-25 | Section 3: option B built as design 14, the copies sealed to each user's devices. |

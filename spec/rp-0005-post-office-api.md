@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Stable |
-| **Version** | 1.15.0 |
+| **Version** | 1.16.0 |
 | **Updated** | 2026-12-25 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
@@ -53,6 +53,7 @@ part of this API.
   | 403 | `not-authorized` otherwise (the token may not do this), `refused-by-policy` |
   | 404 | `unknown-message`: no such serial in the session, no such session of this gateway's, no such application (§6.7), no such gateway registered (§5.9, §6.4, §7.7), or no such template (§4.7) |
   | 409 | `already-have` |
+| 410 | `refused-by-policy`, when copies are no longer held at the post office that asks (§6.12) |
   | 413 | `too-large` |
   | 422 | `credential-invalid`, `credential-expired`, `credential-revoked`, `credential-required`, `unknown-post-office`, `signature-invalid`, `time-skew` |
   | 429 | `busy` |
@@ -1248,6 +1249,93 @@ offline. By then the code is used. Their own device key gives another tag, which
 **The operators see it.** In §7.3's list an application made this way has `"by_radio"`, the
 gateway's callsign, and `"as"`, the applicant's callsign on the air, and no `contact`.
 
+### 6.12 Copies held at another post office
+
+A post office may have copies of its users' recent mail kept at another, independent post office:
+the **holder**. A user whose post office cannot be reached reads them there with the credential
+they already have. The copies are sealed to the user's devices, so the holder keeps them without
+being able to read them ([design 14](../docs/design/14-held-copies.md)). Both parts are optional:
+a post office that offers neither answers these paths `404`.
+
+**Who takes part.** The home post office's operators name one holder. Each user chooses for
+themselves (below). The holder's operators set a total room in megabytes, which gives room for
+`total ÷ 50` accounts. Each post office knows the other as a known post office (RP-1 §7.5), and a
+domain whose trust list holds no key takes no part.
+
+**`GET /held-copies`**, with a user's token, at the home post office:
+
+```json
+{"holder": "hampost.org", "holder_api": "https://po.hampost.org/rp/v1", "on": true,
+ "state": "on", "keep_days": 7, "keep_mb": 50, "asked_at": 1798203448}
+```
+
+`holder` is null when the operators named none, and `holder_api` is the holder's API as the home
+post office knows it. `state` is one of `off` (not chosen), `on` (the holder's last request took
+the account), `waiting` (chosen, not yet asked for), `refused` (chosen, past the holder's room)
+and `unavailable` (no holder). **`PUT /held-copies`** with `{"on": true}` or `{"on": false}` sets
+the user's choice and answers the same document. A user may choose before a holder is named.
+
+**`POST /held-copies/fetch`**, with no token, at the home post office. The holder asks at least
+hourly:
+
+```json
+{"request": "{\"after\":{\"ana@radiopost.org\":1798199848},\"at\":1798203448,\"holder\":\"hampost.org\",\"home\":\"radiopost.org\",\"room\":10}",
+ "signature": "…"}
+```
+
+`request` is a JSON object as text: `holder`, `home`, `at` (seconds since 1970), `after` (for each
+account, the receipt time of the newest copy the holder keeps), and `room`. `signature` is
+Ed25519 by a key of the holder's, base64url, over the context `RadioPost-held-copies-v1` and the
+text (RP-0 §5). The home post office checks, in this order:
+
+1. `request` and `signature` are there and of their forms. Otherwise `400` `malformed`.
+2. Its operators named `holder`. Otherwise `410` `refused-by-policy`: the holder then deletes
+   every copy it keeps for `home`.
+3. `home` is one of its domains, `at` is within 600 seconds of its clock, and the signature
+   checks with a key it trusts for `holder` that is valid at `at`. Otherwise `403`
+   `not-authorized`.
+
+It answers `200`. The accounts are those that chose copies and have a device with a current
+credential, the first `room` of them in the order they chose; the rest are `refused`:
+
+```json
+{"accounts": ["ana@radiopost.org"], "refused": ["dan@radiopost.org"],
+ "devices": {"ana@radiopost.org": ["8a88e3dd…", "e7c4…"]},
+ "keep_days": 7, "keep_mb": 50,
+ "copies": {"ana@radiopost.org": [{"id": "20b9d4854a80a7e4eeb68ce2", "received": 1798203000,
+                                   "bytes": 2411, "sealed": "UkFESU9QT1NULURFVklDRVMtMQo…"}]}}
+```
+
+`devices` lists, in hex, the Ed25519 keys of every device with a current credential for the
+account that is not revoked. `copies` holds each message received after `after` (all of the last
+seven days for an account new to the holder): `id` is the hex of the first 12 bytes of SHA-256 of
+its `Message-ID`, `received` its receipt time, `bytes` its size, and `sealed` the email sealed to
+those devices (below), in base64url. A mail server that cannot be read is `500` `internal`.
+Each refusal is a problem body (§1) whose `detail` says why.
+
+**The holder keeps** each account's copies of the last seven days, at most 50 MB, the newest kept
+when there is more. It deletes the copies of an account the answer does not name, and every copy
+for `home` at a `410`.
+
+**`GET /held-copies/held`**, with a user's token, at the holder. The user logs in with the
+credential their own post office issued (§3), which the holder accepts as a known post office's.
+It answers `200` with `home`, `answered_at` (its last answer from the home post office) and
+`messages`, the copies as `copies` lists them, oldest first. An account it keeps nothing for, or a
+device the last answer did not list, gets `404` `unknown-message`: a device revoked at home reads
+nothing after the holder's next request.
+
+**A message sealed to devices** is, in order: the line `RADIOPOST-DEVICES-1` and a line feed; the
+number of devices, one byte (1 to 32); for each device the length of its sealed key, two bytes
+big-endian, then the key; a nonce, 12 bytes; then the email under ChaCha20-Poly1305 with a fresh
+32-byte content key, everything before it as associated data. Each device's sealed key is the
+content key sealed to the device's X25519 key: the line `RADIOPOST-BACKUP-2` and a line feed, the
+first 8 bytes of SHA-256 of the device's X25519 public key, a fresh X25519 public key (32 bytes),
+a nonce (12 bytes) and the content key under ChaCha20-Poly1305, everything before it as
+associated data. Its key is HKDF-SHA256 of the X25519 shared secret, salted with the fresh public
+key and the device's, with the info `radiopost sealed file 1`. A device's X25519 public key is
+the Montgomery form of its Ed25519 public key (RFC 7748 §4.1); its private key is the Ed25519
+secret scalar, the first 32 bytes of SHA-512 of the seed, clamped (RFC 8032 §5.1.5).
+
 ---
 
 ## 7. Operator endpoints
@@ -1553,4 +1641,5 @@ read from the home's and every post office it knows) and `vectors/api.json` (the
 | 1.12.0 | 2026-12-24 | §6.11: applications by radio. A gateway passes an applicant's `APPLY` (RP-3 1.2.0 §5.11) on with `POST /radio-applications`; the signature is over the gateway's callsign, there is no contact, and a tag that proves an enrollment code approves at once and uses the code at its first sight. §7.3: such an entry shows `by_radio` and `as`. Design `09-enrolling-by-radio.md`. Test vectors: `applications-radio.json`. MINOR, announced (RP-0 §8.4): a post office that does not take them refuses the request as it refuses any gateway request it does not know, and the gateway passes the refusal to the applicant. |
 | 1.13.0 | 2026-12-25 | §3.2, §6.2, §8: a credential revoked only because the post office revoked the key that signed it ([design 11](../docs/design/11-key-rotation.md) K3) logs in for renewal alone (`renew_only`), when the post office's record of what it issued names it and neither its serial nor its device is revoked; a client that finds its credential's key withdrawn renews at once. A stolen key so costs no user a new code. An implementation that ignores it refuses such a credential, as before. |
 | 1.14.0 | 2026-12-25 | §3.2, §6.2: a credential expired less than 30 days ago logs in for renewal alone (`renew_only`), when the post office issued it and its record names it with neither serial nor device revoked ([design 13](../docs/design/13-intermittent-internet.md) §4). A holder cut off in its credential's last month (no Internet, no gateway) so renews with no code. An implementation that ignores it refuses such a credential, as before. |
-| 1.15.0 | 2026-12-25 | §7.9 (new): radio links to other post offices, set by an operator from the other operator's card; §5.8: the `link` and `relay` items, a link's gateway counted as one the post office places at, and a gateway that runs its own post office polls it. Mail for a linked domain goes over the Internet first and also by radio after 15 minutes, with its sender's proof; whichever road delivers a recipient first takes it out of both. An implementation that ignores it has no radio links, and its gateways ignore the two items (§5.8). |
+| 1.15.0 | 2026-12-25 | §6.12: copies of recent mail held at another, independent post office ([design 14](../docs/design/14-held-copies.md)). A user chooses copies (`GET`/`PUT /held-copies`); the holder asks the home post office hourly (`POST /held-copies/fetch`, signed under `RadioPost-held-copies-v1`) for each chosen account's new mail, sealed to its devices; the user reads them at the holder with their own credential (`GET /held-copies/held`). Seven days and 50 MB an account; the holder's room refuses accounts past it. MINOR, announced (RP-0 §8.4): a post office that offers neither part answers `404`. No test vectors yet: the sealing is random, and the story is held by `core/postoffice/tests/held_copies.rs`. |
+| 1.16.0 | 2026-12-25 | §7.9 (new): radio links to other post offices, set by an operator from the other operator's card; §5.8: the `link` and `relay` items, a link's gateway counted as one the post office places at, and a gateway that runs its own post office polls it. Mail for a linked domain goes over the Internet first and also by radio after 15 minutes, with its sender's proof; whichever road delivers a recipient first takes it out of both. An implementation that ignores it has no radio links, and its gateways ignore the two items (§5.8). |
