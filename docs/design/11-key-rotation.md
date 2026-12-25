@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Accepted (the author, 2026-12-24, Phase 2 of the post office resilience plan); being built |
-| **Version** | 0.4.0 |
+| **Status** | Accepted (the author, 2026-12-24, Phase 2 of the post office resilience plan); built |
+| **Version** | 0.5.0 |
 | **Updated** | 2026-12-25 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
@@ -85,10 +85,10 @@ test post office by a plain `http://` URL, which RP-1 §7.1 ignores in DNS. G-12
 planted faults: a post office that ignores a revoked key's ID, and a gateway that keeps the key
 but not the revocation list.
 
-## 5. Enrolling again without a code (K3), built and awaiting the author
+## 5. Enrolling again without a code (K3), built
 
-This changes what a post office trusts, so it is on a branch of its own
-(`claude/reissue-after-revocation`) until the author decides. RP-5 1.13.0 §3.2 has the rule.
+This changes what a post office trusts, so it waited for the author, who approved it on
+2026-12-25. RP-5 1.13.0 §3.2 has the rule.
 
 **What it must do.** After the operators replace a stolen key and revoke it, every user whose
 credential the stolen key signed gets a credential signed by the new key without a code, and
@@ -150,3 +150,4 @@ signatures.
 | 0.2.0 | 2026-12-25 | §3: the client follows its post office's keys (K2), RP-1 1.5.0 §7.3. |
 | 0.3.0 | 2026-12-25 | §4: the conformance case G-12 (K4). |
 | 0.4.0 | 2026-12-25 | §5: renewal after a revoked key (K3), RP-5 1.13.0 §3.2, built on a branch awaiting the author. |
+| 0.5.0 | 2026-12-25 | Status: built. §5 (K3) approved by the author and merged on 2026-12-25. |

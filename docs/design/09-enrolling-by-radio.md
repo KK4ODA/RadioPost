@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Accepted (the author, 2026-12-24); being built |
-| **Version** | 0.3.0 |
-| **Updated** | 2026-12-24 |
+| **Status** | Accepted and built (RadioPost 0.1.0-beta.81) |
+| **Version** | 0.4.0 |
+| **Updated** | 2026-12-25 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | **Follows** | [RP-1](../../spec/rp-0001-identity.md) §7; [RP-3](../../spec/rp-0003-session.md) §4, §5; [RP-5](../../spec/rp-0005-post-office-api.md) §6.1, §6.7, §7.3, §7.5; the off-grid post office proposal (2026-12-24) |
@@ -154,7 +154,7 @@ its tag leaves them nothing to use it for.
 
 The reference (`tools/vectors/rpref/`) and new vectors for `APPLY`, `APPLIED`, the tag and the
 endpoint; the core library's PDUs; the gateway engine and both upstreams (in-process and HTTPS);
-the post office's endpoint; the client's **A station I can call by radio** in Getting started,
+the post office's endpoint; the client's **By radio, through a station** in Getting started (built under that name; the user's manual §5.6),
 with the fingerprint check; conformance tests G-xx and P-xx; the manual and the off-grid guide.
 
 ## 7. Pass criteria, set before building
@@ -191,3 +191,4 @@ Not claimed by these: anything on the air. The first on-air enrollment is the au
 | 0.1.0 | 2026-12-24 | First draft, for the author's approval. |
 | 0.2.0 | 2026-12-24 | Approved as drafted; §7, the pass criteria, set before building. |
 | 0.3.0 | 2026-12-24 | Written into RP-0 1.9.0, RP-1 1.4.0 §7.6, RP-3 1.2.0 §5.11–§5.12 and RP-5 1.12.0 §6.11, with `vectors/applications-radio.json` (V1 met: verdicts written out, `--check` passes, two planted faults stop `make.py`). Asking after an application needs only its ID; sizes measured; a radio application carries no contact, and `name` only without a tag. |
+| 0.4.0 | 2026-12-25 | Status: built, in RadioPost 0.1.0-beta.81. §6 names the Getting started choice as built, **By radio, through a station**. Tried in automated tests only, not yet on the air. |

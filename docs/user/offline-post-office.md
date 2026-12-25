@@ -1,28 +1,32 @@
 # A post office with no Internet: the off-grid station
 
-**One computer at the radio runs a RadioPost post office and a gateway. Mail moves by radio
-only.**
+**One computer at the radio runs a RadioPost post office and a gateway. Mail moves by radio,
+and over the station's own Wi-Fi.**
 
 | | |
 |---|---|
 | **Status** | Draft |
-| **Version** | 0.6.0 |
+| **Version** | 0.7.0 |
 | **Updated** | 2026-12-25 |
 | **Describes** | RadioPost 0.1.0-beta.87 |
 | **Licence** | CC BY 4.0 |
 
 This guide is for an operator who wants RadioPost mail to keep moving when there is no Internet
-at all: in the field, after a disaster, or by choice. The station's computer runs the post office
-(`radiopost-po`), RadioPost Gateway and Aether. Users call the gateway by radio, as they would
-any gateway, and the gateway carries their sessions to the post office on the same computer.
+at all: in the field, after a disaster, or by choice. RadioPost Gateway runs the station's own
+post office in its own window. Users call the gateway by radio, as they would any gateway, or
+reach it over the station's Wi-Fi with no radio, and their mail stays at the station.
 
 You need no domain published in DNS, no mail server, no certificate and no server on the
-Internet. You type a few commands once. After that the station runs by itself.
+Internet. You fill in one form. After that the station runs by itself.
 
-> **Note.** This setup has been run on Linux, with the radio replaced by RadioPost's simulated
-> channel. It has not been run on the air, on Windows or on macOS. [What was tried](#11-what-was-tried)
-> says which steps were run and which were not. Try the whole station on the air before you rely
-> on it.
+> **Note.** The station has run only in RadioPost's automated tests, on Linux, with a simulated
+> radio channel in place of a radio. It has not been run on the air, on Windows or on macOS. A
+> test on Windows is planned. [What was tried](#11-what-was-tried) says which steps were run and
+> which were not. Try the whole station on the air before you rely on it.
+
+![A whole post office on one computer: users reach the station by radio or by its Wi-Fi](../offline/fig/case-08-off-grid-station.svg)
+
+*A whole post office on one computer, case 8 of [RadioPost when the Internet is missing](../offline/offline-cases.md).*
 
 ---
 
@@ -30,64 +34,65 @@ Internet. You type a few commands once. After that the station runs by itself.
 
 1. [What the station does](#1-what-the-station-does)
 2. [What you need](#2-what-you-need)
-3. [The post office's address](#3-the-post-offices-address)
-4. [Set up the post office](#4-set-up-the-post-office)
-5. [Codes for the users](#5-codes-for-the-users)
-6. [Enroll each computer](#6-enroll-each-computer)
-7. [Set up the gateway](#7-set-up-the-gateway)
-8. [Try it](#8-try-it)
-9. [Keeping it running](#9-keeping-it-running)
-10. [What is not built yet](#10-what-is-not-built-yet)
+3. [Make the station](#3-make-the-station)
+4. [Your own account](#4-your-own-account)
+5. [Your users join](#5-your-users-join)
+6. [Mail with no radio, on the station's Wi-Fi](#6-mail-with-no-radio-on-the-stations-wi-fi)
+7. [Keeping it running](#7-keeping-it-running)
+8. [Mail to another station's users](#8-mail-to-another-stations-users)
+9. [Try it](#9-try-it)
+10. [Setting the station up by hand](#10-setting-the-station-up-by-hand)
 11. [What was tried](#11-what-was-tried)
+12. [What is not built yet](#12-what-is-not-built-yet)
 
 ---
 
 ## 1. What the station does
 
-**It carries mail between the post office's own users.** Each user has an address at the post
-office, such as `ana@field.n0call.org`. A user writes a message, calls the gateway, and the
-message waits at the post office. The recipient picks it up at their next call to the gateway.
+**It carries mail between the station's own users.** Each user has an address at the station's
+post office, such as `ana@field.n0call.org`. A user writes a message and calls the gateway, by
+radio or over the station's Wi-Fi. The message waits at the post office, and the recipient picks
+it up at their next call.
+
+**Users join without the Internet.** Each user gets a code from the operator, then joins in one
+of three ways: by radio through the station, on the station's Wi-Fi, or at the station's own
+computer. Each checks the post office's key against the fingerprint on the station's card.
 
 **The operator reads their own mail at the station** with no radio: the RadioPost client on the
-station's computer reaches the gateway on its *local link* ([the user's manual, *Your own mail at
-your gateway*](../manual/manual.md#your-own-mail-at-your-gateway)).
+station's computer reaches the gateway on its *local link*.
 
 **Station-to-station mail (P2P) works as always.** It needs no gateway and no post office at the
 time it is sent.
 
-**It does not reach the Internet.** Email to an ordinary address, and mail to users of another
-post office, waits at the post office with nowhere to go. Email from the Internet cannot arrive.
-
-**Each user's computer must reach the post office once**, over a local network or at the
-station, to enroll. After that, users need only the radio. Their credentials last 90 days and
-renew by radio (section 9).
+**It does not reach the Internet.** The station has no mail server, so email to an ordinary
+address cannot leave and email from the Internet cannot arrive. Mail for users of one other post
+office can go by radio, when the two operators set a radio link (section 8).
 
 ## 2. What you need
 
-**The station's computer.** A Linux computer is what this guide was run on: a laptop, a mini PC
-or a 64-bit Raspberry Pi. Windows and macOS have the same programs, untried for this.
+**The station's computer.** RadioPost Gateway runs on Windows, macOS and Linux: a laptop, a mini
+PC or a 64-bit Raspberry Pi. The station has run only on Linux so far.
 
 **The programs, downloaded while you still have the Internet.** From RadioPost's
-[releases](https://github.com/KK4ODA/RadioPost/releases):
-
-- RadioPost Gateway, the installer for your system;
-- RadioPost, the client, for the station's computer and for each user's computer;
-- the tools archive: `radiopost-tools-linux-x64.zip` (`linux-arm64` on a Raspberry Pi,
-  `windows-x64` or `macos-arm64` otherwise). It holds `radiopost-po`, the post office.
-
-And from [Aether's releases](https://github.com/KK4ODA/aether-hf/releases), Aether for the
-radio. Keep the installers and the manuals (each release has the PDF) on a USB stick.
+[releases](https://github.com/KK4ODA/RadioPost/releases), RadioPost Gateway for the station's
+computer, and RadioPost, the client, for the station's computer and for each user's computer. From
+[Aether's releases](https://github.com/KK4ODA/aether-hf/releases), Aether for the radio. Keep
+the installers and the manuals (each release has the PDF) on a USB stick.
 
 **A radio and Aether**, set up as [Aether's manual](https://github.com/KK4ODA/aether-hf/blob/master/docs/manual/manual.md)
 says, keying the radio itself (CAT, serial, VOX and so on), as for any gateway
-([running a gateway](gateway.md), §1).
+([running a gateway](gateway.md), §1). Aether and RadioPost Gateway read the band rules of the
+station's country from a rules file: the United States file is checked by KK4ODA, the United
+Kingdom file is a draft not yet checked by a local amateur. With no file for your country, choose
+safe mode: you then check every transmission yourself, and the gateway runs nothing on its own.
 
 **A name for the post office**, shaped like a domain: `field.n0call.org`, say. Users' addresses
 end in it. Nothing is published in DNS, so any name with a dot in it works. Choose one under a
 domain you own: no one else's post office will then ever use it.
 
-**A local network for enrolling**: a Wi-Fi router the station's computer and the users' computers
-join. Each computer needs it once. Users can also bring their computers to the station.
+**A Wi-Fi router**, if users will join or read mail on their own computers at the station. The
+station's computer and theirs join it; it need not reach the Internet. A station whose users all
+join by radio, or at the station's computer, needs none.
 
 **A correct clock.** Credentials have a start and an end, so every computer's clock must be right
 to within a few minutes. With no Internet to set the time, install
@@ -100,12 +105,197 @@ GPS and let it learn while you still have the Internet. Its downloads are on its
 [releases page](https://github.com/KK4ODA/Aether-Time/releases); the Windows installer is not
 code-signed yet, so SmartScreen may warn (**More info**, **Run anyway**).
 
-The station's Aether Time can then give the time to the users' computers on the local network:
+The station's Aether Time can then give the time to the users' computers on the station's Wi-Fi:
 tick **Settings**, **Time server for your network** in it, and point each user's computer at the
 station's address as its NTP server (Aether Time's README says how, Windows included). Set each
-user's clock before they enroll.
+user's clock before they join.
 
-## 3. The post office's address
+## 3. Make the station
+
+Set Aether up and running first. Then, on a RadioPost Gateway that is not set up yet:
+
+1. Open RadioPost Gateway. Beside **Set up the gateway**, click **Set up a station with no
+   Internet**.
+2. Fill in the four parts:
+   - **1. You**: **Your callsign**, **Your name** and **Your address**, the part before the `@`.
+   - **2. Your post office**: **Post office's name**, such as `field.n0call.org`, and **This
+     computer's name**, `radiopost-station.local` unless you change it. Users' credentials name
+     it, so it cannot change once they have joined. Keep a name that ends in `.local`: users'
+     computers then find the station by themselves (section 5). Two stations on one network need
+     different names.
+   - **3. The station**: **Gateway's callsign** (yours with an SSID, such as `N0CALL-10`),
+     **Country** and **Grid**.
+   - **4. The radio**: **Modem**, Aether's address as for any gateway. Tick **The modem does not
+     check the band rules: I do** only if that is so.
+
+   As you type your callsign, RadioPost suggests the rest from it; change what you like.
+3. Click **Make the station**. RadioPost makes the post office, registers the gateway with it and
+   starts answering.
+4. *The station is made* shows your own code, once. Keep the window open for section 4.
+
+**Start the station when this computer starts** is ticked when you make the station: the computer
+then starts RadioPost Gateway when you sign in, and it answers, so the station comes back by itself
+after a power cut. It is Setup's **Start with the computer**. Set the computer's account to sign
+in by itself, and set its sleep to **Never**: a computer that sleeps answers no calls.
+
+The post office listens on port 8770 of this computer, and the gateway's local link on port 8623,
+on every network it is on. On Windows, when asked whether RadioPost Gateway may use networks,
+allow **Private** networks only, and make the station's Wi-Fi a private one (**Settings**,
+**Network & Internet**, the network's **Properties**, **Private network**).
+
+## 4. Your own account
+
+Enroll your account in the RadioPost app on the station's computer, while *The station is made*
+is still open:
+
+1. In the app, on **Setup**, under *Enroll with your post office*, choose **I have a code**.
+2. Type the **Address**, **Callsign** and **Code** shown, and in **Post office (if not in DNS)**
+   the line the window gives.
+3. Click **Enroll**, and check that the app shows the same **Fingerprint** as the gateway's
+   window. Then click **Done** in the gateway's window.
+
+The fingerprint is sixteen characters in four groups, such as `3F2A 9C41 07BE D5E8`. Write it on
+the station's card (section 5): it is how every user knows they reached this post office and no
+other.
+
+The gateway's own credential is listed under your account. Your account is also the post office's
+operator's: the **Post office** view in your app is the station's desk, where you set its radio
+links (section 8) and see its **Mail out**.
+
+## 5. Your users join
+
+**The Users box** appears among the gateway's boxes once the station is made. **Show** opens it.
+For each user, type their name, callsign and the part of the address before the `@`, and click
+**Make a code**. A card shows the address, callsign, code, the post office's address and its
+fingerprint, with a blank line to write the station's Wi-Fi on. **Print** prints the card alone.
+The code works once, and is shown only on this card. Give the card by hand, never in a message by
+radio.
+
+Each user then joins in one of three ways.
+
+**By radio, through the station.** In the RadioPost app, **Getting started**, **By radio, through
+a station**: the address and post office, the user's callsign, the station's gateway callsign, one
+of its channels and the code from the card. **Call and apply** sends the application in an
+ordinary call, and the credential comes back in the same call. The code is proven, never sent, so
+a listener learns nothing that lets them join in the user's place. A user with no code can apply
+with the name on their licence; their application then waits in the Users box under
+**Applications waiting**, for you to **Approve** or **Decline**, and the user's **Check now** calls
+again to collect the answer. ([The user's manual, 5.6](../manual/manual.md#56-by-radio-through-a-station).)
+
+**On the station's Wi-Fi.** The user joins the station's Wi-Fi and, in **Getting started**,
+chooses **A station near me** and **Look for stations**. The station shows up by its post office
+and name, such as *field.n0call.org at radiopost-station.local*. The user types the fingerprint on
+the card, the address, callsign and code, and clicks **Enroll**. RadioPost keeps nothing unless the
+post office's key has the fingerprint typed: any computer on a network can claim to be a station,
+so the card decides. A station whose name does not end in `.local` is not listed; such a user
+chooses **I have a code** and types the station's address, as in 10.1.
+([The user's manual, 5.7](../manual/manual.md#57-a-station-near-me).)
+
+**At the station's computer**, for a user with no computer of their own. In the app's Setup, turn
+on **Share this computer** once: type a passcode for each account already on this computer, twice
+(six characters at least). The app then opens on *Who is using RadioPost?*, and each person signs
+in to their own account with its passcode, the operator included. **Add a user here** takes the
+new user's **Name**, **Callsign**, **Address**, **Code**, and a **Passcode** of their choosing. The
+account gets a key of its own, made on this computer, and its own address list; it reaches the
+gateway on its local link. **Sign out** hands the computer on; ten minutes with nothing clicked or
+typed signs out by itself. The passcode keeps one account from reading or sending as another in
+the program; it does not hide mail from someone who reads the computer's files directly. A
+forgotten passcode cannot be recovered: revoke that device and add the user again with a new code.
+
+In the Users box, **Accounts** lists each account and each device enrolled in it, with its
+credential's end. **Revoke**, once you confirm, stops a device at once, for example a lost laptop.
+
+## 6. Mail with no radio, on the station's Wi-Fi
+
+A user's laptop on the station's Wi-Fi, enrolled at its post office, calls the station's gateway
+over the network instead of the air. In the RadioPost app the user picks **Gateway** and types the
+gateway's callsign; the line under the call box says *N0CALL-10 is the station on this network:
+Call reaches it over the station's Wi-Fi, with no radio*. **Call** then carries an ordinary
+session: the gateway checks the user's credential, hands over their mail and takes what they send.
+One laptop at a time; a second is told the station is busy.
+
+Anyone on the Wi-Fi can reach the link, as anyone in range can call by radio, but mail moves only
+with a credential this post office issued. The Wi-Fi's password is what keeps strangers off it.
+
+## 7. Keeping it running
+
+**Credentials last 90 days.** In their last 30 days, a user's client renews during an ordinary
+gateway call, by radio or on the station's Wi-Fi, and every hour while it is open on the station's
+Wi-Fi. A credential that has run out renews for 30 days more when the user's computer reaches the
+post office on the station's Wi-Fi; by radio, the gateway refuses it, and the user applies again
+by radio with a new code (section 5). The gateway renews its own credential by itself.
+
+**Keep the clocks right.** A credential's dates are checked against each computer's clock. A
+station whose clock is off by days may find its credential refused, or a renewal not offered when
+it should be. Aether Time (section 2) keeps them right.
+
+**Back it up.** In the Users box, **Backups**: type a folder as a whole path, on a USB stick or a
+second disk (such as `D:\RadioPost backups`), and a passphrase of 12 characters or more, twice, and
+click **Save**. The station then writes a copy of itself, post office, accounts and mail included,
+once a day, and keeps the newest seven. **Back up now** writes one at once. Each backup is sealed
+with the passphrase: write it down and keep it with the stick, since without it a backup cannot be
+read.
+
+**Restoring.** On a new computer, install RadioPost Gateway and, beside **Set up the gateway**,
+click **Restore a station from a backup**, choose the `.rpbackup` file and type its passphrase. The
+station comes back with the same post office, fingerprint, accounts and mail. Users enrolled before
+then reach it as before, once **This computer's name** points to the new computer: a `.local` name
+does so by itself. Set the **Backups** folder and passphrase again: they are not in the backup.
+
+**What the operator sees.** The desk's **Mail out** lists no mail for the station's own users,
+since they read it by radio. Mail for other domains waits there until a radio link carries it
+(section 8) or you drop it.
+
+**What fails and does no harm.** Update checks, lookups of other post offices in DNS, and the
+clients' renewals over the Internet each fail and say so. Nothing waits on them.
+
+## 8. Mail to another station's users
+
+Two stations with no Internet can carry mail between their users by radio. The two operators
+first trade, by voice or on paper, each post office's name, its key's fingerprint and its
+gateway's callsign and windows. Then each sets, at the desk in their own app:
+
+1. On the **Post offices** tab, the other post office's name and its key's fingerprint, then
+   **Know by fingerprint**. Its key is kept only when it comes on the air with that fingerprint.
+2. Under **Settings**, **Radio links**: the other post office's name, this station's gateway,
+   which makes the call, the other station's gateway, which answers, and that gateway's dial and
+   window. Then **Save link**.
+
+Mail for the other station's users waits 15 minutes in **Mail out**, then goes when this station's
+gateway calls the other's in one of its windows. The gateway calls in every window, to collect
+too, and one call carries mail both ways. If the Internet comes back first, the first road to
+deliver wins and the other copy is dropped. One hop only: a third station's users are not reached
+through the second. The [server guide, 13.1 and 13.3](post-office.md#133-a-radio-link-to-another-post-office)
+has the details, and [case 10](../offline/offline-cases.md#case-10-two-post-offices-with-no-internet-linked-by-radio)
+the picture. The link has run only in automated tests, with networking switched off; it has not
+been on the air.
+
+## 9. Try it
+
+Before you need the station, send mail both ways:
+
+1. On a user's station, write a message to the operator and call the gateway, `N0CALL-10`, by
+   radio. Users call it by its callsign: with no Internet, their client has no gateway list.
+2. On the station's computer, in the operator's RadioPost client, call `N0CALL-10`. The call goes
+   over the local link, with no radio, and the message arrives.
+3. Reply. The user calls the gateway again and picks up the reply.
+4. On a laptop on the station's Wi-Fi, call the gateway with no radio (section 6).
+5. Switch the station's computer off and on, and do it again. The station comes back by itself.
+6. Restore a backup on a spare computer (section 7), with the first one switched off.
+
+## 10. Setting the station up by hand
+
+Before RadioPost Gateway had **Set up a station with no Internet**, an off-grid station was made by
+hand: the post office (`radiopost-po`, in the tools archive) as a program of its own, beside a
+gateway that is told where it is. The steps stay here for an operator who wants the post office
+apart from the gateway, on a computer with no screen, say. Section 3 is simpler and is what the
+rest of this guide describes; a station made by hand has no Users box, no backups to a folder and
+no **A station near me**.
+
+The tools archive is `radiopost-tools-linux-x64.zip` (`linux-arm64` on a Raspberry Pi,
+`windows-x64` or `macos-arm64` otherwise), on the same releases page.
+
+### 10.1 The post office's address
 
 The post office answers at one address, its *base URL*. Every computer that enrolls, and the
 gateway, sign that exact address. If it changes, nothing that signed it works there any more: each
@@ -151,9 +341,9 @@ again later.
 > whose Wi-Fi drops, or a router that is switched off, takes it away, and the gateway can no
 > longer reach its own post office.
 
-## 4. Set up the post office
+### 10.2 Set up the post office
 
-These steps are for Linux, typed in a terminal on the station's computer. Put your own name for
+These steps are for Linux, and were run on Linux with a simulated channel, typed in a terminal on the station's computer. Put your own name for
 the post office, your callsign and your address in place of `field.n0call.org`, `N0CALL` and
 `n0call@field.n0call.org`. `--country` is where the station operates, two letters.
 
@@ -176,7 +366,9 @@ the post office, your callsign and your address in place of `field.n0call.org`, 
    It makes the post office's key (`key.hex`), its settings and an empty list of accounts. It
    prints DNS records to publish: there is nothing to publish, so leave them. `--listen 0.0.0.0`
    lets the users' computers reach it over the local network; without it, only the station's own
-   programs can.
+   programs can. Then add `"mail_server": false` to `/var/lib/radiopost/config.json`, before
+   the last `}` and after a comma, so that the post office keeps no copies for a mail server it
+   does not have (section 7). This line was not part of the run in section 11.
 
 3. **Start it with the computer.** Write this file as `/etc/systemd/system/radiopost-po.service`
    (for example with `sudo nano`):
@@ -220,7 +412,7 @@ the post office, your callsign and your address in place of `field.n0call.org`, 
    sudo ufw allow from 192.168.1.0/24 to any port 8770 proto tcp
    ```
 
-### On Windows
+**On Windows.**
 
 None of the Windows steps has been run. The programs are the same ones, built for Windows, and
 RadioPost's client and RadioPost Gateway are in use on Windows; the post office has never run
@@ -233,7 +425,7 @@ step says so.
    `C:\Users\<you>\RadioPost-PO`.
 
 2. **Name the station for itself.** Add the line `127.0.0.1 radiopost-station` to the station's
-   own hosts file, as section 3 says for a user's Windows computer. In Notepad's **Open** box,
+   own hosts file, as 10.1 says for a user's Windows computer. In Notepad's **Open** box,
    choose **All files**: the file `hosts` has no extension and does not show otherwise.
 
 3. **Make the post office:**
@@ -284,7 +476,7 @@ step says so.
 7. **Keep the computer awake.** In **Settings**, **System**, **Power**, set sleep to **Never**,
    on battery and plugged in. A computer that sleeps answers no calls.
 
-## 5. Codes for the users
+### 10.3 Codes for the users
 
 Each user enrolls with a one-time code, good for a week. Make one for yourself first: your account
 is the post office's operator's, and the gateway registers through it.
@@ -324,15 +516,13 @@ the post office is not running.
 Give each code to its user by hand or by voice, never in a message by radio. `--send` and
 `--receive` let the account send and receive mail.
 
-## 6. Enroll each computer
+### 10.4 Enroll each computer
 
-On each computer, with its hosts line in place (section 3) and its clock right:
+On each computer, with its hosts line in place (10.1) and its clock right:
 
-1. Open RadioPost. Its **Getting started** looks the post office up in DNS, which this post office
-   is not in: click **Set up later**.
-2. Open **Setup**, the box **Enroll with your post office**. Type the **Address**, the
-   **Callsign** and the **Code**, and in **Post office (if not in DNS)** the base URL:
-   `http://radiopost-station:8770/rp/v1`.
+1. Open RadioPost. On **Setup**, under *Enroll with your post office*, choose **I have a code**.
+2. Type the **Address**, the **Callsign** and the **Code**, and in **Post office (if not in DNS)**
+   the base URL: `http://radiopost-station:8770/rp/v1`.
 3. Click **Enroll**.
 
 The client says it enrolled, and that it trusts the post office's key *from its info document …
@@ -348,7 +538,7 @@ With the command-line client the same is:
 radiopost enroll --address ana@field.n0call.org --operator N1ANA --code CXFL-9F8B --post-office http://radiopost-station:8770/rp/v1
 ```
 
-## 7. Set up the gateway
+### 10.5 Set up the gateway
 
 Install RadioPost Gateway on the station's computer and follow [running a gateway](gateway.md),
 §2, with these changes:
@@ -358,12 +548,12 @@ Install RadioPost Gateway on the station's computer and follow [running a gatewa
 - **Step 3, post offices**, before you register: **Domain** `field.n0call.org`, **API address**
   `http://radiopost-station:8770/rp/v1`, then **Save**. DNS does not know this post office, so the
   gateway must be told where it is.
-- **Step 2, register**, with your own account (the operator's, enrolled in section 6).
+- **Step 2, register**, with your own account (the operator's, enrolled in 10.4).
 - Copies placed ahead are not needed: the gateway always reaches its post office.
 
-**Aether's rules.** In the United States, Aether checks the band rules as for any gateway. Its
-only other profile is *None*: elsewhere, set **Rules** to *None* in Aether's Setup step 1 and
-check every transmission yourself, as your licence requires.
+**The rules.** Aether and the gateway read the rules of the station's country from a rules file
+(section 2). With none for your country, choose safe mode in Aether's Setup step 1 and check
+every transmission yourself, as your licence requires.
 
 With the command line (for this guide it was run with the simulated channel as the modem, not Aether):
 
@@ -377,84 +567,33 @@ radiopost-gateway serve
 `register` says *N0CALL-1 registered with field.n0call.org's post office*, and `serve` says
 *field.n0call.org's post office: keys and revocations kept*.
 
-## 8. Try it
-
-Before you need the station, send mail both ways:
-
-1. On a user's station, write a message to the operator and call the gateway, `N0CALL-1`, by
-   radio. Users call it by its callsign: with no Internet, their client has no gateway list.
-2. On the station's computer, in the operator's RadioPost client, call `N0CALL-1`. The call goes
-   over the local link, with no radio, and the message arrives.
-3. Reply. The user calls the gateway again and picks up the reply.
-4. Switch the station's computer off and on, and do it again. The post office and the gateway
-   come back by themselves.
-
-## 9. Keeping it running
-
-**Credentials last 90 days.** In their last 30 days, a user's client asks for a new one during an
-ordinary gateway call, and the post office gives it by radio. Someone who makes no gateway call in
-those 30 days needs a new code and must enroll again (sections 5 and 6), over the local network or
-at the station. The gateway renews its own credential from the post office by itself.
-
-**Keep the clocks right.** A credential's dates are checked against each computer's clock. A
-station whose clock is off by days may find its credential refused, or a renewal not offered when
-it should be. Aether Time (section 2) keeps them right.
-
-**Back it up.** The post office writes a backup each day to `/var/lib/radiopost/backups/`
-(`RadioPost-PO\data\backups\` on Windows). Copy that folder and `key.hex` beside it to a USB
-stick now and then, and keep the stick
-apart from the computer. `key.hex` is the post office's identity: with it lost, every user must
-enroll again with a new post office.
-
-**What the operator sees.** The desk in the operator's client (the user's manual, Part 4) reaches
-the post office through `radiopost-station` too. Its **Mail out** fills with a copy of each
-message: the post office means to put each one in the user's mail-server mailbox as well, and
-there is no mail server. Those copies never go anywhere, and the radio mail is not affected.
-
-**What fails and does no harm.** Update checks, lookups of other post offices, and the client's
-Internet renewal attempts each fail and say so. Nothing waits on them.
-
-## 10. What is not built yet
-
-These would make the station simpler or sturdier. None is needed for the steps above.
-
-- **One address only.** The post office takes one base URL, and every client signs it. With a
-  second address for the station's own programs (or the gateway reaching its post office by the
-  local link), the hosts files of section 3 would not be needed.
-- **Getting started takes no address.** It finds the post office in DNS only, so offline users
-  enroll from Setup.
-- **No mail-server-free setting.** A post office with no mail server still queues a mail-server
-  copy of each message in **Mail out** (section 9).
-- **No installer for this station.** `radiopost-po install` sets up a public server with a mail
-  server and DNS. The steps here are by hand, and on Windows the post office has no service of its own:
-  it runs from a scheduled task.
-- **Mail to another station's users goes only in a window.** Two such stations know each other's
-  post office by the fingerprint of its key ([server guide, 13.1](post-office.md#131-a-post-office-with-no-internet))
-  and set a radio link ([server guide, 13.3](post-office.md#133-a-radio-link-to-another-post-office)).
-  Mail for the other station's users waits 15 minutes in **Mail out**, then goes when this station's
-  gateway calls the other's in its window; one call carries mail both ways. One hop only: a third
-  station's users are not reached through the second.
-- **No enrollment by radio.** A user who makes no gateway call in their credential's last 30 days
-  must reach the station's network, or the station, to enroll again.
-
 ## 11. What was tried
 
-On 2026-12-24, with RadioPost 0.1.0-beta.79 built on Linux, in a network namespace with no route
-to the Internet (a check fetch of `github.com` failed). The radio was RadioPost's simulated
-channel (`rpmi-loopback`) between the gateway and one user.
+**Station mode (sections 3 to 9).** RadioPost's automated tests run the station on Linux with a
+simulated radio channel: making it, enrolling, renewing and refusing a revoked device (design 10's
+M1 to M5); its window, with real panels and the real client, from **Set up a station with no
+Internet** to a user's mail (W1 to W14 of `tools/station_check.mjs`); backups and restoring (B1 to
+B6); **A station near me** (L1 to L5); the local link on the Wi-Fi (N1 to N4); accounts at the
+station's computer (A2 to A5, A7); joining by radio (end to end over a simulated radio, and the
+conformance test G-11); and the radio link between two stations (L1 and L2, with networking
+switched off). None of it has run on the air, on Windows or on macOS.
+
+**By hand (section 10).** On 2026-12-24, with RadioPost 0.1.0-beta.79 built on Linux, in a network
+namespace with no route to the Internet (a check fetch of `github.com` failed). The radio was
+RadioPost's simulated channel (`rpmi-loopback`) between the gateway and one user.
 
 | Step | Run |
 |---|---|
-| Section 4: `init` with a LAN address, with `127.0.0.1`, and with a name; `serve`; the info document read | Yes, Linux. The systemd unit and `ufw` rule were not run. |
-| Section 5: codes for the operator and a user | Yes |
-| Section 6: two clients enrolled by typed address, the key trusted from the info document | Yes, command-line client. The app's Setup form was not used. |
-| A client enrolling at another address for the same post office | Refused (*signature-invalid*), as section 3 says |
-| Section 7: gateway made, its post office named, registered, answering | Yes, command line, country `US` and `FI`. With the simulated channel, not Aether. |
-| Section 8: a message by radio to the operator, picked up on the local link, a reply picked up by radio | Yes |
-| Section 8: post office and gateway stopped and started again, mail sent again | Yes |
-| Section 9: renewal by radio | Not run here. RadioPost's automated tests cover it (the client's and the gateway's). |
+| 10.2: `init` with a LAN address, with `127.0.0.1`, and with a name; `serve`; the info document read | Yes, Linux. The systemd unit, the `ufw` rule and `"mail_server": false` were not run. |
+| 10.3: codes for the operator and a user | Yes |
+| 10.4: two clients enrolled by typed address, the key trusted from the info document | Yes, command-line client. The app's form was not used. |
+| A client enrolling at another address for the same post office | Refused (*signature-invalid*), as 10.1 says |
+| 10.5: gateway made, its post office named, registered, answering | Yes, command line, country `US` and `FI`. With the simulated channel, not Aether. |
+| Section 9's first three steps: a message by radio to the operator, picked up on the local link, a reply picked up by radio | Yes |
+| Post office and gateway stopped and started again, mail sent again | Yes |
+| Renewal by radio | Not run here. RadioPost's automated tests cover it (the client's and the gateway's). |
 | Aether, a radio, the air | Not run |
-| Windows: every step of section 4's *On Windows*, the codes on Windows, the client and the gateway enrolled and registered there | Not run. Checked against the code only: the commands and their options are the ones the Linux run used, and nothing in the post office is Linux-only but setting file permissions. Wine 9.0 would not start in the test container, so the Windows program was not run under it either. |
+| Windows: every step of 10.2's *On Windows*, the codes on Windows, the client and the gateway enrolled and registered there | Not run. Checked against the code only: the commands and their options are the ones the Linux run used, and nothing in the post office is Linux-only but setting file permissions. Wine 9.0 would not start in the test container, so the Windows program was not run under it either. |
 | macOS | Not run |
 | Aether Time setting the clocks and serving them on the local network | Not run with this station. Section 2 follows Aether Time's README. |
 | The operator's desk over the local network | Not run |
@@ -463,12 +602,25 @@ One thing was seen that the guide does not cover: on the simulated channel, a ca
 than a second after a local-link session ended went unanswered, and the same call two seconds
 later was answered. On the air a call's tries are seconds apart, so it should not show there.
 
+## 12. What is not built yet
+
+- **No ordinary email.** The station has no mail server; mail reaches only its own users, and one
+  other post office's over a radio link.
+- **One hop only.** A radio link reaches the users of the post office at its other end, not those
+  of a third.
+- **A credential that ran out does not renew by radio.** It renews on the station's Wi-Fi for 30
+  days; by radio the user applies again.
+- **One address.** The post office takes one base URL, and every client signs it. **This
+  computer's name** cannot change once users have joined; a restored station keeps it.
+- **One laptop at a time** on the local link over the Wi-Fi.
+
 ---
 
 ## Change log
 
 | Version | Date | Changes |
 |---|---|---|
+| 0.7.0 | 2026-12-25 | Rewritten to lead with station mode in RadioPost Gateway (**Set up a station with no Internet**, the Users box and its card, joining by radio, on the Wi-Fi as **A station near me** or at the station's computer with **Share this computer**, the local link on the Wi-Fi, backups and restoring, **Start with the computer**), the radio link to another station, and case 8's picture. The setup by hand is section 10, its Windows steps still marked not run; `"mail_server": false` added to it. Rules files and safe mode in place of Aether's *None*. What was tried lists station mode's automated tests. |
 | 0.6.0 | 2026-12-25 | Section 10: mail to another station's users goes by radio in the partner gateway's window, both ways in one call; one hop only. |
 | 0.5.0 | 2026-12-25 | Section 10: a radio link to another station's post office can be set; mail for its users waits at the gateway until the session between the gateways is built. |
 | 0.4.0 | 2026-12-25 | Section 10: two stations can know each other's post office by the fingerprint of its key; the radio link for their mail is not built yet. |

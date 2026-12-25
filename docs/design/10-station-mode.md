@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| **Status** | Accepted (the author, 2026-12-24); being built |
-| **Version** | 0.7.0 |
-| **Updated** | 2026-12-24 |
+| **Status** | Accepted and built |
+| **Version** | 0.8.0 |
+| **Updated** | 2026-12-25 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | **Follows** | [Enrolling by radio](09-enrolling-by-radio.md); [RP-5](../../spec/rp-0005-post-office-api.md) §1, §3, §6.4, §7; the off-grid post office proposal (2026-12-24) |
@@ -393,3 +393,4 @@ macOS are not run.
 | 0.6.0 | 2026-12-24 | The local link on the station's Wi-Fi: port 8623 on every interface while the station runs, found from the post office's base URL (§11); criteria N1 to N5 and W13 (§12), fixed before the build. |
 | 0.6.1 | 2026-12-24 | §11, §12 as built: a `.local` name is this network's whatever address it gives (N5 amended in the build: the test machine's address is TEST-NET, not private); a `.local` name resolves off loopback where it can, and its post office is asked with no web proxy; the link names its callsign once the radio modem is open. N1 to N5 and W13 pass and fail on planted faults. |
 | 0.7.0 | 2026-12-24 | Accounts at the station's computer: **Share this computer**, a sealed device key and a passcode for each account, **Add a user here** with a key of its own (§13); criteria A1 to A9 and W14 (§14), fixed before the build. |
+| 0.8.0 | 2026-12-25 | Status: built, steps 1 to 7 (§1 to §14). The pass criteria are met in automated tests (M1 to M5, W1 to W14, B1 to B6, L1 to L5, N1 to N4, A2 to A5, A7); the station's window has not yet been run on Windows by a person. |
