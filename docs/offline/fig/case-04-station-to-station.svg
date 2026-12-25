@@ -14,7 +14,7 @@
 <text xml:space="preserve" x="500.0" y="133.0" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="600" fill="#c2410c" text-anchor="middle" paint-order="stroke" stroke="#ffffff" stroke-width="5" stroke-linejoin="round">signed, never encrypted</text>
 <rect x="405.0" y="250.0" width="190.0" height="64.0" rx="10" fill="#ecfdf5" stroke="#047857" stroke-width="1.5"/>
 <text xml:space="preserve" x="500.0" y="278.0" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#1e293b" text-anchor="middle">Their post offices</text>
-<text xml:space="preserve" x="500.0" y="299.0" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12" font-weight="400" fill="#475569" text-anchor="middle">later, when online</text>
+<text xml:space="preserve" x="500.0" y="299.0" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12" font-weight="400" fill="#475569" text-anchor="middle">later, with the Internet</text>
 <path d="M 180.0 180.0 L 180.0 282.0 L 405.0 282.0" fill="none" stroke="#334155" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#ah-internet)"/>
 <text xml:space="preserve" x="306.9" y="274.0" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="600" fill="#334155" text-anchor="middle" paint-order="stroke" stroke="#ffffff" stroke-width="5" stroke-linejoin="round">session report</text>
 <path d="M 820.0 180.0 L 820.0 282.0 L 595.0 282.0" fill="none" stroke="#334155" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#ah-internet)"/>

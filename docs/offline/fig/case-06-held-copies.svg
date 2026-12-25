@@ -41,5 +41,5 @@
 <path d="M 24.0 540.0 L 62.0 540.0" fill="none" stroke="#334155" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round"/>
 <text xml:space="preserve" x="70.0" y="544.0" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#475569" text-anchor="start">Internet</text>
 <path d="M 159.2 540.0 L 197.2 540.0" fill="none" stroke="#b91c1c" stroke-width="2.0" stroke-dasharray="5 4" stroke-linecap="round" stroke-linejoin="round"/>
-<text xml:space="preserve" x="205.2" y="544.0" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#475569" text-anchor="start">Cut</text>
+<text xml:space="preserve" x="205.2" y="544.0" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#475569" text-anchor="start">Internet cut</text>
 </svg>

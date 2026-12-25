@@ -26,7 +26,7 @@ The pictures use made-up names only: Ana (N0CALL) and Ben (N3CALL) are users, N1
 N2CALL-5 are gateways, and north.example and south.example are post offices. The colours follow the
 manual: blue for a user, orange for a gateway, green for a post office, purple for ordinary email,
 red for what is broken. A dashed orange line is radio, a solid dark line is the Internet, a dashed
-red line is a cut.
+red line is an Internet cut.
 
 ## Evidence words
 
@@ -51,27 +51,27 @@ Evidence: on the air. The author's mobile and portable stations, with no Interne
 received mail through the author's gateway on 80 m and 40 m since November 2026, and testers have
 done the same.
 
-Limits: a gateway that is online must be in radio range. When none is, one of the next cases
+Limits: a gateway that has the Internet must be in radio range. When none is, one of the next cases
 applies.
 
 ## Case 2. The gateway loses its Internet
 
 ![Case 2](fig/case-02-gateway-cut.svg)
 
-A gateway that loses its line keeps serving the users who call it.
+A gateway that loses the Internet keeps serving the users who call it.
 
 - The post office places copies of each user's new mail ahead of time at the gateways the user
-  named as usual ones. The gateway fetches them while it is online.
-- Once cut off, the gateway still hands those copies to the user by radio.
-- It keeps the mail the user sends in its queue, and reports it to the post office when the line
-  comes back.
+  named as usual ones. The gateway fetches them while it has the Internet.
+- With no Internet, the gateway still hands those copies to the user by radio.
+- It keeps the mail the user sends in its queue, and reports it to the post office when the
+  Internet comes back.
 - A message from one local user to another is delivered in place, without waiting for the
   Internet.
 
 Evidence: automated tests (the gateway, post office and client run together, and the session
 replays in the test vectors). No on-air record yet.
 
-Limits: only mail that reached the post office before the cut, and only at the user's usual
+Limits: only mail that reached the post office before the Internet went down, and only at the user's usual
 gateways. Copies are kept about seven days within a size limit, and large attachments are not
 copied ahead. The user names usual gateways beforehand, in the client's Setup. The gateway's
 operator can read their own mail at the gateway over the station's local link.
@@ -82,12 +82,12 @@ See the manual, section 21, and RP-5 §5.8, RP-7 §4.4.
 
 ![Case 3](fig/case-03-forwarding.svg)
 
-A gateway that has been cut off for a while can hand its mail to a partner gateway that is still
-online, by radio, during agreed windows.
+A gateway that has had no Internet for a while can hand its mail to a partner gateway that has
+the Internet, by radio, during agreed windows.
 
-- The post office notices the cut gateway, and places copies of its users' mail at the partner
+- The post office notices the gateway with no Internet, and places copies of its users' mail at the partner
   instead.
-- The cut gateway calls its partner in a window. It hands over the mail its users sent and collects
+- The gateway with no Internet calls its partner in a window. It hands over the mail its users sent and collects
   the copies placed for them.
 - The partner reports the mail to the post office, which sends it on.
 
@@ -125,7 +125,7 @@ A second server at another hosting company keeps a fresh copy of the post office
 
 - Every hour the standby fetches a sealed copy of the post office's files, and every night a copy of
   its mailboxes. For accounts the operator chooses, it also keeps recent mail every hour.
-- If the main server is gone, the operator runs the take-over command on the standby and points DNS
+- If the main server stops, the operator runs the take-over command on the standby and points DNS
   at it.
 - Users and gateways change nothing: the standby has the same key, addresses and credentials.
 
@@ -164,14 +164,15 @@ See the server guide, section 13.2, and design document 14.
 
 ![Case 7](fig/case-07-intermittent.svg)
 
-Storms and outages cut the line for hours, then it returns. RadioPost waits.
+Storms and attacks take the Internet down for hours, then it returns. RadioPost waits.
 
-- The post office's **Mail out** retries every 20 seconds. When the line returns, each waiting
+- The post office's **Mail out** retries every 20 seconds. When the Internet returns, each waiting
   message goes once.
 - The operator can hold, retry or drop any message from the desk. A message nobody holds is given up
   after three days.
 - A credential lasts 90 days and renews by itself in the last 30, over the Internet or
-  through any online gateway. One that expired during an outage still renews for 30 more days.
+  through any gateway that has the Internet. One that expired while the Internet was down still
+  renews for 30 more days.
 
 Evidence: automated tests only. Real cuts of hours have not been run.
 
@@ -223,7 +224,7 @@ on the air.
 
 See the manual, section 5.6, and design document 9.
 
-## Case 10. Two cut-off post offices linked by radio
+## Case 10. Two post offices with no Internet linked by radio
 
 ![Case 10](fig/case-10-post-office-link.svg)
 
@@ -258,7 +259,7 @@ See the server guide, section 13.3, and the manual, Settings, Radio links.
 | 7 | Intermittent Internet: mail waits, credentials renew | Automated tests | Hold, retry or drop if needed |
 | 8 | Post office on one computer, no Internet | Automated tests (Linux) | Set up the station |
 | 9 | Joining by radio | Automated tests | Code or approval |
-| 10 | Two cut-off post offices linked by radio | Automated tests | Link set at both desks |
+| 10 | Two post offices with no Internet, linked by radio | Automated tests | Link set at both desks |
 
 Two cases have run on the air and one on real servers. The other seven are built and pass their
 tests, and each waits for its first real use.

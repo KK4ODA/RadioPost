@@ -100,7 +100,7 @@ def legend(f: Fig, y: float, kinds: list[str]) -> None:
     words = {
         "radio": "Over the air",
         "internet": "Internet",
-        "fail": "Cut",
+        "fail": "Internet cut",
         "local": "On one computer or its Wi-Fi",
         "smtp": "Ordinary email",
     }
@@ -224,7 +224,7 @@ def case_gateway_cut() -> None:
         f,
         576,
         [
-            "A dead post office looks the same to a gateway as a cut Internet line: "
+            "A dead post office looks the same to a gateway as an Internet cut: "
             "it queues and reports later either way.",
         ],
     )
@@ -240,13 +240,13 @@ def case_forwarding() -> None:
         W,
         560,
         "Case 3. A whole area loses the Internet: gateways forward by radio",
-        "The cut-off gateway hands its queue to a partner that still has the Internet, "
+        "The gateway with no Internet hands its queue to a partner that has the Internet, "
         "in a window.",
     )
-    zone(f, (20, 80, 430, 370), "Cut-off area")
+    zone(f, (20, 80, 430, 370), "Area with no Internet")
     zone(f, (520, 80, 460, 370), "An area with the Internet")
     ana = node(f, (50, 340), "client", ANA, ["at a shelter"], w=160, h=60)
-    gwb = node(f, (250, 200), "gateway", GW_B, ["cut off"], w=170, h=60, icon="antenna")
+    gwb = node(f, (250, 200), "gateway", GW_B, ["no Internet"], w=170, h=60, icon="antenna")
     gwa = node(f, (560, 200), "gateway", GW_A, ["its partner"], w=170, h=60, icon="antenna")
     po = node(f, (780, 110), "po", "Ana's post office", [HOME], w=190, h=60, icon="server")
     rel = ordinary(f, 790, 330)
@@ -260,8 +260,8 @@ def case_forwarding() -> None:
     f.link([(gwa[0], 244), (gwb[2], 244)], "radio", label="replies come back", dy=24)
     f.link([mid_right(gwa), (760, 230), (760, 140), mid_left(po)], "internet", both=True)
     f.link([mid_bottom(po), mid_top(rel)], "smtp", both=True)
-    f.cross(150, 110)
-    f.text(172, 115, "no Internet here", size=12.5, weight=600, color=MUTED)
+    f.cross(205, 135)
+    f.text(227, 140, "no Internet here", size=12.5, weight=600, color=MUTED)
     foot(
         f,
         490,
@@ -269,7 +269,7 @@ def case_forwarding() -> None:
             "Each message keeps its author's signature: the partner can carry it "
             "but cannot change it. "
             "The post office",
-            "names the partner for mail coming in, so replies find the cut-off area.",
+            "names the partner for mail coming in, so replies find the area with no Internet.",
         ],
     )
     legend(f, 546, ["radio", "internet", "smtp"])
@@ -300,7 +300,7 @@ def case_p2p() -> None:
         (405, 250),
         "po",
         "Their post offices",
-        ["later, when online"],
+        ["later, with the Internet"],
         w=190,
         h=64,
         icon="server",
@@ -464,7 +464,7 @@ def case_intermittent() -> None:
         W,
         520,
         "Case 7. The Internet comes and goes: mail waits, credentials renew",
-        "Mail out waits for the line; a credential that lapsed during the outage still renews.",
+        "Mail out waits for the Internet; a credential that lapsed while it was down still renews.",
     )
     # Mail out
     f.panel(20, 74, 960, 150, "Mail out at the post office")
@@ -488,7 +488,7 @@ def case_intermittent() -> None:
         170,
         90,
         "mail",
-        title="The world",
+        title="Other mail servers",
         rows=["ordinary email"],
         center=True,
         size=12,
@@ -498,7 +498,7 @@ def case_intermittent() -> None:
         620,
         124,
         [
-            "After a cut of hours, when the line returns,",
+            "When the Internet returns after hours,",
             "each waiting message goes once.",
             "The operator can Hold, Retry or Drop any message;",
             "an unheld one is given up after 3 days.",
@@ -698,7 +698,7 @@ def case_link() -> None:
     f = Fig(
         W,
         560,
-        "Case 10. Two cut-off post offices exchange mail by radio",
+        "Case 10. Two post offices with no Internet exchange mail by radio",
         "Mail for the other post office tries the Internet first, then goes by radio in the "
         "partner's window.",
     )
