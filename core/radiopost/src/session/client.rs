@@ -90,9 +90,15 @@ pub struct OfficeLink {
 }
 
 /// [`OfficeLink`]'s delivery into the gateway's own post office: the record checked, the message,
-/// its air form.
+/// its air form, and the partner's post office keys the session holds (those it came with and
+/// those kept from `WELCOME`), which the post office checks the record with too.
 pub type Deliver = Box<
-    dyn FnMut(&forwarding::Checked, &crate::message::Message, &[u8]) -> Result<(), ErrorCode>
+    dyn FnMut(
+            &forwarding::Checked,
+            &crate::message::Message,
+            &[u8],
+            &[[u8; 32]],
+        ) -> Result<(), ErrorCode>
         + Send,
 >;
 
@@ -705,7 +711,15 @@ impl Client {
                 })
                 .and_then(|checked| {
                     forwarding::check_link_message(&message, &checked.statement, &link.domains)?;
-                    (link.deliver)(&checked, &message, &air)
+                    let held: Vec<[u8; 32]> = f
+                        .trust
+                        .keys
+                        .get(&link.partner_domain.to_ascii_lowercase())
+                        .into_iter()
+                        .flatten()
+                        .map(|k| k.public)
+                        .collect();
+                    (link.deliver)(&checked, &message, &air, &held)
                 }),
             _ => Err(ErrorCode::Internal),
         };

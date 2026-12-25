@@ -455,6 +455,8 @@ pub struct Station {
     store: Shared,
     /// Whether it last reached its own post office, and when it asked (RP-7 §1).
     reached: Option<(Instant, bool)>,
+    /// When it calls its post office's partners (RP-7 §4.5).
+    links: crate::office_link::LinkCaller,
 }
 
 fn read(path: &Path) -> Result<String, String> {
@@ -540,6 +542,7 @@ impl Station {
             held,
             store: Shared::open(dir),
             reached: None,
+            links: crate::office_link::LinkCaller::default(),
         })
     }
 
@@ -770,6 +773,44 @@ impl Station {
 
     /// The forwarding sessions it answers (RP-7 §2): its partners' alone, each from its own store.
     /// It reaches the Internet (`WELCOME` `online`) when it can log in at its own post office now.
+    /// Where its own post office's API is, and the account it logs in with: where links' mail
+    /// goes, asked with its gateway token.
+    fn own_office(&self) -> Option<(String, Arc<Account>)> {
+        let own = self.credential().map(|b| b.domain())?;
+        let url = crate::upkeep::api_of(&self.settings, &self.store, &own)?;
+        Some((url, self.account.clone()))
+    }
+
+    /// The stores of its post office's radio links, by the calling gateway's callsign (RP-7
+    /// §4.5): a caller that is no link's partner is refused.
+    fn office_links(&self, at: u64) -> Partners {
+        let office = self.own_office();
+        let store = self.store.clone();
+        let callsign = self.settings.callsign.clone();
+        Box::new(
+            move |caller: &str| -> Result<Box<dyn Upstream + Send>, ErrorCode> {
+                let link = store
+                    .lock()
+                    .office_links
+                    .iter()
+                    .find(|(_, l)| l.partner.eq_ignore_ascii_case(caller))
+                    .map(|(d, l)| (d.clone(), l.clone()));
+                let Some((domain, link)) = link else {
+                    return Err(ErrorCode::RefusedByPolicy);
+                };
+                let (url, account) = office.clone().ok_or(ErrorCode::PostOfficeUnreachable)?;
+                let office = upstream::Http::new(&url, account, Arc::new(Mutex::new(None)));
+                Ok(Box::new(crate::office_link::LinkStore::new(
+                    Box::new(office),
+                    store.clone(),
+                    (&domain, &link),
+                    &callsign,
+                    at,
+                )))
+            },
+        )
+    }
+
     fn partners(&self, at: u64) -> Partners {
         let settings = self.settings.clone();
         let store = self.store.clone();
@@ -2253,6 +2294,48 @@ fn calls_between_sessions(
     if let Some(partner) = asked {
         call(&partner, true, "to forward the queue", tell);
     }
+    // its post office's links: in every one of a partner's windows (RP-7 §4.5)
+    if auto {
+        let links = station.store.lock().office_links.clone();
+        if let Some(due) = station.links.due(&links, now(), busy) {
+            tell(&format!(
+                "calling {} in its window, the link with {}",
+                due.partner, due.domain
+            ));
+            monitor.calling(&due.partner);
+            others.hold(None);
+            let result = on_partners_dial(
+                station,
+                modem,
+                (&due.partner, Some(due.dial_hz)),
+                monitor,
+                &mut |station, modem| link_here(station, modem, &due, monitor),
+            );
+            others.release(None, tell);
+            let through = result.is_ok();
+            let over = match result {
+                Ok((line, over)) => {
+                    tell(&line);
+                    over
+                }
+                Err(over) => {
+                    tell(&format!(
+                        "the call to {} failed: {}",
+                        due.partner,
+                        over.said()
+                    ));
+                    over
+                }
+            };
+            monitor.end(&over);
+            if modem.outside.is_none() {
+                monitor.set_state("listening", None);
+            } else {
+                monitor.set_state("outside", modem.outside.clone());
+            }
+            station.links.called(&due.domain, through);
+        }
+    }
 }
 
 /// The loop stopped as the operator asked.
@@ -2476,7 +2559,8 @@ impl Station {
             self.upstreams(at),
             Box::new(move |call| radiopost::thirdparty::may_hand(call, &country)),
         )
-        .with_partner(self.partners(at));
+        .with_partner(self.partners(at))
+        .with_office_links(self.office_links(at));
         match self.applications() {
             Some(taking) => engine.taking_applications(taking),
             None => engine,
@@ -2709,6 +2793,157 @@ fn place_call(modem: &mut Modem, partner: &str, monitor: &Monitor) -> Result<Eve
     }
 }
 
+/// The client's configuration for a post office link session (RP-7 §4.5): no cursor, the
+/// credential sent whole, the forwarding session's caps.
+fn link_config(
+    station: &Station,
+    partner: &str,
+    at: u64,
+    outbox: Vec<radiopost::session::Outgoing>,
+) -> ClientConfig {
+    ClientConfig {
+        credential: station.account.credential.clone(),
+        device: station.account.key.clone(),
+        called: partner.to_owned(),
+        time: at,
+        nonce: random(),
+        outbox,
+        cursor: 0,
+        auto: FORWARD_AUTO,
+        partials: Vec::new(),
+        caps: Caps {
+            compression: vec![0, 1],
+            max_pdu: 4096,
+            renew: false,
+        },
+        credential_cached: false,
+        piece: 960,
+        station: None,
+    }
+}
+
+/// A call carried once the radio is on a partner's dial: a line for the log and how it ended.
+type OnDial<'a> = dyn FnMut(&mut Station, &mut Modem) -> Result<(String, Over), Over> + 'a;
+
+/// Calls the partner of its post office's link to `due.domain` and carries the post office link
+/// (RP-7 §4.5): the `relay` items its post office placed go out with their records, the other
+/// post office's mail for this one comes in and goes into its own post office (RP-5 §5.10), and
+/// keys kept by fingerprint from `WELCOME` go there too. The items the partner took go back as
+/// `POST /copies/relayed`.
+///
+/// # Errors
+///
+/// The link is gone, its own post office cannot be reached, the call failed or did not come up,
+/// the modem's adapter failed, or the operator ended the session or stopped the gateway.
+fn link_here(
+    station: &mut Station,
+    modem: &mut Modem,
+    due: &crate::office_link::LinkDue,
+    monitor: &Monitor,
+) -> Result<(String, Over), Over> {
+    use crate::office_link::{
+        hand_back, link_outgoing, post_relayed, proof_json, relays_for, taken_relays,
+    };
+    let at = now();
+    let domain = due.domain.clone();
+    let partner = due.partner.as_str();
+    let link = station
+        .store
+        .lock()
+        .office_links
+        .get(&domain)
+        .cloned()
+        .ok_or_else(|| Over::with(End::CallFailed, format!("no radio link to {domain}")))?;
+    let (url, account) = station.own_office().ok_or_else(|| {
+        Over::with(
+            End::CallFailed,
+            "its own post office cannot be reached".to_owned(),
+        )
+    })?;
+    let office = || upstream::Http::new(&url, account.clone(), Arc::new(Mutex::new(None)));
+    let relays = relays_for(&station.store, &domain);
+    let (records, outbox) = link_outgoing(&relays);
+    let held = link.partner_keys();
+    let trust =
+        radiopost::forwarding::trust_with(&radiopost::credential::Trust::default(), &domain, &held);
+    let mut delivering = office();
+    let deliver_to = domain.clone();
+    let deliver: radiopost::session::client::Deliver =
+        Box::new(move |checked, message, air, keys| {
+            let id = message.content_id().text();
+            let (results, _) = post_relayed(
+                &mut delivering,
+                &deliver_to,
+                keys,
+                &[(proof_json(checked), air.to_vec())],
+            )?;
+            results
+                .get(&id)
+                .copied()
+                .unwrap_or(Err(ErrorCode::Internal))
+        });
+    let cfg = link_config(station, partner, at, outbox);
+    let everything = Box::new(|entries: &[WaitingEntry]| entries.iter().map(|e| e.id).collect());
+    let client = Client::new(cfg, everything)
+        .map_err(|e| Over::with(End::CallFailed, format!("cannot start a link session: {e}")))?
+        .office_link(
+            Forwarding { records, trust },
+            radiopost::session::client::OfficeLink {
+                partner_domain: domain.clone(),
+                typed: link.fingerprints.clone(),
+                offer: link.own_keys(),
+                keys_held: !held.is_empty(),
+                domains: link.domains.clone(),
+                deliver,
+            },
+        );
+    let connected = call_up(modem, partner, monitor)?;
+    let (mut kept, mut taken, mut sent, mut came) = (Vec::new(), Vec::new(), Vec::new(), 0usize);
+    let result = carry_client(
+        modem,
+        partner,
+        monitor,
+        (client, connected),
+        &mut |events| {
+            for e in events {
+                match e {
+                    SessionEvent::LinkKeys { kept: k, .. } => kept.extend_from_slice(k),
+                    SessionEvent::Records(r) => taken.extend_from_slice(r),
+                    SessionEvent::Delivered(id) => sent.push(id.text()),
+                    SessionEvent::Relayed { .. } => came += 1,
+                    _ => {}
+                }
+            }
+        },
+    );
+    // the keys its operator typed a fingerprint for, kept at its post office
+    if !kept.is_empty()
+        && let Err(code) = post_relayed(&mut office(), &domain, &kept, &[])
+    {
+        monitor.log(&format!(
+            "could not hand {domain}'s keys to its post office: {code}"
+        ));
+    }
+    let handed = taken_relays(&relays, &taken, &sent);
+    if let Err(code) = hand_back(&mut office(), &station.store, &handed) {
+        monitor.log(&format!(
+            "could not tell its post office what {partner} took: {code}"
+        ));
+    }
+    let said = format!(
+        "link with {domain} through {partner}: {} message{} passed on, {came} received",
+        sent.len(),
+        if sent.len() == 1 { "" } else { "s" },
+    );
+    match result {
+        Ok(over) if over.end == End::Completed => {
+            Ok((said.clone(), Over::with(End::Completed, said)))
+        }
+        Ok(over) => Ok((format!("{said}; then {}", over.said()), over)),
+        Err(over) => Err(over),
+    }
+}
+
 /// Calls the partner `partner` on `modem` and carries a forwarding session (RP-7 §2): the
 /// gateway's queue out, the forward items its partner holds for it in, each event kept in the
 /// store as it comes. Returns what it came to, and how the link ended once it came up.
@@ -2723,6 +2958,28 @@ fn forward(
     partner: &str,
     monitor: &Monitor,
     (records, dial): (bool, Option<u64>),
+) -> Result<(String, Over), Over> {
+    on_partners_dial(
+        station,
+        modem,
+        (partner, dial),
+        monitor,
+        &mut |station, modem| forward_here(station, modem, partner, monitor, records),
+    )
+}
+
+/// Runs `call` with the radio on `partner`'s channel `dial` (a scan stopped, or the radio tuned
+/// there), and puts the radio back after: the scan started again, or tuned back.
+///
+/// # Errors
+///
+/// The modem's adapter failed, or what `call` answers.
+fn on_partners_dial(
+    station: &mut Station,
+    modem: &mut Modem,
+    (partner, dial): (&str, Option<u64>),
+    monitor: &Monitor,
+    call: &mut OnDial<'_>,
 ) -> Result<(String, Over), Over> {
     let modem_failed = |e: String| Over::with(End::Modem, e);
     // a scan stops for the call and starts again after it, in place of tuning back (W50)
@@ -2753,7 +3010,7 @@ fn forward(
         }
         None => None,
     };
-    let result = forward_here(station, modem, partner, monitor, records);
+    let result = call(station, modem);
     if !scanned.is_empty() {
         let country = station.settings.country.clone();
         match modem.start_scan(&scanned, &country) {
@@ -2788,24 +3045,70 @@ fn forward_here(
     let client = forwarding_client(station, partner, (at, records), &own)
         .map_err(|e| Over::with(End::CallFailed, e))?;
     let connected = call_up(modem, partner, monitor)?;
+    let mut outcome = Outcome::default();
+    let store = station.store.clone();
+    let result = carry_client(
+        modem,
+        partner,
+        monitor,
+        (client, connected),
+        &mut |events| {
+            let _ = store.change(|s| {
+                for e in events {
+                    outcome.apply(s, partner, e, at);
+                }
+            });
+        },
+    );
+    let summary = match &result {
+        Ok(over) if over.end == End::Completed => outcome.summary(partner),
+        Ok(over) | Err(over) => format!("{}; then {}", outcome.summary(partner), over.said()),
+    };
+    let _ = station.store.change(|s| {
+        let p = s.partners.entry(partner.to_owned()).or_default();
+        p.called = at;
+        p.said.clone_from(&summary);
+        // a partner that welcomed this gateway keeps its credential (RP-3 §5.1)
+        if outcome.online.is_some() && !p.holds.contains(&own) {
+            p.holds.push(own.clone());
+        }
+    });
+    for line in &outcome.problems {
+        monitor.log(line);
+    }
+    result.map(|over| match over.end {
+        End::Completed => (summary.clone(), Over::with(End::Completed, summary)),
+        _ => (summary, over),
+    })
+}
+
+/// Carries `client`'s session on the link that `connected` brought up with `partner`, handing
+/// `heard` each batch of the session's events as they come. Returns how the link ended.
+///
+/// # Errors
+///
+/// The modem's adapter failed, the link went silent, or the operator ended the session or stopped
+/// the gateway.
+fn carry_client(
+    modem: &mut Modem,
+    partner: &str,
+    monitor: &Monitor,
+    (client, connected): (Client, Event),
+    heard: &mut dyn FnMut(&[SessionEvent]),
+) -> Result<Over, Over> {
     monitor.linked();
     let mut carrier = Carrier::new(Calling(client));
-    let mut outcome = Outcome::default();
     let mut event = Some(connected);
     // RP-3 §8: from the last bytes, stopped while the modem receives
     let mut silence = Silence::new();
     let mut ending = Ending::default();
     let mut course = Course::default();
-    let result = loop {
+    loop {
         if let Some(e) = event.take() {
             course.heard(&e, carrier.link(), carrier.engine().is_over());
             let (requests, events) = carrier.on_event(&mut modem.host, &e);
             course.said(&events);
-            let _ = station.store.change(|s| {
-                for e in &events {
-                    outcome.apply(s, partner, e, at);
-                }
-            });
+            heard(&events);
             for e in &events {
                 monitor.event(e);
             }
@@ -2861,27 +3164,7 @@ fn forward_here(
             carrier.engine_mut().link_lost();
             break Err(Over::just(End::Silent));
         }
-    };
-    let summary = match &result {
-        Ok(over) if over.end == End::Completed => outcome.summary(partner),
-        Ok(over) | Err(over) => format!("{}; then {}", outcome.summary(partner), over.said()),
-    };
-    let _ = station.store.change(|s| {
-        let p = s.partners.entry(partner.to_owned()).or_default();
-        p.called = at;
-        p.said.clone_from(&summary);
-        // a partner that welcomed this gateway keeps its credential (RP-3 §5.1)
-        if outcome.online.is_some() && !p.holds.contains(&own) {
-            p.holds.push(own.clone());
-        }
-    });
-    for line in &outcome.problems {
-        monitor.log(line);
     }
-    result.map(|over| match over.end {
-        End::Completed => (summary.clone(), Over::with(End::Completed, summary)),
-        _ => (summary, over),
-    })
 }
 
 /// A `connected` event's `id`, when it has one.

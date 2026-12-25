@@ -2082,7 +2082,10 @@ fn session_06_the_caller() {
         domains: vec!["radiopost.org".into()],
         deliver: {
             let delivered_here = delivered_here.clone();
-            Box::new(move |checked, message, _air| {
+            let hampost = public_of(&w, "po:hampost.org");
+            Box::new(move |checked, message, _air, keys| {
+                // the key kept from WELCOME comes with the message, for the post office's check
+                assert_eq!(keys, [hampost]);
                 delivered_here
                     .lock()
                     .expect("log")
@@ -2439,7 +2442,7 @@ fn link_session(
         domains: vec!["radiopost.org".into()],
         deliver: {
             let here = here.clone();
-            Box::new(move |_, message, _| {
+            Box::new(move |_, message, _, _| {
                 here.lock().expect("log").push(message.content_id());
                 Ok(())
             })

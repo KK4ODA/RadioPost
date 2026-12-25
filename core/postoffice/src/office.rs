@@ -626,6 +626,9 @@ pub struct PostOffice {
     /// Domains of credentials it was shown and could not check: post offices it does not know
     /// (RP-1 §7.5), for the service to look up.
     met: RefCell<Vec<String>>,
+    /// The fingerprints its operators typed for each post office known by fingerprint (RP-1
+    /// §7.6): a radio link's gateway checks that post office's keys on the air with them.
+    fingerprints: BTreeMap<String, Vec<String>>,
 }
 
 pub(crate) fn hex(bytes: &[u8]) -> String {
@@ -684,7 +687,20 @@ impl PostOffice {
             max_air_bytes: 65_536,
             now: 0,
             met: RefCell::new(Vec::new()),
+            fingerprints: BTreeMap::new(),
         }
+    }
+
+    /// The fingerprints typed for each post office known by fingerprint (RP-1 §7.6), from its
+    /// settings: a radio link's `link` item carries them to its gateway (RP-5 §5.8).
+    pub fn know_fingerprints(&mut self, fingerprints: BTreeMap<String, Vec<String>>) {
+        self.fingerprints = fingerprints;
+    }
+
+    /// The fingerprints typed for `domain`.
+    #[must_use]
+    pub fn fingerprints_of(&self, domain: &str) -> Vec<String> {
+        self.fingerprints.get(domain).cloned().unwrap_or_default()
     }
 
     /// Where it finds the attachments it held (RP-6 §2.5), and its `max_air_bytes` (RP-5 §4.1).
@@ -1359,6 +1375,7 @@ impl PostOffice {
             ("POST", "/relayed") => return self.relayed(body),
             ("GET", "/copies") => return self.poll(&user, query),
             ("POST", "/copies/ack") => return self.ack(&user, body),
+            ("POST", "/copies/relayed") => return self.copies_relayed(&user.operator, body),
             (m @ ("PUT" | "DELETE"), "/status") => return self.status_report(&user, m, body),
             ("PUT", "/settings") => {
                 self.state
