@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.143.0 |
+| **Version** | 1.144.0 |
 | **Updated** | 2026-12-25 |
 | **Describes** | RadioPost 0.1.0-beta.87 |
 | **Licence** | CC BY 4.0 |
@@ -163,9 +163,12 @@ Mail for you waits at your post office. When you call a gateway, the session sen
 your outbox and fetches what waits for you. Two RadioPost stations can also send mail to each
 other directly, with no gateway and no Internet ([Station to station](#10-station-to-station)).
 
-When the Internet is down, gateways keep working. A gateway you chose can hold copies of your
-mail ahead of time, and it keeps what you send until it can pass it on
-([When the Internet is down](#14-when-the-internet-is-down)).
+RadioPost is built to keep mail moving when the Internet is down. A gateway you chose holds
+copies of your mail ahead of time and keeps what you send until it can pass it on. Gateways pass
+mail to each other by radio. A second post office can keep your recent mail, a standby server can
+take over a post office that fails, and a station with no Internet at all can run its own post
+office and link to another by radio. [Section 14](#14-when-the-internet-is-down) shows ten such
+cases with pictures, and says which have run on the air and which only in automated tests.
 
 **Words you will meet:**
 
@@ -179,8 +182,10 @@ mail ahead of time, and it keeps what you send until it can pass it on
 
 There is a full [glossary](#39-glossary) at the end.
 
-**What RadioPost is not.** It is not Winlink, and does not talk to Winlink's programs. It is
-not meant to replace Winlink. You can run both on one radio. RadioPost is a place for amateurs
+**What RadioPost is not.** It is not Winlink. RadioPost's gateways and post offices do not use
+Winlink's protocol and do not talk to Winlink's. It is not meant to replace Winlink. You can run
+both on one radio, and RadioPost for Android can also work Winlink, with a separate Winlink
+account. RadioPost is a place for amateurs
 to experiment and build: every protocol it uses is published.
 
 ## 3. What you need
@@ -576,7 +581,7 @@ If your post office's key is ever stolen, its operators replace it and revoke th
 RadioPost then renews your credential within the hour, under the new key, with no code to type.
 It needs the Internet once for that: until then, a gateway refuses your calls.
 
-If it runs out while you have no Internet and reach no gateway (a storm, an attack on the network),
+If it runs out while you have no Internet and reach no gateway (a storm, an attack on the Internet),
 Setup says so in red, and RadioPost still renews it over the Internet at your first chance in the
 30 days after, with no code to type. After 30 days ask your operator for a new code and click
 **Enroll again with a new code**.
@@ -609,10 +614,6 @@ the post office from the grant itself. Setup says *… added at … by another o
 
 On the command line, `radiopost grant` prints a grant and `radiopost enroll --grant TEXT` uses
 it.
-
----
-
-# Part 2. The RadioPost client
 
 ### 5.6 By radio, through a station
 
@@ -660,6 +661,9 @@ The same can be done from the command line: `radiopost apply-by-radio N0CALL-10 
 ana@field.n0call.org --operator N0CALL --code CODE`, then `radiopost accept-key "3F2A 9C41 07BE
 D5E8"`. `radiopost apply-by-radio --ask` asks after an application with no code.
 
+Applying by radio has run only in automated tests, over a simulated radio, so far
+([case 9](#case-9-join-a-post-office-by-radio)).
+
 ### 5.7 A station near me
 
 A station with no Internet often has its own Wi-Fi, or sits on a club's network. When your computer
@@ -687,6 +691,10 @@ RadioPost finds the station by its own means, so this works on a computer that d
 names ending in `.local` (some Linux and some managed Windows computers). A station whose name
 does not end in `.local` is not listed: enroll with **I have a code** and the address its operator
 gives you.
+
+---
+
+# Part 2. The RadioPost client
 
 ## 6. The RadioPost window
 
@@ -963,8 +971,8 @@ channel leaves only that channel out. **Last call** says how your last call to e
 ended. Under **Where**, each gateway says when it answers and how long ago its record *changed*.
 One that gives listening times says whether it listens now (*listening now, until 02:00*, or *not
 listening now: from 18:00*). Each says when it was last *seen* by its post office, that is when
-its computer was last on and online. A gateway not seen for two days is shown faded: its computer
-may be off, or it may be cut off from the Internet and still answering by radio. So is one whose
+its computer was last on and reached the Internet. A gateway not seen for two days is shown faded: its computer
+may be off, or it may have lost the Internet and still answer by radio. So is one whose
 post office's list has not been fetched for a week, with the list's age. One your modem has heard
 on the air in the last seven days says when, how strongly and where: *heard 12 min ago at +6 dB on
 7.101 MHz*. That is one direction only: how you hear it.
@@ -1389,7 +1397,7 @@ it takes to come, at the median rate of your sessions in the last 30 days with t
 listed it (with any gateway when you have had fewer than two with that one), counted over each
 whole session. A 20 kB message on a weak path can take a quarter of an hour: leave it for a better
 path, or untick **Fetch** for it, before you call. Its tooltip gives the rate and the sessions
-behind it; a dash means no session of yours was long enough to measure. A message a cut-off gateway
+behind it; a dash means no session of yours was long enough to measure. A message a gateway with no Internet
 kept for you has no tick box: it comes with what you fetch. A faded paperclip marks a message
 whose files are held at the post office: they do not come with it. Once it has come, open it to
 ask for them.
@@ -2043,6 +2051,9 @@ The line under the box says how it stands: copied, waiting for the other post of
 request, or refused because it has no more room. When your post office names no other post office,
 the box is greyed and says so.
 
+Copies of recent mail have run only in automated tests, with a stand-in mail server, and are not
+yet on a live post office ([case 6](#case-6-read-your-recent-mail-at-another-post-office)).
+
 ### Accept list
 
 Email reaches you only from the addresses and domains listed here. Writing to someone adds them.
@@ -2337,7 +2348,7 @@ address goes on the air; and only its **senders** may write to it.
 - **member**: its mail comes to you, as any mail does.
 - **sender**: you may write to it. Click its row or its pencil, or type its name in **To** and pick
   it: the list's address goes in To. A message to a list you are not a sender of is refused,
-  whole, when it reaches your post office or a gateway cut off from it, and the log says why.
+  whole, when it reaches your post office or a gateway that cannot reach it, and the log says why.
   Send it again without the list.
 - **owner**: you may change it. The people button opens its **Name**, **Members**, **Senders**,
   **Owners** and **Gateways**, with commas between the addresses or callsigns. Click **Save
@@ -2414,11 +2425,180 @@ kept, and **Who has it** cannot ask.
 
 ## 14. When the Internet is down
 
-RadioPost keeps working when the Internet fails at a gateway.
+RadioPost keeps mail moving when part of the Internet is gone: at your station, at a gateway, at
+your post office, or everywhere at once. This section shows ten such cases, what you or an
+operator do in each, and how far each has been tested. The pictures use made-up names: Ana
+(N0CALL) and Ben (N3CALL) are users, N1CALL-10 and N2CALL-5 are gateways, and `north.example`
+and `south.example` are post offices. A dashed orange line is radio, a solid dark line is the
+Internet, and a dashed red line is the Internet cut.
+
+Each case says how far it has been tested, in one of three ways. *On the air* means RadioPost has
+done it over real radios between real stations. *Real servers* means it runs on the project's own
+servers. *Automated tests* means the real programs ran together in a test, with a simulated radio
+channel or a stand-in for a mail server, and no radio or live server took part.
+
+| Case | What keeps working | Tested | What someone does first |
+|---|---|---|---|
+| 1 | You, with no Internet, send and receive through a gateway | On the air | Nothing |
+| 2 | A gateway with no Internet serves its users | Automated tests | You name usual gateways |
+| 3 | Gateways pass mail to each other by radio | Automated tests | Operators set partners and windows |
+| 4 | Two stations exchange mail, with no gateway | On the air | Nothing |
+| 5 | A standby server takes over the post office | Real servers (copies only) | The operator takes over by hand |
+| 6 | You read recent mail at another post office | Automated tests | You opt in; both operators agree |
+| 7 | The Internet comes and goes: mail waits, credentials renew | Automated tests | Nothing |
+| 8 | A whole post office runs on one computer | Automated tests (Linux) | The operator sets up the station |
+| 9 | You join a post office by radio | Automated tests | The operator gives a code or approves |
+| 10 | Two post offices with no Internet swap mail by radio | Automated tests | Both operators set the link |
+
+### Case 1. You have no Internet
+
+![Ana's station, with no Internet, calls a gateway by radio; the gateway reaches the post office over the Internet](../offline/fig/case-01-no-internet.svg)
+
+*Figure 47. Case 1: you have no Internet.*
+
+This is how RadioPost always works. You write mail with no Internet and call a gateway by radio
+([section 8](#8-calling-a-gateway)). The gateway checks your credential, takes your mail and hands
+you what waits for you. Your post office sends your mail on as ordinary email.
+
+Tested: on the air, on 80 m and 40 m, since November 2026. A gateway that has the Internet must be
+in radio range; when none is, one of the next cases applies.
+
+### Case 2. The gateway has lost the Internet
+
+![The post office copies Ana's mail to her usual gateway ahead of time; with the Internet cut, the gateway still hands the copies over and keeps what she sends](../offline/fig/case-02-gateway-cut.svg)
+
+*Figure 48. Case 2: the gateway has lost the Internet.*
+
+Your post office places copies of your new mail ahead of time at the gateways you named as usual
+ones. A gateway with no Internet still hands you those copies, keeps what you send, and reports it
+when the Internet comes back. Mail between two of its own users is handed over at once. Name your
+usual gateways before the Internet fails ([section 12](#usual-gateways)); the details are below,
+in [At a gateway with no Internet](#at-a-gateway-with-no-internet), and the gateway's side is in
+[section 21](#21-when-the-internet-is-down-at-the-gateway).
+
+Tested: in automated tests only. Only mail that reached your post office before the Internet went
+down is copied, and only to your usual gateways, for about seven days.
+
+### Case 3. Gateways pass mail along by radio
+
+![A gateway with no Internet calls its partner gateway by radio in a window; the partner has the Internet and passes the mail to the post office](../offline/fig/case-03-forwarding.svg)
+
+*Figure 49. Case 3: gateways pass mail along by radio.*
+
+A gateway that has had no Internet for a while calls a partner gateway that has the Internet, by
+radio, in the partner's windows. It hands over the mail its users sent and collects the mail the
+post office placed at the partner for them. The operators set partners and windows beforehand
+([section 22](#22-partners-forwarding-by-radio)).
+
+Tested: in automated tests only. The protocol behind it, RP-7, is still a draft, and the first
+trial on the air waits until there are more gateways.
+
+### Case 4. Station to station, with no gateway
+
+![Ana calls Ben by his callsign; mail crosses both ways; each post office is told later](../offline/fig/case-04-station-to-station.svg)
+
+*Figure 50. Case 4: station to station.*
+
+Two RadioPost stations send mail straight to each other by radio, with no gateway and no Internet.
+Each checks the other's credential, and each tells its post office about the session the next time
+it has the Internet ([section 10](#10-station-to-station)).
+
+Tested: on the air, on 40 m in November 2026, with an 8.4 kB message and an ICS-213 form. Both
+stations must be on the same frequency at the same time, one of them listening.
+
+### Case 5. The post office's server fails
+
+![A standby server at another provider fetches copies of the post office every hour and takes over when the main server stops](../offline/fig/case-05-standby.svg)
+
+*Figure 51. Case 5: a standby server takes over.*
+
+A second server at another provider keeps a fresh copy of the post office: its files every hour,
+its mailboxes every night, and the recent mail of accounts the operator chooses every hour. If the
+main server stops, the operator takes over on the standby and points the post office's DNS at it.
+Users and gateways change nothing: the standby has the same key, addresses and credentials. The
+desk's [Standby](#standby) box looks after it.
+
+Tested: on real servers for the copies, since 24 December 2026. A take-over has not been drilled
+yet, and recent mail has been copied only from a stand-in mail server. The project's standby
+cannot send email yet, because its provider blocks outgoing mail for new accounts.
+
+### Case 6. Read your recent mail at another post office
+
+![Ben's post office is down; his client opens the last seven days of his mail, sealed to his devices, at a second post office](../offline/fig/case-06-held-copies.svg)
+
+*Figure 52. Case 6: recent mail at another post office.*
+
+A second, independent post office can keep the last seven days of your mail, sealed so that only
+your devices can open it. You opt in with [Copy of recent mail](#copy-of-recent-mail) in Setup.
+When your own post office does not answer, the mail shows in a **Held at** folder
+([When your post office is down](#when-your-post-office-is-down)).
+
+Tested: in automated tests only, with a stand-in mail server. It is not yet installed on a live
+post office. At most seven days and 50 MB, read only by the RadioPost client, and read-only.
+
+### Case 7. The Internet comes and goes
+
+![Over several hours the Internet goes down and comes back; mail waits at the post office and goes once when it returns](../offline/fig/case-07-intermittent.svg)
+
+*Figure 53. Case 7: the Internet comes and goes.*
+
+When storms or an attack take the Internet down for hours, mail waits. The post office tries each
+outgoing message every 20 seconds and sends it once when the Internet returns; a message nobody
+holds is given up after three days ([section 29](#29-mail-out)). Your credential lasts 90 days and
+renews by itself in its last 30, over the Internet or through any gateway that has it; one that
+ran out while the Internet was down still renews for 30 more days
+([section 5.4](#54-your-credential)).
+
+Tested: in automated tests only. Real outages of hours have not been run. After 120 days with no
+contact, a device must enroll again.
+
+### Case 8. A whole post office on one computer
+
+![A station with no Internet: RadioPost Gateway runs its own post office; users join by radio or on the station's Wi-Fi](../offline/fig/case-08-off-grid-station.svg)
+
+*Figure 54. Case 8: a whole post office on one computer.*
+
+A club or a field station runs a post office with no Internet at all, inside RadioPost Gateway on
+one computer. Users join by radio or on the station's Wi-Fi, a laptop on the Wi-Fi sends mail with
+no radio, and users with no computer of their own sign in at the station's computer
+([A station with no Internet](#a-station-with-no-internet)).
+
+Tested: in automated tests only, on Linux, with a simulated radio. Not yet run on the air, on
+Windows or on macOS. Mail stays among the station's users unless case 10 links it to another post
+office; there is no ordinary email.
+
+### Case 9. Join a post office by radio
+
+![A new user's client sends a signed application by radio through a gateway; the credential and the post office's key come back in the same call](../offline/fig/case-09-enroll-by-radio.svg)
+
+*Figure 55. Case 9: joining by radio.*
+
+A new user with no Internet applies for an account over the air, through a station. With a code
+from the operator, the credential comes back in the same call; without one, the operator decides
+later. You check the post office's key against the fingerprint on the station's card
+([section 5.6](#56-by-radio-through-a-station)).
+
+Tested: in automated tests only, end to end over a simulated radio. Not yet on the air.
+
+### Case 10. Two post offices with no Internet, linked by radio
+
+![Two post offices with no Internet exchange mail by radio through their gateways in a window](../offline/fig/case-10-post-office-link.svg)
+
+*Figure 56. Case 10: two post offices linked by radio.*
+
+Two post offices that have lost the Internet, such as two stations with no Internet, exchange mail
+by radio through their gateways. Mail for the other post office tries the Internet first; after 15
+minutes it also goes by radio, and whichever road delivers first wins. The operators set the link
+at the desk from each other's card ([Radio links](#radio-links)).
+
+Tested: in automated tests only, with networking switched off. Built in release 0.1.0-beta.87 and
+not yet installed anywhere. One hop only, and only between RadioPost users.
+
+### At a gateway with no Internet
 
 ![Before: the post office copies your mail to your usual gateway. During: the gateway serves the copies and keeps what you send. After: it reports](fig/cutoff.svg)
 
-*Figure 47. When the Internet is down.*
+*Figure 57. At a gateway with no Internet: before, during and after.*
 
 **Before.** Name your usual gateways in Setup ([section 12](#usual-gateways)). Your post office
 then copies each new message for you to them as it arrives.
@@ -2432,7 +2612,7 @@ notice. The gateway:
 
 Messages you send through it stay in your outbox, tagged *queued at* that gateway. RadioPost
 offers them again on later calls to other gateways, until one that reaches the Internet confirms
-them. They are not offered to the same gateway while it was cut off at your last call.
+them. They are not offered to the same gateway while it still had no Internet at your last call.
 
 **After.** When the gateway's Internet is back, it reports your session to your post office. Your
 next call marks those messages sent.
@@ -2440,7 +2620,7 @@ next call marks those messages sent.
 > **Note.** A message queued for 30 days with no confirmation is tagged *may have been dropped*,
 > in red. RadioPost still offers it on each call.
 
-Held attachments cannot be asked for while the gateway is cut off.
+Held attachments cannot be asked for while the gateway has no Internet.
 
 If the gateway is your own and runs on the computer you are at, call it over its local link, with
 no radio ([Your own mail at your gateway](#your-own-mail-at-your-gateway)).
@@ -2455,7 +2635,7 @@ other password.
 
 ![The Held at folder, three messages kept at hampost.org while the post office does not answer](screens/client-held-folder.png)
 
-*Figure 48. The Held at folder.*
+*Figure 58. The Held at folder.*
 
 The folder is for reading. Reply with **Write** as usual: what you send waits in the outbox, or
 goes through a gateway. RadioPost looks again every five minutes. When your post office answers,
@@ -2480,7 +2660,7 @@ licensed operator can run one.
 
 ![Two users call the gateway by radio; the gateway's computer runs RadioPost Gateway and Aether HF and reaches each caller's post office](fig/gateway.svg)
 
-*Figure 49. A gateway station.*
+*Figure 59. A gateway station.*
 
 A gateway is usually left answering with nobody at the radio. It is then under **automatic
 control**, and the rules for that apply ([The rules](#36-the-rules)).
@@ -2525,13 +2705,13 @@ with no Internet, with its own post office, see
 
 ![A new RadioPost Gateway: the notice says it is not set up, with Set up the gateway, Set up a station with no Internet and Restore a station from a backup](screens/gateway-first.png)
 
-*Figure 50. RadioPost Gateway before setup.*
+*Figure 60. RadioPost Gateway before setup.*
 
 Click **Set up the gateway**. Setup has three steps.
 
 ![The gateway's Setup page: the gateway and what its country's rules let it do, its registration with two channels, and post offices](screens/gateway-setup.png)
 
-*Figure 51. Setting up the gateway.*
+*Figure 61. Setting up the gateway.*
 
 ### Step 1. The gateway
 
@@ -2766,7 +2946,7 @@ each would take the modem from the other.
 
 ![The gateway's computer: RadioPost Gateway reaches Aether directly and Mercury through the adapter it runs itself; both modems key the radio through rigctld and share its sound card](fig/two-modems.svg)
 
-*Figure 52. Aether and Mercury on one radio.*
+*Figure 62. Aether and Mercury on one radio.*
 
 Both modems hear the radio's receive audio all the time, and only one transmits at a time. Only
 one program can hold the radio's CAT port, so both key the radio through rigctld, Hamlib's radio
@@ -3016,7 +3196,7 @@ been tried on the air yet. A report from your gateway is welcome.
 
 ![The gateway's computer: RadioPost Gateway reaches Aether directly, and Mercury and Data2G through the adapters it runs itself; all three modems key the radio through rigctld and share its sound card](fig/three-modems.svg)
 
-*Figure 53. Aether, Mercury and Data2G on one radio.*
+*Figure 63. Aether, Mercury and Data2G on one radio.*
 
 These steps put the two sections above together, in order, for a gateway that answers on all three
 modems. They set up an FTDX10 on Windows, its CAT on COM6 at 38400 baud: use your own radio's
@@ -3269,7 +3449,7 @@ Click **Start**, at the top. The gateway claims its callsign at Aether and liste
 
 ![The RadioPost Gateway window with numbered marks on its parts](screens/gateway-window.png)
 
-*Figure 54. The RadioPost Gateway window.*
+*Figure 64. The RadioPost Gateway window.*
 
 1. **The gateway's callsign**, and the account it is registered under. To its left, beside
    *RadioPost Gateway*, is the version you are running.
@@ -3341,7 +3521,7 @@ While a session runs, a box shows who called, the account, since when, and the m
 
 ![The window during a session, with the Session under way box and its Disconnect button](screens/gateway-session.png)
 
-*Figure 55. A session at the gateway.*
+*Figure 65. A session at the gateway.*
 
 **Ending one session.** The box has a button that ends this session only. The gateway goes on
 answering:
@@ -3469,11 +3649,11 @@ the post offices of users who name this gateway as usual copy their waiting mail
 arrives. A message up to the size you set is kept with its text; a larger one is only listed. A
 copy goes when its user picks the message up, here or anywhere, or after the days you set.
 
-**A session while cut off.** When a caller's post office cannot be reached, the gateway answers on
+**A session with no Internet.** When a caller's post office cannot be reached, the gateway answers on
 its own and tells the caller so:
 
 - it checks the caller itself, with the post office's keys and list of revoked credentials, which
-  it keeps while online. A caller from a post office it never reached is refused;
+  it keeps while it has the Internet. A caller from a post office it never reached is refused;
 - it hands the caller the copies it holds for them;
 - it keeps what the caller sends, written to disk before it tells the caller it has it;
 - mail between two of its own users is handed over at once, at the other's next call.
@@ -3482,12 +3662,15 @@ its own and tells the caller so:
 oldest first. It tries every minute. A session refused by the post office is dropped, and the log
 says why. One not reported in 30 days is dropped too.
 
+A gateway with no Internet has served its users only in automated tests so far
+([case 2](#case-2-the-gateway-has-lost-the-internet)).
+
 The **Held** box shows it all. **Show** lists each copy (whose, from whom, until when, never the
 text), each session waiting to be reported with its last try, and the last reports.
 
 ![The Partners, Callers refused and Copies placed ahead panels, opened](screens/gateway-held.png)
 
-*Figure 56. What the gateway holds, its partners and the callers it refuses.*
+*Figure 66. What the gateway holds, its partners and the callers it refuses.*
 
 ### Your own mail at your gateway
 
@@ -3524,8 +3707,13 @@ reaches you only through a session, which keeps the record your post office need
 ### A station with no Internet
 
 RadioPost Gateway can run a station's own post office on the same computer, for a place with no
-Internet: a field site, a shelter, a club station cut off for days. You make your users' codes and
-approve their applications in the gateway's window, and mail between them stays at the station.
+Internet: a field site, a shelter, a club station without the Internet for days. You make your
+users' codes and approve their applications in the gateway's window, and mail between them stays
+at the station.
+
+A station with no Internet has run only in automated tests, on Linux, with a simulated radio. It
+has not yet run on the air, on Windows or on macOS
+([case 8](#case-8-a-whole-post-office-on-one-computer)).
 
 Set it up on a gateway that is not set up yet:
 
@@ -3638,7 +3826,7 @@ passcode and puts the computer back as it was.
 ## 22. Partners: forwarding by radio
 
 A partner is another gateway, named by its callsign, that this one can reach by radio. While this
-gateway is cut off, it can hand its waiting sessions to a partner that still has the Internet, so
+gateway has no Internet, it can hand its waiting sessions to a partner that still has the Internet, so
 the mail does not wait for the Internet to come back here.
 
 1. **Stop** the gateway: partners change only while it is stopped.
@@ -3649,7 +3837,7 @@ the mail does not wait for the Internet to come back here.
 
 While the gateway answers, **Forward now** beside a partner calls it between sessions and hands it
 every session waiting to be reported. Both gateways must be on the same channel. The partner
-reports them to the post offices, or forwards them on if it is cut off too. In the same call the
+reports them to the post offices, or forwards them on if it has no Internet either. In the same call the
 partner hands back mail its post office gave it for this gateway's users.
 
 **Windows** are the times a gateway listens for its partners' calls: a channel, and a time that
@@ -3663,7 +3851,7 @@ comes round every hour or every few hours. To set this gateway's own:
    On 40 m, dials from 7.0998 to 7.1022 MHz fit at 2300 Hz.
 4. **Register again** in Setup: partners read your windows from your record at your post office.
 
-While it is cut off, the gateway calls each partner by itself during that partner's windows. It
+While it has no Internet, the gateway calls each partner by itself during that partner's windows. It
 tries once, then twice more a minute apart if nobody answers, then waits for the next window. It
 never calls while Aether says the channel is busy. When Aether can set the radio's dial, the
 gateway tunes the radio to the partner's window and back after the call, and says so in the log.
@@ -3676,6 +3864,9 @@ mail.
 On the command line ([section 23](#23-a-gateway-with-no-screen)): `radiopost-gateway window
 --dial 7.101 --bandwidth 2300 --every 3600 --at 900 --length 600`, `windows`, and
 `window --remove 1`.
+
+Forwarding between gateways has run only in automated tests. Its protocol, RP-7, is still a
+draft ([case 3](#case-3-gateways-pass-mail-along-by-radio)).
 
 ## 23. A gateway with no screen
 
@@ -3773,7 +3964,7 @@ on this tab.
 
 ![The Applications tab: one application waiting with its licence check, and the Decided list](screens/desk-applications.png)
 
-*Figure 57. Applications.*
+*Figure 67. Applications.*
 
 Each application shows the person's name, callsign and when they asked, the **Address** they
 want, their **Email now**, and what the post office found of the callsign:
@@ -3817,7 +4008,7 @@ the mailbox was made (*mailbox*, or *no mailbox* in red) and the applicant email
 
 ![The Accounts tab: five accounts with their names, devices and mail waiting](screens/desk-accounts.png)
 
-*Figure 58. Accounts.*
+*Figure 68. Accounts.*
 
 Every account, one a row:
 
@@ -3871,7 +4062,7 @@ gateway off the air for good, use **Unregister** on the **Gateways** tab instead
 
 ![The Gateways tab: two gateways, the account each was registered from, and Unregister](screens/desk-gateways.png)
 
-*Figure 59. Gateways.*
+*Figure 69. Gateways.*
 
 The **Gateways** tab lists each gateway registered with your post office, one a row:
 
@@ -3892,7 +4083,7 @@ gateway's operator can also unregister it from RadioPost Gateway
 
 ![The Lists tab: the county's ARES list and a net control list, each with its owners, senders, members and mailbox at the mail server](screens/desk-lists.png)
 
-*Figure 60. Lists.*
+*Figure 70. Lists.*
 
 The **Lists** tab makes your post office's lists ([section 13](#lists)). A list is an address here
 whose mail goes to its members; only its senders may write to it.
@@ -3920,7 +4111,7 @@ that exists. Use it for someone you know holds the callsign.
 
 ![The New code tab: an address, a callsign and a name filled in, the licence checked, and the code made](screens/desk-code.png)
 
-*Figure 61. Making a code.*
+*Figure 71. Making a code.*
 
 1. Open **New code**.
 2. Fill in:
@@ -3992,7 +4183,7 @@ Know only post offices whose operators you trust to check callsigns. At first no
 
 ![The Post offices tab: two post offices known, one of them by fingerprint, one seen, none blocked](screens/desk-others.png)
 
-*Figure 62. Other post offices.*
+*Figure 72. Other post offices.*
 
 - **Known**: the post offices you know, who runs each, when its records were last fetched, and
   whether DNSSEC signed them. They are fetched again every six hours. **Forget** stops knowing one;
@@ -4033,7 +4224,7 @@ when a check turns red, and again when all pass.
 
 ![The Health tab: eleven checks passed and one amber line about backups](screens/desk-health.png)
 
-*Figure 63. Health.*
+*Figure 73. Health.*
 
 Each line is one check:
 
@@ -4062,7 +4253,7 @@ The **Server** tab lets you look after the server without logging in to it.
 
 ![The Server tab: the jobs, one with its output open, and When you need more](screens/desk-server.png)
 
-*Figure 64. Jobs and a terminal.*
+*Figure 74. Jobs and a terminal.*
 
 **Jobs** are a fixed list of tasks the server's administrator account runs for you:
 
@@ -4097,7 +4288,7 @@ says the one command to run on the server, once.
 
 ![The Backups and DKIM keys boxes on the Server tab](screens/desk-backups.png)
 
-*Figure 65. Backups and DKIM keys.*
+*Figure 75. Backups and DKIM keys.*
 
 ### Backups
 
@@ -4162,7 +4353,7 @@ box at the bottom of the Server tab looks after it from here.
 
 ![The Standby box on the Server tab, an upgrade waiting for the standby's next check-in](screens/desk-standby.png)
 
-*Figure 66. The Standby box.*
+*Figure 76. The Standby box.*
 
 Each standby shows its name and addresses, how old its copy is (the line Health shows too), and
 which RadioPost it runs, with when it last checked in. A standby checks in every 5 minutes. One
@@ -4188,11 +4379,14 @@ it, and its addresses. The desk shows its token once, with the commands to run o
 The token is a password: copy it into a file on the standby and nowhere else. **Remove** stops
 sending a standby copies, and its token stops working at once.
 
+The project's standby has fetched real copies of radiopost.org since 24 December 2026, but a
+take-over has not been drilled yet ([case 5](#case-5-the-post-offices-server-fails)).
+
 ## 34. Settings
 
 ![The Settings tab: applications, licence lookups, mailboxes, radio links and this post office](screens/desk-settings.png)
 
-*Figure 67. Settings.*
+*Figure 77. Settings.*
 
 ### Applications
 
@@ -4272,6 +4466,9 @@ and each message against its sender's signed proof, before it files it. The gate
 says how it went, for example *link with camp.n1call.org through N1CALL-10: 1 message passed on,
 1 received*. A call cut short is tried again in the same window; a message that already arrived
 is not filed twice.
+
+Radio links have run only in automated tests, with networking switched off, and were first
+released in 0.1.0-beta.87 ([case 10](#case-10-two-post-offices-with-no-internet-linked-by-radio)).
 
 ### This post office
 
@@ -4404,7 +4601,7 @@ Where there is no file, the gateway is in safe mode (step 1 of [section 18](#18-
 | A mail program refuses your password | It needs the mailbox's password, from the welcome email or the operator. RadioPost holds no copy. If it is lost, ask your operator for a new one ([section 9.2](#92-in-a-mail-program)). |
 | Mail you read in a mail program still comes by radio | Tick **Skip mail I have read in a mail program** in Setup, **Usual gateways**, and click **Save** ([section 9.2](#92-in-a-mail-program)). |
 | *No gateway list yet* | Open **Choose a gateway** and **Refresh over the Internet** while you have the Internet. |
-| A message tagged *queued at …* | A gateway took it while cut off. It is offered again until a gateway that reaches the Internet confirms it. |
+| A message tagged *queued at …* | A gateway took it while it had no Internet. It is offered again until a gateway that reaches the Internet confirms it. |
 | A message tagged *may have been dropped* | Queued for 30 days with no word. It is still offered on each call. |
 | *the other station sent ERROR …* | The other station refused something. The text says what. |
 | *Set the radio to … MHz USB by hand: your modem cannot change the frequency* | Aether keys this radio without CAT and cannot set its dial. Turn the radio to that dial. To let Aether set it, key the radio by CAT in Aether's Setup, step 2. |
@@ -4474,7 +4671,7 @@ tap **Report a problem** or **Suggest a feature**.
 
 ![The Report a problem window: the lines that go with the report, and the client's last log lines](screens/client-problem.png)
 
-*Figure 68. Report a problem.*
+*Figure 78. Report a problem.*
 
 The window shows what goes with the report: RadioPost's version, the computer's system, the
 modem, your callsign and your post office's name, in the box *This station*. Change or delete any line. For a problem the
@@ -4516,14 +4713,16 @@ Aether's **Send files…** on its Log tab. It sends Aether's recording with both
 | Channel | A gateway's dial frequency, with the bandwidth it uses there: a call there goes at it. Picking one tunes the radio. |
 | Check (of a circle) | Eight characters made from a circle's keyword. The same check means the same keyword. |
 | Circle | The stations whose operators typed the same keyword, and so can alert each other. |
+| Copy of recent mail | The last seven days of your mail, kept at another post office and sealed to your devices, for when your own does not answer. You read it in the **Held at** folder. |
 | Client | RadioPost, the program you send and read mail with. |
 | Credential | A signed file that proves your address and callsign belong together. Lasts 90 days and renews itself. |
-| Cut off | A gateway that cannot reach the Internet. It goes on answering. |
+| Cut off | The screen's words for a gateway that cannot reach the Internet. It goes on answering. |
 | Desk | The post office desk: the client's **Post office** view, for a post office's operators. |
 | DKIM key | A key the mail server signs outgoing mail with, so receivers can tell it came from your domain. |
 | Device key | This computer's own key. It never leaves the computer. |
 | Enroll | Get a credential for this computer with a one-time code. |
 | Fetch | What a call to a gateway brings back of the mail waiting for you. |
+| Fingerprint | Sixteen characters, such as `3F2A 9C41 07BE D5E8`, that identify a post office's key. Compare it with the card or the operator's voice before you trust a key. |
 | Fresnel zone | The space round the straight line between two antennas that a VHF signal needs. Ground inside 60 % of the first one costs signal. |
 | Gateway | A station that passes sessions between radio and post offices. |
 | Held attachment | A file too large for the radio, kept at your post office until you ask for it. |
@@ -4534,14 +4733,19 @@ Aether's **Send files…** on its Log tab. It sends Aether's recording with both
 | Link budget | What reaches a radio: the power, less the losses on the way, plus the antennas' gains. The margin is what is left over what the modem needs. |
 | Listen for P2P | A switch. While it is in, reading **Listening for P2P**, other clients can call you directly, station to station; after each session RadioPost listens again, until you click it again. Meanwhile you write, change and delete messages as usual. A gateway on your station goes on answering its own callsign. When RadioPost starts, it asks whether to switch it on. |
 | Operator (of a post office) | Someone who runs a post office: approves accounts and gives codes. |
-| Partner | Another gateway this one forwards mail to by radio when cut off. |
+| Partner | Another gateway this one forwards mail to by radio when it has no Internet. |
 | Post office | The server that keeps your mailbox and exchanges email with the world. |
-| Queued | Sent through a cut-off gateway and not yet confirmed by your post office. |
+| Queued | Sent through a gateway with no Internet and not yet confirmed by your post office. |
+| Radio link | A link a post office's operators set so that mail for another post office goes by radio, through both gateways, when the Internet does not deliver it. |
 | Role mailbox | An account several licensed operators share, such as a club's. |
 | Session | One radio contact between two stations. |
+| SSID | A suffix after a callsign, such as `-2` in `KK4ODA-2`. A computer can answer P2P calls at SSIDs of its callsigns. |
+| Standby | A second server that keeps an hourly copy of a post office and can take over when the main server is lost. |
+| Station with no Internet | A RadioPost Gateway that runs its own post office on the same computer, for a place with no Internet. |
 | Station to station | Mail sent directly between two RadioPost stations, with no gateway. Also called P2P. |
 | Terrain | The elevation of the ground, fetched in tiles of a degree square, for judging VHF paths. |
 | Tuner tone | Ten seconds of steady carrier, for setting an antenna tuner on the channel picked. |
+| Trustee | A user the post office's operator names to make codes for a role mailbox's volunteers. |
 | Usual gateway | A gateway you named in Setup, which gets copies of your mail ahead of time. |
 | Waiting | What waited at your post office at your last call to a gateway. |
 
@@ -4801,3 +5005,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.141.0 | 2026-12-25 | Section 34, *Radio links*: the gateway now calls the partner in its window, three tries a minute apart, and one call carries the mail both ways; the Log line that says how it went; a call cut short is tried again, and nothing is filed twice. |
 | 1.142.0 | 2026-12-25 | Section 18, Step 1: **Country** offers the countries with a rules file, and the box **What this gateway may do** says what the gateway may do there; a country with no file is in safe mode. |
 | 1.143.0 | 2026-12-25 | The United States rules file is checked: Setup's *What this gateway may do* says *Checked by KK4ODA* for the US; the United Kingdom file stays a draft ([Section 18](#18-setting-up-the-gateway); [Section 36](#36-the-rules)). |
+| 1.144.0 | 2026-12-25 | [Section 14](#14-when-the-internet-is-down): ten cases of mail with the Internet down, each with a picture (new Figures 47 to 56; later figures renumbered), what someone does first, and how far it has been tested; the gateway's case is now *At a gateway with no Internet*. Section 2 points to it. Sections 5.6, 12, 21, 22, 33 and 34 say which features have run only in automated tests. The Internet is named plainly where the text said *cut off* or *online*. Section 2: RadioPost for Android can work Winlink. Five new words in the [glossary](#39-glossary). Sections 5.6 and 5.7 are in Part 1, as their numbers say. |
