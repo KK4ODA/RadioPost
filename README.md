@@ -178,8 +178,8 @@ the server's health and backups.
 
 ## When the Internet is down
 
-RadioPost keeps mail moving when some part of the Internet is gone. Four of the ten cases in
-[RadioPost when the Internet is missing](docs/offline/offline-cases.md):
+RadioPost keeps mail moving when some part of the Internet is gone, and when all of it is. Four of
+the ten cases in [RadioPost when the Internet is missing](docs/offline/offline-cases.md):
 
 <table>
 <tr>
@@ -192,7 +192,7 @@ gateway by radio, and the post office sends the mail on as email. On the air sin
 2026.</sub></td>
 <td><sub><b>The gateway loses its Internet.</b> It still hands users the copies of their mail
 placed with it ahead of time, keeps what they send until the Internet is back, and delivers mail
-between its own users at once. Automated tests only.</sub></td>
+between its own users at once.</sub></td>
 </tr>
 <tr>
 <td><img src="docs/offline/fig/case-08-off-grid-station.svg" alt="Case 8: a post office and a gateway on one computer with no Internet, users joining by radio or on the station's Wi-Fi"></td>
@@ -200,20 +200,19 @@ between its own users at once. Automated tests only.</sub></td>
 </tr>
 <tr>
 <td><sub><b>A whole post office on one computer.</b> RadioPost Gateway runs a post office of its
-own for a club or a field station with no Internet at all; users join by radio or on its Wi-Fi.
-Automated tests only, on Linux.</sub></td>
+own for a club or a field station with no Internet at all; users join by radio or on its Wi-Fi.</sub></td>
 <td><sub><b>Two post offices linked by radio.</b> When the Internet is gone, mail for the other
-post office goes by radio through the gateways, in windows the operators agree. Automated tests
-only, from 0.1.0-beta.87.</sub></td>
+post office goes by radio through the gateways, in windows the operators agree. From
+0.1.0-beta.87.</sub></td>
 </tr>
 </table>
 
-The other six: gateways that pass mail along by radio (RP-7, a draft), station to station with
-no gateway (on the air), a standby server that takes over from the post office (it keeps hourly
-copies on real servers; a take-over has not been drilled), recent mail read at another post
-office, the Internet that comes and goes, and joining a post office by radio. Each case has its
-schematic, what the user, the gateway and the post office do, how far it has been tested, and its
-limits. The manual's
+The other six: gateways that pass mail along by radio, station to station with no gateway, a
+standby server that takes over from the post office, recent mail read at another post office, the
+Internet that comes and goes, and joining a post office by radio. Each case has its schematic and
+what the user, the gateway and the post office do. Mail by radio and station to station run on the
+air today; the others are built and pass their automated tests, and each case says how far it has
+been tried. The manual's
 [When the Internet is down](docs/manual/manual.md#14-when-the-internet-is-down) has the steps.
 
 ## Coming: an offline library beside your mail
