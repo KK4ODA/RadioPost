@@ -16,6 +16,7 @@ pub mod evidence;
 pub mod health;
 pub mod install;
 pub mod jobs;
+pub mod keys;
 pub mod known;
 pub mod licences;
 pub mod lists;

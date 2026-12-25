@@ -162,6 +162,8 @@ fn post_office_of(
             applications: None,
             approval: None,
             device_grants: None,
+            former_keys: Vec::new(),
+            revoked_keys: Vec::new(),
         },
         known: Vec::new(),
         blocked: Vec::new(),

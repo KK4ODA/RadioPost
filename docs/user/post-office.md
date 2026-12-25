@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.15.1 |
+| **Version** | 1.16.0 |
 | **Updated** | 2026-12-24 |
 | **Describes** | RadioPost 0.1.0-beta.82 |
 | **Licence** | CC BY 4.0 |
@@ -42,7 +42,7 @@ guide covers the server: setting it up, and what the desk cannot do.
 - [9. Users](#9-users)
 - [10. Updating](#10-updating)
 - [11. Backups and restoring](#11-backups-and-restoring)
-- [12. Rotating the DKIM keys](#12-rotating-the-dkim-keys)
+- [12. Rotating the keys](#12-rotating-the-keys)
 - [13. Other post offices](#13-other-post-offices)
 - [14. Routes for a cut-off area](#14-routes-for-a-cut-off-area)
 - [15. One mailbox: radio and mail programs](#15-one-mailbox-radio-and-mail-programs)
@@ -788,7 +788,9 @@ It is sealed with that passphrase: without it nobody can open it, you included. 
 aside as `…before-restore-<time>` (delete those once all is well), unpacks the backup's, and starts
 Stalwart again. `--without-mail` leaves the mail server alone.
 
-## 12. Rotating the DKIM keys
+## 12. Rotating the keys
+
+### 12.1 The DKIM keys
 
 The mail server signs outgoing mail with its DKIM keys. Health turns amber when they are older than
 180 days. Since you edit DNS yourself, the desk rotates them with you, one checked step at a time:
@@ -797,6 +799,65 @@ start, publish the new records, switch, wait a week, remove the old records, end
 
 The desk needs **Mailboxes** set to Stalwart with its API key (chapter 6). The post office never
 keeps a private key: it makes each one in memory and hands it to Stalwart.
+
+### 12.2 The post office's key
+
+The post office signs every credential, and every document it publishes, with one key: the file
+`key.hex` in `/var/lib/radiopost`. Gateways, clients and other post offices check those signatures
+against the keys in the post office's DNS records. Replace the key when someone may have a copy of
+it: the server was broken into, an unsealed backup went astray, or a person who held a copy left.
+There is no need to replace it on a schedule.
+
+1. On the server:
+
+   ```
+   radiopost-po --dir /var/lib/radiopost key --new
+   ```
+
+   The post office signs with the new key at once, with no restart. It prints both keys and the
+   DNS records to publish:
+
+   ```
+   key 3f9a1c22  signs now  valid 2026-12-24 to 2031-12-24
+   key 9aa575c0  former     listed until 2027-03-24
+   ```
+
+2. At your DNS provider, make the `_radiopost` TXT records the ones it printed: the API record and
+   one `t=key` record for each key. The old key stays among them until the credentials it signed
+   have expired, at most 90 days, since those credentials stay good until then.
+3. Check from outside: `radiopost-po check radiopost.org`.
+4. After the date `listed until`, run `key` again and take out the record it no longer prints.
+
+The key is in every backup, and a standby copies it within the hour. A backup made before the
+change holds the old key: restoring it takes the post office back to the old key.
+
+Gateways and other post offices find the new key within 6 hours. Each user's credential is renewed
+in its last 30 days, as always, and the new one is signed with the new key. A RadioPost client does
+not yet learn the new key by itself (chapter 23).
+
+### 12.3 A stolen key
+
+Revoke a key that may have been copied. Every credential it signed then stops working, everywhere:
+
+1. Make sure nobody else is on the server. If it was broken into, build a new one and restore the
+   last backup from before the break-in (chapter 11). A standby holds only the newest copy, which
+   may carry what the intruder changed.
+2. Make a new key, as in section 12.2, and publish its records.
+3. Revoke the old one, by the key ID that `key` printed (`--revoke` refuses the key the post office
+   signs with):
+
+   ```
+   radiopost-po --dir /var/lib/radiopost key --revoke 9aa575c0
+   ```
+
+   It leaves the post office's info document and goes into its revocation list.
+4. Take the old key's record out of DNS. Until it is out, `check` fails on that line.
+
+What it signed is refused here at once, by gateways within 6 hours (they fetch the post office's
+keys and revocation list that often), and by other post offices at their next fetch, also within 6
+hours. A gateway's own credential is refused too: each gateway's operator registers it again
+(chapter 9). Each user needs a new code (chapter 9), since their credential was signed with the
+stolen key.
 
 ## 13. Other post offices
 
@@ -1394,7 +1455,8 @@ All are `radiopost-po --dir /var/lib/radiopost COMMAND`, but `install` and `upda
 | `update` | Install the newest release, its signature checked (as root). |
 | `init …` | Make a post office: its key, settings and state (section 19.4). |
 | `serve` | Run the post office (the systemd service does). |
-| `dns` | The `_radiopost` DNS records to publish. |
+| `dns` | The `_radiopost` DNS records to publish: the API, and each key listed. |
+| `key [--new \| --revoke KID]` | The post office's keys; make a new one to sign with, or revoke one (chapter 12). |
 | `check [--dkim S1,S2]` | The post office checked from outside (section 5.4). |
 | `health` | The hourly check, now. |
 | `status` | How many accounts and codes; the gateways; sessions. |
@@ -1447,6 +1509,11 @@ All are `radiopost-po --dir /var/lib/radiopost COMMAND`, but `install` and `upda
 
 - **Enrollment with a Logbook of the World certificate.** An application is decided by a person,
   or by the postcard.
+- **Users enrolled again after a stolen key, without a code.** Each needs a new code (section
+  12.3).
+- **RadioPost clients learning a new key by themselves.** A client takes its post office's keys
+  from DNS once, when it enrolls. After a new key it fails to check its post office's gateway list
+  until it enrolls again.
 - **A user's own mail program counts as third-party mail**, as mail from the Internet does: it is
   held back from stations abroad without an arrangement.
 
@@ -1520,3 +1587,4 @@ drawn by `tools/figures/server.py`; its screenshots of the desk are the user's m
 | 1.14.0 | 2026-12-24 | Chapter 3: *No Internet at all*, pointing to the new guide for a post office on the station's computer with no Internet ([the off-grid station](offline-post-office.md)). |
 | 1.15.0 | 2026-12-24 | Chapter 17, *A standby post office*: a second server that takes a sealed copy of the post office every hour, restores it with nothing running, takes over with `take-over` (refused while the main one answers), and a main post office that stays stopped when DNS names its standby; its setting up, the take-over and a drill twice a year. Section 19.4's unit gains `RestartPreventExitStatus=3`. Chapters 17 to 23 are now 18 to 24. |
 | 1.15.1 | 2026-12-24 | Section 17.1: the standby's `/etc/hosts` names it `po2`, not the post office, which made it ask itself for copies; `standby` and `take-over` refuse while the post office's name resolves to the server itself. |
+| 1.16.0 | 2026-12-24 | Chapter 12 is *Rotating the keys*: the DKIM keys (12.1), the post office's key replaced with `key --new` (12.2), and a stolen key revoked with `key --revoke` (12.3). `check` fails while a revoked key is still in DNS. Chapter 23 names what is not built: clients learning a new key, and users enrolled again without a code. |

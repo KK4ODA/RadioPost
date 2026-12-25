@@ -45,6 +45,8 @@ fn settings(domain: &str, base: &str, listen: &str, known: Vec<Json>) -> Setting
             applications: None,
             approval: None,
             device_grants: None,
+            former_keys: Vec::new(),
+            revoked_keys: Vec::new(),
         },
         known,
         blocked: Vec::new(),

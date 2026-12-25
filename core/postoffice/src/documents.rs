@@ -2,6 +2,7 @@
 //! A post office's public documents (RP-5 §4, RP-1 §7, §8), each a JWS signed with its key.
 
 use radiopost::base64url;
+use radiopost::credential::PostOfficeKey;
 use radiopost::crypto;
 use radiopost::jws;
 use serde::{Deserialize, Serialize};
@@ -49,6 +50,44 @@ pub struct Info {
     /// `false` when its operators turned device grants off (RP-5 §6.10); left out, they are on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub device_grants: Option<bool>,
+    /// Keys it signed with before its key was replaced, listed until every credential they
+    /// signed has expired (RP-1 §7.4): `radiopost-po key --new`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub former_keys: Vec<FormerKey>,
+    /// The IDs of its keys it revoked, in hex: its revocation list's `kids` (RP-1 §8),
+    /// `radiopost-po key --revoke`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub revoked_keys: Vec<String>,
+}
+
+/// A key a post office signed with before its key was replaced (RP-1 §7.4).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FormerKey {
+    /// The public key, base64url.
+    pub public: String,
+    /// Valid from this time.
+    pub not_before: u64,
+    /// Valid until this time: when the last credential it signed expires.
+    pub not_after: u64,
+}
+
+impl FormerKey {
+    /// The key as a verifier holds it, when its public key is 32 bytes.
+    #[must_use]
+    pub fn key(&self) -> Option<PostOfficeKey> {
+        let public = base64url::decode(&self.public)?.try_into().ok()?;
+        Some(PostOfficeKey {
+            public,
+            not_before: self.not_before,
+            not_after: self.not_after,
+        })
+    }
+
+    /// Its key ID, in hex (RP-0 §5).
+    #[must_use]
+    pub fn kid(&self) -> Option<String> {
+        self.key().map(|k| kid_hex(&k.public))
+    }
 }
 
 impl Info {
@@ -87,15 +126,27 @@ impl WithApplications for Json {
     }
 }
 
-fn kid_hex(public: &[u8; 32]) -> String {
+/// A key's ID in hex (RP-0 §5).
+#[must_use]
+pub fn kid_hex(public: &[u8; 32]) -> String {
     radiopost::cbor::hex(&crypto::kid(public))
+}
+
+/// RP-1 §7.1: a public key in standard base64, as a `t=key` record's `p`.
+fn standard_base64(public: &[u8; 32]) -> String {
+    let mut s = base64url::encode(public)
+        .replace('-', "+")
+        .replace('_', "/");
+    while s.len() % 4 != 0 {
+        s.push('=');
+    }
+    s
 }
 
 impl PostOffice {
     /// The payload of a public document at `path`, at `now`, if there is one (RP-5 §4).
     #[must_use]
     pub fn document(&self, info: &Info, path: &str, now: u64) -> Option<Json> {
-        let public = self.config.key.verifying_key().to_bytes();
         Some(match path {
             "/info" => json!({
                 "version": 1,
@@ -103,8 +154,10 @@ impl PostOffice {
                 "operator": info.operator,
                 "contact": info.contact,
                 "country": info.country,
-                "keys": [{"kid": kid_hex(&public), "public": base64url::encode(&public),
-                          "not_before": info.not_before, "not_after": info.not_after}],
+                "keys": self.listed_keys(info, now).iter().map(|k| json!({
+                    "kid": kid_hex(&k.public), "public": base64url::encode(&k.public),
+                    "not_before": k.not_before, "not_after": k.not_after,
+                })).collect::<Vec<_>>(),
                 "limits": {"max_air_bytes": info.max_air_bytes,
                            "max_email_bytes": info.max_email_bytes},
                 "gateways": info.gateways,
@@ -116,7 +169,8 @@ impl PostOffice {
                 "issued": now,
                 "next": now + REVOCATIONS_EVERY_S,
                 "serials": self.state.revoked,
-                "kids": [],
+                "kids": self.revoked_kids().iter().map(|k| radiopost::cbor::hex(k))
+                    .collect::<Vec<_>>(),
             }),
             "/post-offices" => json!({"issued": now, "post_offices": info.post_offices}),
             "/gateways" => json!({
@@ -143,33 +197,66 @@ impl PostOffice {
         Some(jws::sign(payload.to_string().as_bytes(), &self.config.key))
     }
 
-    /// The DNS records that publish this post office (RP-1 §7.1), one line each, for a zone file.
+    /// The keys it lists (RP-1 §7.2, §7.4): the key it signs with, then each former key not yet
+    /// expired at `now` and not revoked. The former keys are its own in its trust, which
+    /// [`crate::serve::trust_of`] fills from the settings.
     #[must_use]
-    pub fn dns_records(&self) -> Vec<String> {
-        let public = self.config.key.verifying_key().to_bytes();
-        let standard = {
-            let mut s = base64url::encode(&public)
-                .replace('-', "+")
-                .replace('_', "/");
-            while s.len() % 4 != 0 {
-                s.push('=');
+    pub fn listed_keys(&self, info: &Info, now: u64) -> Vec<PostOfficeKey> {
+        let current = self.config.key.verifying_key().to_bytes();
+        let revoked = self.revoked_kids();
+        let mut keys = vec![PostOfficeKey {
+            public: current,
+            not_before: info.not_before,
+            not_after: info.not_after,
+        }];
+        let own = self
+            .config
+            .domains
+            .first()
+            .and_then(|d| self.config.trust.keys.get(d));
+        for k in own.into_iter().flatten() {
+            if k.public != current
+                && k.not_after > now
+                && !revoked.contains(&crypto::kid(&k.public))
+                && !keys.iter().any(|h| h.public == k.public)
+            {
+                keys.push(k.clone());
             }
-            s
-        };
+        }
+        keys
+    }
+
+    /// The IDs of its own keys it revoked (RP-1 §8), from its trust.
+    #[must_use]
+    pub fn revoked_kids(&self) -> Vec<[u8; 4]> {
+        self.config
+            .domains
+            .first()
+            .and_then(|d| self.config.trust.revoked.get(d))
+            .map(|r| r.kids.clone())
+            .unwrap_or_default()
+    }
+
+    /// The DNS records that publish this post office (RP-1 §7.1), one line each, for a zone file:
+    /// the API, and a `t=key` record for each key it lists at `now` (§7.4).
+    #[must_use]
+    pub fn dns_records(&self, info: &Info, now: u64) -> Vec<String> {
+        let keys = self.listed_keys(info, now);
         self.config
             .domains
             .iter()
             .flat_map(|d| {
-                [
+                std::iter::once(format!(
+                    "_radiopost.{d}. TXT \"v=RP1; t=api; url={}\"",
+                    self.config.base_url
+                ))
+                .chain(keys.iter().map(move |k| {
                     format!(
-                        "_radiopost.{d}. TXT \"v=RP1; t=api; url={}\"",
-                        self.config.base_url
-                    ),
-                    format!(
-                        "_radiopost.{d}. TXT \"v=RP1; t=key; kid={}; p={standard}\"",
-                        kid_hex(&public)
-                    ),
-                ]
+                        "_radiopost.{d}. TXT \"v=RP1; t=key; kid={}; p={}\"",
+                        kid_hex(&k.public),
+                        standard_base64(&k.public)
+                    )
+                }))
             })
             .collect()
     }

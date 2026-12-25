@@ -144,6 +144,8 @@ fn an_approved_account_gets_its_mailbox_and_its_welcome() {
             applications: Some("open".into()),
             approval: None,
             device_grants: None,
+            former_keys: Vec::new(),
+            revoked_keys: Vec::new(),
         },
         known: Vec::new(),
         blocked: Vec::new(),
