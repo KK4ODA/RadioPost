@@ -274,6 +274,7 @@ function render(s) {
   $("held-queue").className = h.records ? "bad" : "";
 
   $("setup-open").hidden = !settings;
+  fillRulesList(s);
   if (!formsFilled) fillForms(s);
   renderPostOffices(s);
   $("key-line").hidden = !s.key;
@@ -322,6 +323,58 @@ function showToken() {
   g.token.placeholder = tokenKept ? "kept" : "none kept";
 }
 
+// the countries with a rules file (design 14), from the state; any other country is in safe mode
+let rulesKnown = [];
+
+function mhz(hz) {
+  return (hz / 1e6).toFixed(hz % 1000 ? 4 : 3).replace(/0+$/, "").replace(/\.$/, "");
+}
+
+// the "What this gateway may do" box, for the country typed (UK reads as GB)
+function renderRules() {
+  let code = $("gateway-form").elements.country.value.trim().toUpperCase();
+  if (code === "UK") code = "GB";
+  const r = rulesKnown.find((k) => k.country === code);
+  const set = (id, text, cls) => {
+    $(id).textContent = text;
+    $(id).className = cls || "";
+  };
+  if (!r) {
+    set("rules-name", `No rules file for ${code || "this country"}: safe mode. This gateway hands no Internet mail over the air and runs nothing unattended.`, "bad");
+    set("rules-check", "");
+    set("rules-third", "");
+    set("rules-auto", "");
+    return;
+  }
+  set("rules-name", r.authority && !r.name.includes(r.authority) ? `${r.name} (${r.authority}).` : `${r.name}.`);
+  set("rules-check", r.checked
+    ? `Checked by ${r.checked_by}.`
+    : "Draft: not yet checked by a local ham. Read the regulator's text before you rely on it.",
+    r.checked ? "ok" : "warn");
+  set("rules-third", r.third_party === "any"
+    ? "Third-party mail: to any amateur station."
+    : r.third_party === "arrangements"
+      ? `Third-party mail: to stations in ${code} and in the ${r.arrangements.length} countries it has arrangements with.`
+      : "Third-party mail: handed to nobody.");
+  const segs = r.segments.map(([a, b]) => `${mhz(a)}–${mhz(b)}`);
+  set("rules-auto", segs.length
+    ? `Unattended, in these segments (MHz): ${segs.join(", ")}.`
+    : "Unattended: nowhere.");
+}
+
+function fillRulesList(s) {
+  rulesKnown = s.rules || [];
+  const list = $("rules-countries");
+  if (list.childElementCount !== rulesKnown.length) {
+    list.replaceChildren(...rulesKnown.map((r) => {
+      const o = document.createElement("option");
+      o.value = r.country;
+      o.label = r.name;
+      return o;
+    }));
+  }
+}
+
 function fillForms(s) {
   formsFilled = true;
   const g = $("gateway-form").elements;
@@ -332,6 +385,7 @@ function fillForms(s) {
   showToken();
   g.more_modems.value = settings ? (settings.more_modems || []).join("\n") : "";
   g.country.value = settings ? settings.country : "US";
+  renderRules();
   g.operator_checks_rules.checked = settings ? settings.operator_checks_rules : false;
   g.answer_at_start.checked = settings ? settings.answer_at_start : true;
   g.report_status.checked = settings ? settings.report_status !== false : true;
@@ -1227,6 +1281,7 @@ $("setup-open").addEventListener("click", () => show("setup"));
 $("setup-go").addEventListener("click", () => show("setup"));
 $("back").addEventListener("click", () => show("station"));
 $("add-channel").addEventListener("click", () => addChannel());
+$("gateway-form").elements.country.addEventListener("input", renderRules);
 $("gateway-form").elements.modem.addEventListener("input", () => {
   $("token-row").hidden = !aetherElsewhere($("gateway-form").elements.modem.value);
 });

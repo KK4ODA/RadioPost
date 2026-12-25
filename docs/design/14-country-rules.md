@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| **Status** | Proposed (the author's choices of 2026-12-25); not built |
-| **Version** | 0.1.0 |
+| **Status** | Accepted and built (the author's choices of 2026-12-25) |
+| **Version** | 0.2.0 |
 | **Updated** | 2026-12-25 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
@@ -42,9 +42,11 @@ rest:
   `data_segments`;
 * `third_party`: `allowed` (`none`, `arrangements` or `any`), `own_prefixes` and `arrangements`.
 
-`radiopost::rules` reads them (`Rules::for_country("GB")`); `thirdparty::may_hand` and
-`forwarding::window_allowed` take a `&Rules` in place of a country code. A country with no file
-gets `Rules::safe(country)`: `third_party.allowed` `none`, `automatic.allowed` `none`.
+`radiopost::rules` reads them once (`Rules::for_country("GB")`, `Rules::all`). `thirdparty::may_hand`,
+`forwarding::segments` and `forwarding::window_allowed` keep their country code and read the rules
+inside, so no caller changed. A country with no file gets `Rules::safe(country)`: no third-party
+mail, no segments. The automatic segments are the file's `automatic.segments` within its
+`data_segments`, or every data segment for `data`, less `automatic.excluded_bands`.
 
 A gateway's `country` stays its ISO 3166-1 code. `UK`, which is not one, reads as `GB`.
 
@@ -59,9 +61,10 @@ A gateway's `country` stays its ISO 3166-1 code. `UK`, which is not one, reads a
 
 ## 4. Setup
 
-RadioPost Gateway's Setup shows **Country** as a list of the files, each with its status, and
-*Another country (safe mode)*. Below it, the box *What this gateway may do*: the file's name,
-source and status; where it may answer and forward unattended; whom it may hand Internet mail to.
+RadioPost Gateway's Setup keeps **Country** as two letters, with the countries that have a file
+offered as the operator types; any other code is safe mode. Below it, the box *What this gateway
+may do*, for the code typed: the file's name and regulator, whether a local ham checked it, whom
+it may hand Internet mail to, and where it may run unattended; or C3's sentence.
 The client shows nothing new: what a client may send is Aether's to judge.
 
 ## 5. The server guide
@@ -81,3 +84,4 @@ The server guide gains two short sections for a post office outside the United S
 | Version | Date | Changes |
 |---|---|---|
 | 0.1.0 | 2026-12-25 | Proposed: the tables from the rules files, safe mode, Setup's box, the server guide's two sections. |
+| 0.2.0 | 2026-12-25 | Built: the functions keep their country code and read the rules inside; Setup's Country stays two letters, the countries with a file offered as the operator types. RP-6 1.7.0, RP-7 0.14.0. |

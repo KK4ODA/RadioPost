@@ -1,0 +1,168 @@
+[
+  {
+    "country": "US",
+    "name": "United States — FCC Part 97",
+    "authority": "FCC",
+    "checked": false,
+    "checked_by": null,
+    "safe": false,
+    "third_party": "arrangements",
+    "arrangements": [
+      "Antigua and Barbuda",
+      "Argentina",
+      "Australia",
+      "Belize",
+      "Bolivia",
+      "Bosnia-Herzegovina",
+      "Brazil",
+      "Canada",
+      "Chile",
+      "Colombia",
+      "Comoros",
+      "Costa Rica",
+      "Cuba",
+      "Dominican Republic",
+      "Dominica",
+      "Ecuador",
+      "El Salvador",
+      "The Gambia",
+      "Ghana",
+      "Grenada",
+      "Guatemala",
+      "Guyana",
+      "Haiti",
+      "Honduras",
+      "Israel",
+      "Jamaica",
+      "Jordan",
+      "Liberia",
+      "Marshall Islands",
+      "Mexico",
+      "Micronesia",
+      "Nicaragua",
+      "Panama",
+      "Paraguay",
+      "Peru",
+      "Philippines",
+      "St. Kitts and Nevis",
+      "St. Lucia",
+      "St. Vincent and the Grenadines",
+      "Sierra Leone",
+      "South Africa",
+      "Eswatini",
+      "Trinidad and Tobago",
+      "Turkey",
+      "United Kingdom",
+      "Uruguay",
+      "Venezuela",
+      "ITU, Geneva",
+      "VIC, Vienna"
+    ],
+    "segments": [
+      [
+        3585000,
+        3600000
+      ],
+      [
+        7100000,
+        7105000
+      ],
+      [
+        10140000,
+        10150000
+      ],
+      [
+        14095000,
+        14099500
+      ],
+      [
+        14100500,
+        14112000
+      ],
+      [
+        18105000,
+        18110000
+      ],
+      [
+        21090000,
+        21100000
+      ],
+      [
+        24925000,
+        24930000
+      ],
+      [
+        28120000,
+        28189000
+      ],
+      [
+        50100000,
+        54000000
+      ],
+      [
+        144100000,
+        148000000
+      ],
+      [
+        222000000,
+        225000000
+      ],
+      [
+        430000000,
+        450000000
+      ]
+    ]
+  },
+  {
+    "country": "GB",
+    "name": "United Kingdom — Ofcom amateur licence",
+    "authority": "Ofcom",
+    "checked": false,
+    "checked_by": null,
+    "safe": false,
+    "third_party": "any",
+    "arrangements": [],
+    "segments": [
+      [
+        1810000,
+        2000000
+      ],
+      [
+        3500000,
+        3800000
+      ],
+      [
+        7000000,
+        7200000
+      ],
+      [
+        10100000,
+        10150000
+      ],
+      [
+        14000000,
+        14350000
+      ],
+      [
+        18068000,
+        18168000
+      ],
+      [
+        21000000,
+        21450000
+      ],
+      [
+        24890000,
+        24990000
+      ],
+      [
+        28000000,
+        29700000
+      ],
+      [
+        50000000,
+        52000000
+      ]
+    ]
+  }
+]

@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.25.0 |
+| **Version** | 1.26.0 |
 | **Updated** | 2026-12-25 |
 | **Describes** | RadioPost 0.1.0-beta.86 |
 | **Licence** | CC BY 4.0 |
@@ -181,6 +181,47 @@ and an SSH client: Windows, macOS and Linux all have one.
 
 **Your callsign.** The post office's settings name it as the operator: whoever enrolls with that
 callsign gets the desk.
+
+**Outside the United States, the regulator's answers.** RadioPost and Aether HF read each
+country's radio rules from a file written from the regulator's own text
+([the files](https://github.com/KK4ODA/aether-hf/tree/master/core/aetherd/data/regulatory)). There
+are two so far: the United States, and the United Kingdom as a draft that no UK amateur has checked
+yet. A gateway in a country with no file is in safe mode: it hands no mail from the Internet over
+the air and runs nothing unattended. Before your post office passes Internet mail to radio, settle
+these with your national regulator or society, and with the operators of the gateways that will
+carry its mail:
+
+- [ ] **Third-party traffic.** May a station pass messages for people who are not licensed
+  amateurs, and to stations in which countries? The file's `third_party` block holds the answer.
+- [ ] **A gateway to the Internet.** Does the licence allow a station to pass messages between
+  amateur radio and the Internet, and on what terms (power, who may use it, closing it down on the
+  regulator's request)? The file's `automatic` block lists the conditions it found.
+- [ ] **Unattended stations.** May a station answer with nobody at the radio, and in which
+  segments? The file's `automatic` block gives the segments, or says nowhere.
+- [ ] **Identification.** How often must a station give its callsign, and in what form? Aether HF
+  identifies at the end of every session. The file does not answer this.
+- [ ] **Signed, not encrypted.** RadioPost signs every message and encrypts none. Ask whether a
+  signature is allowed on the air. The file does not answer this.
+- [ ] **Records.** Must the station keep a log of what it passed, and for how long? The file does
+  not answer this.
+
+If your country has no file, or its file is a draft, a correction or a check by a local amateur or
+your society is welcome: open an issue on
+[Aether HF's repository](https://github.com/KK4ODA/aether-hf/issues) with the rule cited.
+
+**In the European Union or the United Kingdom, personal data.** A post office holds its users'
+names, callsigns, email addresses and mail, and its logs name the addresses of the email it takes
+in and sends out. The General Data Protection Regulation applies to that (the UK GDPR in the United
+Kingdom), and to a club as much as to a company. Before you open the post office to others, have:
+
+- [ ] **A lawful basis** for each kind of data you keep, such as the service the user asked for.
+- [ ] **A privacy notice** that says what you keep, why, for how long, and who to ask.
+- [ ] **A retention rule**: how long mail, logs and backups stay, and a way to delete them. A
+  standby post office and gateways that hold copies of mail keep data too.
+- [ ] **A way to answer a person** who asks for their data, or asks you to delete it.
+
+Your national data protection authority publishes guidance for small organisations (the ICO in the
+United Kingdom). This note is a reminder, not legal advice.
 
 **About two hours**, plus waiting for DNS changes to reach the world (minutes to an hour).
 
@@ -1787,3 +1828,4 @@ drawn by `tools/figures/server.py`; its screenshots of the desk are the user's m
 | 1.23.0 | 2026-12-25 | 13.2: copies of recent mail kept at another post office, sealed to each user's devices (`held-copies --holder`, `hold-for --add`, RP-5 1.15.0 §6.12); chapter 21: both commands. |
 | 1.24.0 | 2026-12-25 | Chapter 9: trustees of a role mailbox, who make its volunteers' codes and revoke their credentials (`radiopost-po trustees`, the Accounts tab's **Trustees**); chapter 21 adds `trustees`. |
 | 1.25.0 | 2026-12-25 | 13.3 (new): radio links to other post offices (`radio-link`, `radio-links`): mail for a linked domain goes by email first and also to your gateway after 15 minutes. Chapter 21 says so. |
+| 1.26.0 | 2026-12-25 | Chapter 3: outside the United States, the questions to settle with the regulator before Internet mail goes to radio, each with where the country's rules file answers it; in the European Union or the United Kingdom, a note on personal data under the GDPR. |

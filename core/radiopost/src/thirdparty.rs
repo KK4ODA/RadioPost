@@ -1,78 +1,26 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 //! RP-6 §5.1: which stations a gateway may hand third-party mail to, by where the station is: its
-//! own country's prefixes, and the countries it has third-party arrangements with.
+//! own country's prefixes, and the countries it has third-party arrangements with, as the
+//! country's rules file says ([`crate::rules::Rules`]). A country with no file hands it to nobody.
 
-/// A country's own callsign prefixes.
+use crate::rules::{Rules, ThirdParty};
+
+/// The callsign prefixes of `country`'s own stations, from its rules file.
 #[must_use]
 pub fn own_prefixes(country: &str) -> Vec<String> {
-    match country {
-        "US" => [
-            "K", "N", "W", "AA", "AB", "AC", "AD", "AE", "AF", "AG", "AH", "AI", "AJ", "AK", "AL",
-        ]
-        .iter()
-        .map(|p| (*p).to_owned())
-        .collect(),
+    match Rules::for_country(country).third_party {
+        ThirdParty::Arrangements { own_prefixes, .. } => own_prefixes,
         _ => Vec::new(),
     }
 }
 
-/// The countries a country has third-party arrangements with: (their prefixes as written, the
-/// country). For the US: the ARRL's list, read 2026-11-09.
+/// The countries `country` has third-party arrangements with, from its rules file: (their
+/// prefixes as written, the country).
 #[must_use]
-pub fn arrangements(country: &str) -> &'static [(&'static str, &'static str)] {
-    match country {
-        "US" => &[
-            ("V2", "Antigua and Barbuda"),
-            ("LO–LW", "Argentina"),
-            ("VK", "Australia"),
-            ("V3", "Belize"),
-            ("CP", "Bolivia"),
-            ("E7", "Bosnia-Herzegovina"),
-            ("PP–PY", "Brazil"),
-            ("VE, VO, VY", "Canada"),
-            ("CA–CE", "Chile"),
-            ("HJ–HK", "Colombia"),
-            ("D6", "Comoros"),
-            ("TI, TE", "Costa Rica"),
-            ("CM, CO", "Cuba"),
-            ("HI", "Dominican Republic"),
-            ("J7", "Dominica"),
-            ("HC–HD", "Ecuador"),
-            ("YS", "El Salvador"),
-            ("C5", "The Gambia"),
-            ("9G", "Ghana"),
-            ("J3", "Grenada"),
-            ("TG", "Guatemala"),
-            ("8R", "Guyana"),
-            ("HH", "Haiti"),
-            ("HQ–HR", "Honduras"),
-            ("4X, 4Z", "Israel"),
-            ("6Y", "Jamaica"),
-            ("JY", "Jordan"),
-            ("EL", "Liberia"),
-            ("V7", "Marshall Islands"),
-            ("XA–XI", "Mexico"),
-            ("V6", "Micronesia"),
-            ("YN", "Nicaragua"),
-            ("HO–HP", "Panama"),
-            ("ZP", "Paraguay"),
-            ("OA–OC", "Peru"),
-            ("DU–DZ", "Philippines"),
-            ("V4", "St. Kitts and Nevis"),
-            ("J6", "St. Lucia"),
-            ("J8", "St. Vincent and the Grenadines"),
-            ("9L", "Sierra Leone"),
-            ("ZR–ZU", "South Africa"),
-            ("3DA", "Eswatini"),
-            ("9Y–9Z", "Trinidad and Tobago"),
-            ("TA–TC", "Turkey"),
-            ("GB", "United Kingdom"),
-            ("CV–CX", "Uruguay"),
-            ("YV–YY", "Venezuela"),
-            ("4U1ITU", "ITU, Geneva"),
-            ("4U1VIC", "VIC, Vienna"),
-        ],
-        _ => &[],
+pub fn arrangements(country: &str) -> Vec<(String, String)> {
+    match Rules::for_country(country).third_party {
+        ThirdParty::Arrangements { arrangements, .. } => arrangements,
+        _ => Vec::new(),
     }
 }
 
@@ -144,9 +92,18 @@ pub fn may_hand(callsign: &str, country: &str) -> bool {
     let Some(where_) = station_designator(callsign) else {
         return false;
     };
-    let mut allowed = own_prefixes(country);
-    for (written, _) in arrangements(country) {
-        allowed.extend(prefixes(written));
+    match Rules::for_country(country).third_party {
+        ThirdParty::None => false,
+        ThirdParty::Any => true,
+        ThirdParty::Arrangements {
+            own_prefixes,
+            arrangements,
+        } => {
+            let mut allowed = own_prefixes;
+            for (written, _) in &arrangements {
+                allowed.extend(prefixes(written));
+            }
+            allowed.iter().any(|p| where_.starts_with(p.as_str()))
+        }
     }
-    allowed.iter().any(|p| where_.starts_with(p.as_str()))
 }
