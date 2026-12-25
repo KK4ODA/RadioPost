@@ -685,6 +685,66 @@ impl Run<'_> {
         result
     }
 
+    /// G-12: a credential signed by a post office key that was stolen and revoked (RP-1 §5, §7.4,
+    /// §8). Online, the post office refuses it `credential-revoked` and the new key's credential
+    /// is welcomed. Cut off, the gateway refuses it with what it kept: `credential-revoked` if it
+    /// kept the old key and the revocation list naming it, `credential-invalid` if it no longer
+    /// holds the key (RP-1 §5 step 3).
+    ///
+    /// # Errors
+    ///
+    /// The first deviation found.
+    pub fn g12(&mut self, transcript: &mut Vec<String>) -> Outcome {
+        let old = crate::harness::new_key();
+        let office = TestOffice::start_revoked(&self.offices, &old)?;
+        let adapter = TestAdapter::new(4096)?;
+        let _gw = self.gateway("G-12", &office, adapter.program_at, GATEWAY, &[])?;
+        let mut peer = adapter.peer(&["WD5EMA"], false)?;
+        let result = (|| -> Outcome {
+            let mut stolen = office.user("a@radiopost.org", "WD5EMA");
+            let current = Credential::decode(&stolen.credential)
+                .ok_or("the test post office issued a credential that does not decode")?;
+            stolen.credential = Credential::issue(&current.body, &old).encode();
+            peer.transcript
+                .push("— online, a credential signed by the revoked key".into());
+            let p = Self::first_answer(&mut peer, &Hello::new(&stolen, GATEWAY).pdu())?;
+            check_error(&p, "credential-revoked").map_err(|e| format!("online: {e}"))?;
+            peer.hang_up();
+            // the same account with the new key's credential: welcomed
+            let u = office.user("a@radiopost.org", "WD5EMA");
+            let p = Self::first_answer(&mut peer, &Hello::new(&u, GATEWAY).pdu())?;
+            expect_welcome(&p, 0).map_err(|e| format!("a credential from the new key: {e}"))?;
+            let _ = turn_rest(&mut peer, &p);
+            peer.send(&[done()]);
+            peer.hang_up();
+            if !wait_long(&office, Duration::from_secs(30), |e| {
+                e.method == "GET" && e.path == "/revocations"
+            }) {
+                return Err(
+                    "the gateway did not fetch the post office's revocation list to \
+                            keep (RP-1 §7.3)"
+                        .into(),
+                );
+            }
+            office.cut();
+            peer.transcript
+                .push("— cut off, a credential signed by the revoked key".into());
+            let p = Self::first_answer(&mut peer, &Hello::new(&stolen, GATEWAY).pdu())?;
+            if check_error(&p, "credential-revoked").is_err()
+                && check_error(&p, "credential-invalid").is_err()
+            {
+                return Err(format!(
+                    "cut off: {} where ERROR credential-revoked or credential-invalid was due",
+                    p.diagnostic()
+                ));
+            }
+            peer.hang_up();
+            Ok(())
+        })();
+        transcript.append(&mut peer.transcript);
+        result
+    }
+
     /// G-04: a download resumed at another gateway, and an upload at the same one (RP-3 §7).
     ///
     /// # Errors
