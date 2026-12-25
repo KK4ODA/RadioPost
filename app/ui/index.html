@@ -1043,6 +1043,11 @@
             <button class="quiet danger" type="button" id="callsign-remove" title="Take this callsign off this computer: its home and its credential, which stays good at the post office until it runs out or is revoked. Only when it holds no mail: empty its folders and trash first" hidden>Remove this callsign</button>
           </div>
         </form>
+        <form class="card" id="ssids" hidden>
+          <h2 title="Wishlist W45: an operator's several stations each keep an SSID of their own, so a listener can tell them apart">SSIDs</h2>
+          <label title="SSIDs of your callsigns, such as KK4ODA-2 on this laptop and KK4ODA-7 on the station's computer, with commas between them. Listen for P2P answers calls to them too, as well as to the callsigns themselves. Calls still go out as the callsign chosen. Taken up the next time Listen starts">Also answer P2P calls at <input id="ssids-text" spellcheck="false" autocomplete="off" autocapitalize="characters" placeholder="KK4ODA-2"></label>
+          <div class="row"><button type="submit" id="ssids-save" title="Keep these SSIDs; an empty field answers at none">Save</button></div>
+        </form>
         <form class="card" id="share">
           <h2>Share this computer</h2>
           <p id="share-state"></p>

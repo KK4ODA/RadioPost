@@ -62,6 +62,7 @@ use crate::selection::position::Position;
 use crate::selection::terrain::{self, Terrain};
 use crate::selection::{self, attempts, directory};
 use crate::session::{self, Fetch, Kind, Options};
+use crate::ssids;
 use crate::store::{Error, Folder, Store, unhex};
 
 /// The panel's files, built into the program; `--ui DIR` serves them from disk instead.
@@ -1530,6 +1531,25 @@ impl Panel {
     /// idle, decided under the activity's lock, so no call or listening starts on one callsign
     /// while the choice moves to another. The post office's token for the operator's desk was the
     /// last credential's: it goes.
+    /// The SSIDs this computer answers P2P calls at (wishlist W45): `{"answer_at": "KK4ODA-2,
+    /// KK4ODA-7"}`, checked against its callsigns and kept; taken up the next time listening
+    /// starts. Answers `{"ssids": [...]}` as kept.
+    fn ssids(&self, body: &Value) -> Result<Value, Error> {
+        if accounts::shared(&self.base) {
+            return Err("this computer is shared: its SSIDs are set before it is shared".into());
+        }
+        let text = body["answer_at"]
+            .as_str()
+            .ok_or("answer_at: the SSIDs, with commas between them")?;
+        let own: Vec<String> = callsigns::list(&self.base)
+            .into_iter()
+            .filter_map(|c| c.me.map(|me| me.operator))
+            .collect();
+        let calls = ssids::parse(text, &own)?;
+        ssids::save(&self.base, &calls)?;
+        Ok(json!({"ssids": calls}))
+    }
+
     fn callsigns(&self, body: &Value) -> Result<Value, Error> {
         let id = |k: &str| {
             body[k]
@@ -1694,6 +1714,7 @@ impl Panel {
                 Ok(json!({"lines": a.log.get(since..).unwrap_or(&[]), "next": a.log.len()}))
             }
             (Method::Post, "/api/callsigns") => self.callsigns(body),
+            (Method::Post, "/api/ssids") => self.ssids(body),
             (Method::Post, "/api/compose") => self.compose(body),
             (Method::Post, "/api/held") => self.ask_for_held(body),
             (Method::Post, "/api/save") => self.save_file(body),
@@ -2741,6 +2762,7 @@ impl Panel {
             "application": store.application,
             "callsigns": callsigns::list(&self.base).iter().map(callsigns::Entry::json)
                 .collect::<Vec<_>>(),
+            "ssids": ssids::load(&self.base),
             "counts": {"outbox": store.outbox.len(), "inbox": store.inbox.len(),
                        "sent": store.sent.len(), "trash": store.trash.len(),
                        "reports": store.reports.len(),
@@ -3792,6 +3814,7 @@ impl Panel {
                 .map(|c| c.home)
                 .collect()
         };
+        opts.answer_at = ssids::load(&self.base);
         opts.place = self.position.for_record();
         opts.station = self.position.station_for_record();
         opts
