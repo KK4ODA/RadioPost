@@ -66,6 +66,10 @@ jobs:
       - name: Versions, links and cross-references
         run: uv run --no-project --python ${{ matrix.python }} tools/check_docs.py
 
+      # design 14, C5: the country rules files are Aether's, copied byte for byte
+      - name: Rules files match Aether's
+        run: uv run --no-project --python ${{ matrix.python }} tools/rules_sync.py --check
+
       - name: One version in every program
         run: uv run --no-project --python ${{ matrix.python }} tools/release.py check
 

@@ -526,27 +526,11 @@ impl Window {
 }
 
 /// Where a country's rules let a station under automatic control start a data transmission
-/// (RP-7 §5.1), hertz, ends included: none for a country with no table here.
+/// (RP-7 §5.1), hertz, ends included, read from the country's rules file
+/// ([`crate::rules::Rules`]): none for a country with no file (safe mode).
 #[must_use]
-pub fn segments(country: &str) -> &'static [(u64, u64)] {
-    match country {
-        "US" => &[
-            (3_585_000, 3_600_000),
-            (7_100_000, 7_105_000),
-            (10_140_000, 10_150_000),
-            (14_095_000, 14_099_500),
-            (14_100_500, 14_112_000),
-            (18_105_000, 18_110_000),
-            (21_090_000, 21_100_000),
-            (24_925_000, 24_930_000),
-            (28_120_000, 28_189_000),
-            (50_100_000, 54_000_000),
-            (144_100_000, 148_000_000),
-            (222_000_000, 225_000_000),
-            (430_000_000, 450_000_000),
-        ],
-        _ => &[],
-    }
+pub fn segments(country: &str) -> Vec<(u64, u64)> {
+    crate::rules::Rules::for_country(country).segments
 }
 
 /// RP-7 §5: whether a signal occupying `occupied` (lowest and highest radio frequency) lies inside

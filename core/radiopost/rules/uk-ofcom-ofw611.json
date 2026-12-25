@@ -1,0 +1,839 @@
+{
+  "format": 2,
+  "id": "uk-ofcom-ofw611",
+  "name": "United Kingdom — Ofcom amateur licence",
+  "country": "GB",
+  "authority": "Office of Communications (Ofcom), Amateur Radio Wireless Telegraphy Licence, Conditions Booklet OFW611",
+  "authority_short": "Ofcom",
+  "check": {
+    "status": "draft",
+    "written_from": "Ofcom OFW611, Amateur Radio Wireless Telegraphy Licence Conditions Booklet, published 21 February 2024 (Ofcom's PDF of 28 November 2024)",
+    "written_on": "2026-12-25",
+    "checked_by": null
+  },
+  "classes": [
+    {
+      "id": "full",
+      "name": "Full"
+    },
+    {
+      "id": "intermediate",
+      "name": "Intermediate"
+    },
+    {
+      "id": "foundation",
+      "name": "Foundation"
+    }
+  ],
+  "cites": {
+    "identification": "Condition 6(21)",
+    "privileges": "Schedule 1",
+    "control": "Condition 6(6), 6(11)",
+    "data_segments": "Schedule 1",
+    "cw": "Schedule 1",
+    "test_emission": "Schedule 1"
+  },
+  "third_party": {
+    "allowed": "any",
+    "rule": "Conditions 6(14), 6(19)",
+    "source": "https://www.ofcom.org.uk/siteassets/resources/documents/spectrum/emf/emf-amateur-licence-terms-and-conditions.pdf",
+    "as_of": "2026-12-25"
+  },
+  "rules_as_of": "2024-11-28",
+  "last_amended": "2024-02-21",
+  "source": "https://www.ofcom.org.uk/siteassets/resources/documents/spectrum/emf/emf-amateur-licence-terms-and-conditions.pdf",
+  "itu_region": 1,
+  "notes": [
+    "Frequencies are hertz, both ends inclusive. Every range was read from Schedule 1, Tables A, B and C, of OFW611 (published 21 February 2024; the PDF Ofcom serves is dated 28 November 2024).",
+    "The MF and HF bands from 160 m and 6 m (50-52 MHz) are encoded. 136 kHz, 472 kHz, 4 m and the VHF and higher bands of Schedule 1 are left out, as in the US file.",
+    "Full covers the Full, Full (Club) and Full (Temporary Reciprocal) licences, which all use Table C (Schedule 1).",
+    "The licence sets no data segments and no bandwidth limit for data outside the 5 MHz band: data may go anywhere in a band the class holds. The RSGB band plan is voluntary and is not in this file.",
+    "60 m is the eleven 5 MHz ranges of Table C, Full licences only, with Note G: the antenna no higher than 20 m above ground, operation only at the main station address or a temporary location in the UK or Crown Dependencies, the location given every 30 minutes at a temporary location, and the licensee reachable by a telephone near the equipment.",
+    "Schedule 1 gives power as PEP at the antenna, some as ERP or EIRP, and 500 mW EIRP airborne. Aether reads none of them; the power list is for reminders.",
+    "Third-party traffic: the licence asks that transmissions be addressed only to amateur stations (Condition 6(19)(a)) and allows a Gateway, radio equipment connecting to non-amateur networks, at 5 W ERP or less (Condition 6(14), 10(1)(m)). It names no rule on whose message is carried. This reading needs the checker's word.",
+    "Identification: the call sign as often as practicable, in a format consistent with the mode (Condition 6(21)). The licence gives no Morse speed limit."
+  ],
+  "bandwidth": {
+    "rule": "Schedule 1",
+    "reading": "wider",
+    "why": "The licence does not define a signal's bandwidth. Aether keeps the whole signal, by the wider of its two measurements, inside the band and the licence class's range."
+  },
+  "data": {
+    "max_bandwidth_hz": null,
+    "rule": "Schedule 1 (no bandwidth limit outside the 5 MHz band)"
+  },
+  "cw_id": null,
+  "bands": [
+    {
+      "name": "160 m",
+      "low_hz": 1810000,
+      "high_hz": 2000000
+    },
+    {
+      "name": "80 m",
+      "low_hz": 3500000,
+      "high_hz": 3800000
+    },
+    {
+      "name": "60 m",
+      "low_hz": 5258500,
+      "high_hz": 5406500
+    },
+    {
+      "name": "40 m",
+      "low_hz": 7000000,
+      "high_hz": 7200000
+    },
+    {
+      "name": "30 m",
+      "low_hz": 10100000,
+      "high_hz": 10150000
+    },
+    {
+      "name": "20 m",
+      "low_hz": 14000000,
+      "high_hz": 14350000
+    },
+    {
+      "name": "17 m",
+      "low_hz": 18068000,
+      "high_hz": 18168000
+    },
+    {
+      "name": "15 m",
+      "low_hz": 21000000,
+      "high_hz": 21450000
+    },
+    {
+      "name": "12 m",
+      "low_hz": 24890000,
+      "high_hz": 24990000
+    },
+    {
+      "name": "10 m",
+      "low_hz": 28000000,
+      "high_hz": 29700000
+    },
+    {
+      "name": "6 m",
+      "low_hz": 50000000,
+      "high_hz": 52000000
+    }
+  ],
+  "data_segments": [
+    {
+      "band": "160 m",
+      "low_hz": 1810000,
+      "high_hz": 2000000,
+      "rule": "Schedule 1"
+    },
+    {
+      "band": "80 m",
+      "low_hz": 3500000,
+      "high_hz": 3800000,
+      "rule": "Schedule 1"
+    },
+    {
+      "band": "60 m",
+      "low_hz": 5258500,
+      "high_hz": 5264000,
+      "rule": "Schedule 1, Table C; Note G"
+    },
+    {
+      "band": "60 m",
+      "low_hz": 5276000,
+      "high_hz": 5284000,
+      "rule": "Schedule 1, Table C; Note G"
+    },
+    {
+      "band": "60 m",
+      "low_hz": 5288500,
+      "high_hz": 5292000,
+      "rule": "Schedule 1, Table C; Note G"
+    },
+    {
+      "band": "60 m",
+      "low_hz": 5298000,
+      "high_hz": 5307000,
+      "rule": "Schedule 1, Table C; Note G"
+    },
+    {
+      "band": "60 m",
+      "low_hz": 5313000,
+      "high_hz": 5323000,
+      "rule": "Schedule 1, Table C; Note G"
+    },
+    {
+      "band": "60 m",
+      "low_hz": 5333000,
+      "high_hz": 5338000,
+      "rule": "Schedule 1, Table C; Note G"
+    },
+    {
+      "band": "60 m",
+      "low_hz": 5354000,
+      "high_hz": 5358000,
+      "rule": "Schedule 1, Table C; Note G"
+    },
+    {
+      "band": "60 m",
+      "low_hz": 5362000,
+      "high_hz": 5374500,
+      "rule": "Schedule 1, Table C; Note G"
+    },
+    {
+      "band": "60 m",
+      "low_hz": 5378000,
+      "high_hz": 5382000,
+      "rule": "Schedule 1, Table C; Note G"
+    },
+    {
+      "band": "60 m",
+      "low_hz": 5395000,
+      "high_hz": 5401500,
+      "rule": "Schedule 1, Table C; Note G"
+    },
+    {
+      "band": "60 m",
+      "low_hz": 5403500,
+      "high_hz": 5406500,
+      "rule": "Schedule 1, Table C; Note G"
+    },
+    {
+      "band": "40 m",
+      "low_hz": 7000000,
+      "high_hz": 7200000,
+      "rule": "Schedule 1"
+    },
+    {
+      "band": "30 m",
+      "low_hz": 10100000,
+      "high_hz": 10150000,
+      "rule": "Schedule 1"
+    },
+    {
+      "band": "20 m",
+      "low_hz": 14000000,
+      "high_hz": 14350000,
+      "rule": "Schedule 1"
+    },
+    {
+      "band": "17 m",
+      "low_hz": 18068000,
+      "high_hz": 18168000,
+      "rule": "Schedule 1"
+    },
+    {
+      "band": "15 m",
+      "low_hz": 21000000,
+      "high_hz": 21450000,
+      "rule": "Schedule 1"
+    },
+    {
+      "band": "12 m",
+      "low_hz": 24890000,
+      "high_hz": 24990000,
+      "rule": "Schedule 1"
+    },
+    {
+      "band": "10 m",
+      "low_hz": 28000000,
+      "high_hz": 29700000,
+      "rule": "Schedule 1"
+    },
+    {
+      "band": "6 m",
+      "low_hz": 50000000,
+      "high_hz": 52000000,
+      "rule": "Schedule 1"
+    }
+  ],
+  "channels": null,
+  "sixty_meter_emissions": null,
+  "privileges": {
+    "full": [
+      {
+        "low_hz": 1810000,
+        "high_hz": 2000000,
+        "rule": "Schedule 1, Table C"
+      },
+      {
+        "low_hz": 3500000,
+        "high_hz": 3800000,
+        "rule": "Schedule 1, Table C"
+      },
+      {
+        "low_hz": 5258500,
+        "high_hz": 5264000,
+        "rule": "Schedule 1, Table C; Note G"
+      },
+      {
+        "low_hz": 5276000,
+        "high_hz": 5284000,
+        "rule": "Schedule 1, Table C; Note G"
+      },
+      {
+        "low_hz": 5288500,
+        "high_hz": 5292000,
+        "rule": "Schedule 1, Table C; Note G"
+      },
+      {
+        "low_hz": 5298000,
+        "high_hz": 5307000,
+        "rule": "Schedule 1, Table C; Note G"
+      },
+      {
+        "low_hz": 5313000,
+        "high_hz": 5323000,
+        "rule": "Schedule 1, Table C; Note G"
+      },
+      {
+        "low_hz": 5333000,
+        "high_hz": 5338000,
+        "rule": "Schedule 1, Table C; Note G"
+      },
+      {
+        "low_hz": 5354000,
+        "high_hz": 5358000,
+        "rule": "Schedule 1, Table C; Note G"
+      },
+      {
+        "low_hz": 5362000,
+        "high_hz": 5374500,
+        "rule": "Schedule 1, Table C; Note G"
+      },
+      {
+        "low_hz": 5378000,
+        "high_hz": 5382000,
+        "rule": "Schedule 1, Table C; Note G"
+      },
+      {
+        "low_hz": 5395000,
+        "high_hz": 5401500,
+        "rule": "Schedule 1, Table C; Note G"
+      },
+      {
+        "low_hz": 5403500,
+        "high_hz": 5406500,
+        "rule": "Schedule 1, Table C; Note G"
+      },
+      {
+        "low_hz": 7000000,
+        "high_hz": 7200000,
+        "rule": "Schedule 1, Table C"
+      },
+      {
+        "low_hz": 10100000,
+        "high_hz": 10150000,
+        "rule": "Schedule 1, Table C"
+      },
+      {
+        "low_hz": 14000000,
+        "high_hz": 14350000,
+        "rule": "Schedule 1, Table C"
+      },
+      {
+        "low_hz": 18068000,
+        "high_hz": 18168000,
+        "rule": "Schedule 1, Table C"
+      },
+      {
+        "low_hz": 21000000,
+        "high_hz": 21450000,
+        "rule": "Schedule 1, Table C"
+      },
+      {
+        "low_hz": 24890000,
+        "high_hz": 24990000,
+        "rule": "Schedule 1, Table C"
+      },
+      {
+        "low_hz": 28000000,
+        "high_hz": 29700000,
+        "rule": "Schedule 1, Table C"
+      },
+      {
+        "low_hz": 50000000,
+        "high_hz": 52000000,
+        "rule": "Schedule 1, Table C"
+      }
+    ],
+    "intermediate": [
+      {
+        "low_hz": 1810000,
+        "high_hz": 2000000,
+        "rule": "Schedule 1, Table B"
+      },
+      {
+        "low_hz": 3500000,
+        "high_hz": 3800000,
+        "rule": "Schedule 1, Table B"
+      },
+      {
+        "low_hz": 7000000,
+        "high_hz": 7200000,
+        "rule": "Schedule 1, Table B"
+      },
+      {
+        "low_hz": 10100000,
+        "high_hz": 10150000,
+        "rule": "Schedule 1, Table B"
+      },
+      {
+        "low_hz": 14000000,
+        "high_hz": 14350000,
+        "rule": "Schedule 1, Table B"
+      },
+      {
+        "low_hz": 18068000,
+        "high_hz": 18168000,
+        "rule": "Schedule 1, Table B"
+      },
+      {
+        "low_hz": 21000000,
+        "high_hz": 21450000,
+        "rule": "Schedule 1, Table B"
+      },
+      {
+        "low_hz": 24890000,
+        "high_hz": 24990000,
+        "rule": "Schedule 1, Table B"
+      },
+      {
+        "low_hz": 28000000,
+        "high_hz": 29700000,
+        "rule": "Schedule 1, Table B"
+      },
+      {
+        "low_hz": 50000000,
+        "high_hz": 52000000,
+        "rule": "Schedule 1, Table B"
+      }
+    ],
+    "foundation": [
+      {
+        "low_hz": 1810000,
+        "high_hz": 2000000,
+        "rule": "Schedule 1, Table A"
+      },
+      {
+        "low_hz": 3500000,
+        "high_hz": 3800000,
+        "rule": "Schedule 1, Table A"
+      },
+      {
+        "low_hz": 7000000,
+        "high_hz": 7200000,
+        "rule": "Schedule 1, Table A"
+      },
+      {
+        "low_hz": 10100000,
+        "high_hz": 10150000,
+        "rule": "Schedule 1, Table A"
+      },
+      {
+        "low_hz": 14000000,
+        "high_hz": 14350000,
+        "rule": "Schedule 1, Table A"
+      },
+      {
+        "low_hz": 18068000,
+        "high_hz": 18168000,
+        "rule": "Schedule 1, Table A"
+      },
+      {
+        "low_hz": 21000000,
+        "high_hz": 21450000,
+        "rule": "Schedule 1, Table A"
+      },
+      {
+        "low_hz": 24890000,
+        "high_hz": 24990000,
+        "rule": "Schedule 1, Table A"
+      },
+      {
+        "low_hz": 28000000,
+        "high_hz": 29700000,
+        "rule": "Schedule 1, Table A"
+      },
+      {
+        "low_hz": 50000000,
+        "high_hz": 52000000,
+        "rule": "Schedule 1, Table A"
+      }
+    ],
+    "rule": "Schedule 1"
+  },
+  "automatic": {
+    "allowed": "data",
+    "conditions": [
+      "Unattended Operation: any remote-control link secure, transmissions can be stopped promptly, and the licence number shown on or next to equipment away from the main station address (Condition 6(11)).",
+      "A Data Station other amateurs use without supervision: 5 W ERP at most (Condition 6(17)); up to 25 W ERP for an Intermediate or Full licence only with a call sign allocated by the RSGB or another body Ofcom names (Condition 6(18)).",
+      "A Gateway to non-amateur networks: 5 W ERP at most (Condition 6(14)).",
+      "Able to close the station down within two hours of Ofcom's request, used only by amateurs, and the licensee responsible (Conditions 6(14), 6(17), 6(18))."
+    ],
+    "segments": [],
+    "segments_rule": "Condition 6(11), 6(17)",
+    "elsewhere": null,
+    "excluded_bands": [
+      {
+        "band": "60 m",
+        "rule": "Schedule 1, Note G(IX)",
+        "why": "Note G(IX) allows the 5 MHz band only while the licensee can be reached by a telephone near the equipment; Aether does not operate automatically anywhere on 60 m."
+      }
+    ]
+  },
+  "power": [
+    {
+      "low_hz": 1810000,
+      "high_hz": 2000000,
+      "max_w": 25,
+      "measure": "PEP",
+      "classes": [
+        "foundation"
+      ],
+      "rule": "Schedule 1, Table A"
+    },
+    {
+      "low_hz": 3500000,
+      "high_hz": 3800000,
+      "max_w": 25,
+      "measure": "PEP",
+      "classes": [
+        "foundation"
+      ],
+      "rule": "Schedule 1, Table A"
+    },
+    {
+      "low_hz": 7000000,
+      "high_hz": 7200000,
+      "max_w": 25,
+      "measure": "PEP",
+      "classes": [
+        "foundation"
+      ],
+      "rule": "Schedule 1, Table A"
+    },
+    {
+      "low_hz": 10100000,
+      "high_hz": 10150000,
+      "max_w": 25,
+      "measure": "PEP",
+      "classes": [
+        "foundation"
+      ],
+      "rule": "Schedule 1, Table A"
+    },
+    {
+      "low_hz": 14000000,
+      "high_hz": 14350000,
+      "max_w": 25,
+      "measure": "PEP",
+      "classes": [
+        "foundation"
+      ],
+      "rule": "Schedule 1, Table A"
+    },
+    {
+      "low_hz": 18068000,
+      "high_hz": 18168000,
+      "max_w": 25,
+      "measure": "PEP",
+      "classes": [
+        "foundation"
+      ],
+      "rule": "Schedule 1, Table A"
+    },
+    {
+      "low_hz": 21000000,
+      "high_hz": 21450000,
+      "max_w": 25,
+      "measure": "PEP",
+      "classes": [
+        "foundation"
+      ],
+      "rule": "Schedule 1, Table A"
+    },
+    {
+      "low_hz": 24890000,
+      "high_hz": 24990000,
+      "max_w": 25,
+      "measure": "PEP",
+      "classes": [
+        "foundation"
+      ],
+      "rule": "Schedule 1, Table A"
+    },
+    {
+      "low_hz": 28000000,
+      "high_hz": 29700000,
+      "max_w": 25,
+      "measure": "PEP",
+      "classes": [
+        "foundation"
+      ],
+      "rule": "Schedule 1, Table A"
+    },
+    {
+      "low_hz": 50000000,
+      "high_hz": 52000000,
+      "max_w": 25,
+      "measure": "PEP",
+      "classes": [
+        "foundation"
+      ],
+      "rule": "Schedule 1, Table A"
+    },
+    {
+      "low_hz": 1810000,
+      "high_hz": 1850000,
+      "max_w": 100,
+      "measure": "PEP",
+      "classes": [
+        "intermediate"
+      ],
+      "rule": "Schedule 1, Table B"
+    },
+    {
+      "low_hz": 1850000,
+      "high_hz": 2000000,
+      "max_w": 32,
+      "measure": "PEP",
+      "classes": [
+        "intermediate"
+      ],
+      "rule": "Schedule 1, Table B"
+    },
+    {
+      "low_hz": 3500000,
+      "high_hz": 3800000,
+      "max_w": 100,
+      "measure": "PEP",
+      "classes": [
+        "intermediate"
+      ],
+      "rule": "Schedule 1, Table B"
+    },
+    {
+      "low_hz": 7000000,
+      "high_hz": 7200000,
+      "max_w": 100,
+      "measure": "PEP",
+      "classes": [
+        "intermediate"
+      ],
+      "rule": "Schedule 1, Table B"
+    },
+    {
+      "low_hz": 10100000,
+      "high_hz": 10150000,
+      "max_w": 100,
+      "measure": "PEP",
+      "classes": [
+        "intermediate"
+      ],
+      "rule": "Schedule 1, Table B"
+    },
+    {
+      "low_hz": 14000000,
+      "high_hz": 14350000,
+      "max_w": 100,
+      "measure": "PEP",
+      "classes": [
+        "intermediate"
+      ],
+      "rule": "Schedule 1, Table B"
+    },
+    {
+      "low_hz": 18068000,
+      "high_hz": 18168000,
+      "max_w": 100,
+      "measure": "PEP",
+      "classes": [
+        "intermediate"
+      ],
+      "rule": "Schedule 1, Table B"
+    },
+    {
+      "low_hz": 21000000,
+      "high_hz": 21450000,
+      "max_w": 100,
+      "measure": "PEP",
+      "classes": [
+        "intermediate"
+      ],
+      "rule": "Schedule 1, Table B"
+    },
+    {
+      "low_hz": 24890000,
+      "high_hz": 24990000,
+      "max_w": 100,
+      "measure": "PEP",
+      "classes": [
+        "intermediate"
+      ],
+      "rule": "Schedule 1, Table B"
+    },
+    {
+      "low_hz": 28000000,
+      "high_hz": 29700000,
+      "max_w": 100,
+      "measure": "PEP",
+      "classes": [
+        "intermediate"
+      ],
+      "rule": "Schedule 1, Table B"
+    },
+    {
+      "low_hz": 50000000,
+      "high_hz": 52000000,
+      "max_w": 100,
+      "measure": "PEP",
+      "classes": [
+        "intermediate"
+      ],
+      "rule": "Schedule 1, Table B"
+    },
+    {
+      "low_hz": 1810000,
+      "high_hz": 1850000,
+      "max_w": 1000,
+      "measure": "PEP",
+      "classes": [
+        "full"
+      ],
+      "rule": "Schedule 1, Table C"
+    },
+    {
+      "low_hz": 1850000,
+      "high_hz": 2000000,
+      "max_w": 32,
+      "measure": "PEP",
+      "classes": [
+        "full"
+      ],
+      "rule": "Schedule 1, Table C"
+    },
+    {
+      "low_hz": 3500000,
+      "high_hz": 3800000,
+      "max_w": 1000,
+      "measure": "PEP",
+      "classes": [
+        "full"
+      ],
+      "rule": "Schedule 1, Table C"
+    },
+    {
+      "low_hz": 5258500,
+      "high_hz": 5406500,
+      "max_w": 100,
+      "measure": "PEP",
+      "classes": [
+        "full"
+      ],
+      "rule": "Schedule 1, Table C"
+    },
+    {
+      "low_hz": 5258500,
+      "high_hz": 5406500,
+      "max_w": 200,
+      "measure": "EIRP",
+      "classes": [
+        "full"
+      ],
+      "rule": "Schedule 1, Table C; Note G(I)(i)"
+    },
+    {
+      "low_hz": 7000000,
+      "high_hz": 7200000,
+      "max_w": 1000,
+      "measure": "PEP",
+      "classes": [
+        "full"
+      ],
+      "rule": "Schedule 1, Table C"
+    },
+    {
+      "low_hz": 10100000,
+      "high_hz": 10150000,
+      "max_w": 400,
+      "measure": "PEP",
+      "classes": [
+        "full"
+      ],
+      "rule": "Schedule 1, Table C"
+    },
+    {
+      "low_hz": 14000000,
+      "high_hz": 14350000,
+      "max_w": 1000,
+      "measure": "PEP",
+      "classes": [
+        "full"
+      ],
+      "rule": "Schedule 1, Table C"
+    },
+    {
+      "low_hz": 18068000,
+      "high_hz": 18168000,
+      "max_w": 1000,
+      "measure": "PEP",
+      "classes": [
+        "full"
+      ],
+      "rule": "Schedule 1, Table C"
+    },
+    {
+      "low_hz": 21000000,
+      "high_hz": 21450000,
+      "max_w": 1000,
+      "measure": "PEP",
+      "classes": [
+        "full"
+      ],
+      "rule": "Schedule 1, Table C"
+    },
+    {
+      "low_hz": 24890000,
+      "high_hz": 24990000,
+      "max_w": 1000,
+      "measure": "PEP",
+      "classes": [
+        "full"
+      ],
+      "rule": "Schedule 1, Table C"
+    },
+    {
+      "low_hz": 28000000,
+      "high_hz": 29700000,
+      "max_w": 1000,
+      "measure": "PEP",
+      "classes": [
+        "full"
+      ],
+      "rule": "Schedule 1, Table C"
+    },
+    {
+      "low_hz": 50000000,
+      "high_hz": 51000000,
+      "max_w": 1000,
+      "measure": "PEP",
+      "classes": [
+        "full"
+      ],
+      "rule": "Schedule 1, Table C"
+    },
+    {
+      "low_hz": 51000000,
+      "high_hz": 52000000,
+      "max_w": 100,
+      "measure": "PEP",
+      "classes": [
+        "full"
+      ],
+      "rule": "Schedule 1, Table C"
+    }
+  ],
+  "band_plan": null
+}

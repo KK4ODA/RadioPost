@@ -171,3 +171,8 @@ fieldset.copies input[type=number] { width: 8em; }
   #user-card { position: absolute; left: 0; top: 0; color: #000; border-color: #000; }
   #user-card .uc-actions { display: none; }
 }
+
+.rules-box { border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; margin: 0 0 10px; font-size: 13px; }
+.rules-box p { margin: 0 0 4px; }
+.rules-box p:empty { display: none; }
+.warn { color: var(--busy); }

@@ -24,6 +24,7 @@ pub mod jws;
 pub mod logfile;
 pub mod message;
 pub mod pdu;
+pub mod rules;
 pub mod session;
 pub mod statement;
 pub mod thirdparty;

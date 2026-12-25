@@ -1875,7 +1875,10 @@ fn windows_only_inside_a_countrys_segments() {
         .iter()
         .map(|s| (s[0].as_u64().expect("from"), s[1].as_u64().expect("to")))
         .collect();
-    assert_eq!(radiopost::forwarding::segments("US"), table.as_slice());
+    assert_eq!(
+        radiopost::forwarding::segments("US").as_slice(),
+        table.as_slice()
+    );
     // the window of session-04, its occupied band worked out from its channel
     let w = &file["context"]["window"]["channel"];
     let o = &w["occupied_hz"];

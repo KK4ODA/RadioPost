@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Draft |
-| **Version** | 0.14.0 |
+| **Version** | 0.15.0 |
 | **Updated** | 2026-12-25 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
@@ -380,10 +380,13 @@ for its own control.
 ### 5.1 Segments open to unattended forwarding
 
 A gateway holds the segments where its country's rules let a station under automatic control start
-a data transmission. RadioPost keeps here the tables it knows, each read from the rules' text, with
-the date it was read. A gateway in a country with no table here uses the segments its operator
-enters from that country's rules; with none, it publishes no window and calls no partner while
-unattended. A new country or a correction comes with the rule cited.
+a data transmission. It reads them from its country's rules file, the one Aether HF checks its
+transmissions against ([country rules](../docs/design/14-country-rules.md)): the file's automatic
+segments within its data segments, or every data segment where the file allows automatic control
+wherever data is allowed, less any band it excludes. A gateway whose country has no file is in safe
+mode: it publishes no window and calls no partner while unattended. RadioPost keeps here the tables
+the files give, each read from the rules' text, with the date it was read. A new country or a
+correction comes with the rule cited.
 
 **United States**, ITU Region 2: 47 CFR §97.221(b), with §97.305(c) for where data is allowed;
 read from the e-CFR text current to 2026-09-23 (6 m to 2026-09-24; 2 m, 1.25 m and 70 cm to
@@ -413,6 +416,26 @@ have given written notice of their location (§97.303(l)). 420 to 430 MHz may no
 Line A (§97.303(m)(1)). The bands above 70 cm are not listed yet. §97.221(c), automatic control
 anywhere in the data segments for a signal of 500 Hz or less, needs a station under local or remote
 control asking: it does not cover two unattended gateways.
+
+**United Kingdom**, ITU Region 1 (a draft, read from Ofcom's licence booklet OFW611 of 21 February
+2024 on 2026-12-25, not yet checked by a UK amateur): unattended operation is allowed wherever data
+is (Conditions 6(11) and 6(17)), with conditions a program cannot check (5 W ERP for a data station
+or gateway others use, 25 W with a call sign allocated for it, the station closed down within two
+hours of Ofcom's request). 60 m is left out: Note G(IX) allows the 5 MHz band only while the
+licensee can be reached by a telephone near the equipment. Hertz.
+
+| Band | From | To |
+|---|---|---|
+| 160 m | 1 810 000 | 2 000 000 |
+| 80 m | 3 500 000 | 3 800 000 |
+| 40 m | 7 000 000 | 7 200 000 |
+| 30 m | 10 100 000 | 10 150 000 |
+| 20 m | 14 000 000 | 14 350 000 |
+| 17 m | 18 068 000 | 18 168 000 |
+| 15 m | 21 000 000 | 21 450 000 |
+| 12 m | 24 890 000 | 24 990 000 |
+| 10 m | 28 000 000 | 29 700 000 |
+| 6 m | 50 000 000 | 52 000 000 |
 
 ---
 
@@ -552,3 +575,4 @@ online, which declines the message `already-have` because the post office alread
 | 0.12.0 | 2026-11-24 | §3.3: a forwarded message's `from` is its record's address as RP-0 §6.2 compares them, whatever the case of its ASCII letters (RP-0 1.5.0: addresses are written in lowercase, credentials issued earlier may hold capitals). |
 | 0.13.0 | 2026-11-30 | §4.4: lists (RP-5 1.9.0 §6.9, [lists, for instructions to a group](../docs/design/08-lists.md)). A cut-off gateway keeps the `list` items its post offices place at it, keeps a list sender's message for every local member of the list, and refuses, `not-authorized`, a message from anyone else that names a list it holds. Test vectors: `lists.json`'s `local`. |
 | 0.14.0 | 2026-12-25 | §4.5: a post office link, between two post offices cut off from the Internet that know each other by fingerprint (RP-1 1.6.0 §7.6): `HELLO` `role` 2, each side's keys until the other holds them (RP-3 1.3.0), records outward checked as §3.3 and handed to the partner's own post office (RP-5 §5.10), and mail inward with its sender's record in `MSG` key 7. Test vectors: `session-06.json`, `office-link.json`. |
+| 0.15.0 | 2026-12-25 | §5.1: a gateway reads its segments from its country's rules file, which Aether HF shares ([country rules](../docs/design/14-country-rules.md)); a country with no file is in safe mode, where the text had said its operator would enter segments, which no program asked for. A United Kingdom draft table, Region 1. The US table is unchanged. |

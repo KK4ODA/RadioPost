@@ -305,9 +305,17 @@
         <label title="More modems the gateway answers on, one a line, given as the first is: mercury://127.0.0.1:8400 is Mercury at its own port, its adapter run by the gateway and updated with it. Aether and Mercury on one radio, or HF and VHF packet on two. It carries one session at a time: while it carries one, the other modems do not answer. Calls to partners go on the first modem">More modems
           <textarea name="more_modems" rows="2" spellcheck="false" placeholder="mercury://127.0.0.1:8400"></textarea>
         </label>
-        <label title="The country the gateway operates in, as two letters: it decides which third-party mail it may hand over (RP-6 §5.1)">Country
-          <input name="country" maxlength="2" value="US" spellcheck="false">
+        <label title="The country the gateway operates in, as two letters (GB for the United Kingdom): its rules file decides which third-party mail it may hand over (RP-6 §5.1) and where it may run unattended (RP-7 §5.1). The list names the countries with a file; any other country runs in safe mode">Country
+          <input name="country" maxlength="2" value="US" spellcheck="false" list="rules-countries">
+          <datalist id="rules-countries"></datalist>
         </label>
+        <div class="rules-box" id="rules-box" title="What the rules file for this country lets the gateway do. It is read from the regulator's own text">
+          <h2>What this gateway may do</h2>
+          <p id="rules-name"></p>
+          <p id="rules-check"></p>
+          <p id="rules-third"></p>
+          <p id="rules-auto"></p>
+        </div>
         <label class="check" title="Aether checks the band rules itself. A modem that does not needs its operator to (RP-4 §8)">
           <input type="checkbox" name="operator_checks_rules"> The modem does not check the band rules: I do
         </label>

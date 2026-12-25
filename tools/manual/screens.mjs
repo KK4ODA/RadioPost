@@ -877,9 +877,13 @@ const GW_ACCOUNTS = [
    operator: "KK4ODA", domain: "hampost.org", chosen: false},
 ];
 
+// the gateway's rules files as GET /api/state gives them (a test in radiopost::rules keeps it so)
+const GW_RULES = JSON.parse(readFileSync(join(ROOT, "tools", "manual", "gateway-rules.json"), "utf8"));
+
 function gatewayState(over = {}) {
   return {
     settings: GW_SETTINGS,
+    rules: GW_RULES,
     credential: {address: "facundo@radiopost.org", serial: 1187, expires: T + 63 * DAY},
     running: true,
     status: {state: "listening", since: T - 2 * 3600 + 2, problem: null, session: null,

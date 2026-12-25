@@ -523,6 +523,8 @@ impl Panel {
         }
         let country = match text(body, "country").to_uppercase() {
             c if c.is_empty() => "US".to_owned(),
+            // the ISO code of the United Kingdom is GB, which its rules file goes by
+            c if c == "UK" => "GB".to_owned(),
             c if c.len() == 2 && c.chars().all(|ch| ch.is_ascii_uppercase()) => c,
             _ => return Err("the country as two letters, such as US".into()),
         };
@@ -747,6 +749,12 @@ impl Panel {
                     .then(|| radiopost_aether::tokens::Tokens::in_dir(dir).has(&s.modem))
             }),
             "update": self.updates.status(),
+            // the countries with a rules file, for Setup's Country list and its "What this
+            // gateway may do" box; any other country is in safe mode (design 14)
+            "rules": radiopost::rules::Rules::all()
+                .iter()
+                .map(radiopost::rules::Rules::json)
+                .collect::<Vec<_>>(),
         })
     }
 }

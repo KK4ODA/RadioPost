@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.141.0 |
+| **Version** | 1.142.0 |
 | **Updated** | 2026-12-25 |
 | **Describes** | RadioPost 0.1.0-beta.87 |
 | **Licence** | CC BY 4.0 |
@@ -2529,7 +2529,7 @@ with no Internet, with its own post office, see
 
 Click **Set up the gateway**. Setup has three steps.
 
-![The gateway's Setup page: the gateway, its registration with two channels, and post offices](screens/gateway-setup.png)
+![The gateway's Setup page: the gateway and what its country's rules let it do, its registration with two channels, and post offices](screens/gateway-setup.png)
 
 *Figure 51. Setting up the gateway.*
 
@@ -2543,8 +2543,15 @@ Click **Set up the gateway**. Setup has three steps.
    under it ([35](#35-radiopost-and-aether-hf)). Left empty, **Token** keeps the one kept.
 3. **More modems**: leave it empty, unless the gateway is to answer on other modems too
    ([More than one modem](#more-than-one-modem)).
-4. **Country**: where the gateway operates, in two letters, such as `US`. It decides which
-   third-party mail the gateway may hand over.
+4. **Country**: where the gateway operates, in two letters, such as `US` or `GB`. As you type,
+   the list offers the countries RadioPost has a rules file for. The box **What this gateway may
+   do**, under the form, reads that country's file and says whom the gateway may hand mail from
+   the Internet to, and in which segments it may answer and forward with nobody at the radio.
+   A file not yet checked by a local amateur says *Draft: not yet checked by a local ham*: the
+   gateway follows it all the same, so read the regulator's text before you rely on it. A
+   country with no file is in safe mode: the gateway hands no mail from the Internet over the
+   air and runs nothing on its own. The files are the ones Aether HF checks its transmissions
+   against ([36](#36-the-rules)).
 5. Leave **The modem does not check the band rules: I do** clear while Aether is the only modem:
    Aether checks them. With more modems, tick it.
 6. Keep **Answer calls when the app opens** ticked for a gateway left on its own. **Start with the
@@ -4343,7 +4350,10 @@ the same callsign as RadioPost while you test. Aether's manual covers them in
 
 ## 36. The rules
 
-These notes follow the US rules (Part 97). Check your own country's.
+These notes follow the US rules (Part 97). Check your own country's. RadioPost Gateway and Aether
+HF read each country's rules from a file written from the regulator's own text: the United States
+and the United Kingdom so far, the United Kingdom as a draft not yet checked by a local amateur.
+Where there is no file, the gateway is in safe mode (step 1 of [section 18](#18-setting-up-the-gateway)).
 
 - **Control.** At your own station you are at the controls (local control). A gateway left
   answering with nobody at the radio is under **automatic control**. Set Aether's control to
@@ -4359,8 +4369,9 @@ These notes follow the US rules (Part 97). Check your own country's.
   or to a report sent to you alone, with nobody at the radio: automatic control. Untick it where
   the rules allow that only in some segments.
 - **Third-party traffic.** Email between you and someone who is not a licensed amateur is
-  third-party traffic. In the United States it may go between US stations. The post office marks
-  such mail, and a gateway hands it over only where its country allows.
+  third-party traffic. In the United States it may go between US stations and to countries with
+  an arrangement. The post office marks such mail, and a gateway hands it over only where its
+  country's rules file allows.
 - **No business.** Do not send messages for business or pay.
 
 ## 37. Troubleshooting
@@ -4787,3 +4798,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.139.0 | 2026-12-25 | Section 13, *Role mailboxes you keep* (new), and section 27, *Accounts*: the post office's operator names trustees of a role mailbox, and a trustee makes codes for its volunteers and removes them (wishlist W11). |
 | 1.140.0 | 2026-12-25 | Section 34, *Radio links* (new): a post office carries mail to another post office by radio when the Internet does not; the link is set from the other operator's card, and mail still waiting after 15 minutes also goes to your gateway, while email goes on trying. Section 29: such a recipient gets a second row, *by radio*. Figure 65 retaken. |
 | 1.141.0 | 2026-12-25 | Section 34, *Radio links*: the gateway now calls the partner in its window, three tries a minute apart, and one call carries the mail both ways; the Log line that says how it went; a call cut short is tried again, and nothing is filed twice. |
+| 1.142.0 | 2026-12-25 | Section 18, Step 1: **Country** offers the countries with a rules file, and the box **What this gateway may do** says what the gateway may do there; a country with no file is in safe mode. |

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Stable |
-| **Version** | 1.7.0 |
+| **Version** | 1.8.0 |
 | **Updated** | 2026-12-25 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
@@ -446,8 +446,17 @@ licensed amateur. What decides is where the receiving station is, not where the 
   country, a US station also transmits that station's callsign (§97.115(d)): the modem's
   identification, or the operator, must carry both (RP-4 §8).
 
-Tables of other countries' rules are owed; a gateway whose country has no table here hands
-third-party mail only to stations of its own country, as its operator enters its prefixes.
+A gateway reads these rules from its country's rules file, the same file Aether HF checks its
+transmissions against ([country rules](../docs/design/14-country-rules.md)): the file's
+`third_party` block says `arrangements` (the country's own prefixes and the arrangements, as in the
+US table below), `any` (any amateur station) or `none`. A gateway whose country has no file is in
+safe mode and hands third-party mail to nobody. A file not yet checked by a local amateur or the
+national society is marked as a draft, and the gateway's Setup says so; the program still follows
+it. A new country or a correction comes with the rule cited.
+
+**United Kingdom** (a draft, read from Ofcom's licence booklet OFW611 of 21 February 2024 on
+2026-12-25, not yet checked by a UK amateur): a licensee may pass messages for a third party
+(Conditions 6(14) and 6(19)), with no list of countries, so `any`.
 
 **United States.** A station is under US jurisdiction when its prefix begins with K, N or W, or is
 AA to AL. Arrangements, as the ARRL lists them
@@ -548,3 +557,4 @@ and the session files.
 | 1.5.0 | 2026-11-30 | §2.7, email to a list ([lists](../docs/design/08-lists.md) §9, D55): a list has an address at the mail server, which keeps nothing; the door takes a list's mail from its senders alone, shown by DMARC or DKIM for the `From:` domain, and a submission from a sender signed in as its `From:` address; the post office makes one RadioPost message for every account here and delivers it as list mail by radio; each member who did not have the email gets the list's copy, from the list's address with the sender in `Reply-To:` and a `List-Id:`. §2.1, §2.6 and §5.2 name lists. Email to a list had been refused at the mail server, so a coordinator with the Internet and no radio could not write to one, and a member's reply to all by email lost the list. Test vectors: `email-door.json`'s `lists` and `list_submissions`, `lists.json`'s `email`. MINOR, announced (RP-0 §8.4): a post office that holds no lists does nothing new; one that holds them should take their email. |
 | 1.6.0 | 2026-12-18 | §2.4 step 5: a held attachment that cannot travel by radio even alone is marked `too_large` (RP-2 1.6.0). A user had asked for a 450 kB PDF on the air, and §2.5 refused it, as it must, with nothing in the message to warn them. Test vectors: `maria-too-large` in `email-in.json`. MINOR, announced (RP-0 §8.4): a post office should mark such attachments; what §2.5 refuses is unchanged. |
 | 1.7.0 | 2026-12-25 | §4: a message whose content ID a recipient's mailbox already holds is not filed again for that recipient, whichever road brought it first (RP-5 1.17.0 §5.10, a post office link). An email that repeated mail a radio link had carried would have reached the user twice. MINOR, announced (RP-0 §8.4): a post office without links sees no change. |
+| 1.8.0 | 2026-12-25 | §5.1: a gateway reads its country's third-party rules from the country's rules file, which Aether HF shares ([country rules](../docs/design/14-country-rules.md)); a country with no file hands third-party mail to nobody, where the text had said its operator would enter its own country's prefixes, which no program asked for. A United Kingdom draft (`any`, Ofcom's Conditions 6(14) and 6(19)). The US table is unchanged. MINOR, announced (RP-0 §8.4): a US gateway does what it did; a gateway elsewhere follows its file or hands nothing on. |
