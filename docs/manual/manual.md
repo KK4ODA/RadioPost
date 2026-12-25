@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.134.0 |
+| **Version** | 1.135.0 |
 | **Updated** | 2026-12-25 |
 | **Describes** | RadioPost 0.1.0-beta.84 |
 | **Licence** | CC BY 4.0 |
@@ -3906,7 +3906,7 @@ post office you **know** is one whose word you take that its users are licensed:
 
 Know only post offices whose operators you trust to check callsigns. At first none is known.
 
-![The Post offices tab: one post office known, one seen, none blocked](screens/desk-others.png)
+![The Post offices tab: two post offices known, one of them by fingerprint, one seen, none blocked](screens/desk-others.png)
 
 *Figure 62. Other post offices.*
 
@@ -3921,6 +3921,26 @@ Know only post offices whose operators you trust to check callsigns. At first no
 
 A known post office that cannot be fetched keeps what was last fetched. After a day, Health turns
 red, because its list of revoked credentials may be out of date.
+
+**A post office with no Internet.** Two post offices that cannot reach each other's DNS may still
+know each other, to pass mail by radio. Ask the other operator for the fingerprint of their post
+office's key: 16 letters and digits in four groups, such as `fbbd 5f5c 4b59 770c`, read from their
+station card or over a voice net. Type their domain in the first box, the fingerprint in the box
+under it, and click **Know by fingerprint**. Several fingerprints go with commas between them.
+
+At first your post office holds no key for it, so its users' mail and its gateways are not taken.
+Its key comes on the air when your two stations talk, and is kept only when its fingerprint is the
+one you typed. **Fetched** then says *by fingerprint, 1 key heard on the air*. A key with another
+fingerprint is refused, and the log says so.
+
+When your post office can reach DNS again it looks the other one up. If DNS lists the same keys,
+**Fetched** says *by DNS*, and from then on it is known as any other. If DNS gives other keys,
+**Fetched** says *Stopped: its DNS gives other keys*, nothing of it is checked any more, and Health
+turns red. Either it changed its key or the fingerprint typed was wrong. Ask its operator, then
+type the fingerprint again, or **Forget** it.
+
+On the server, `radiopost-po know --domain DOMAIN --fingerprint "XXXX XXXX XXXX XXXX"` does the
+same, and `radiopost-po post-offices` lists how each is known.
 
 ## 31. Health
 
@@ -4649,4 +4669,5 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.131.0 | 2026-12-25 | Section 33, *Backups*: Health also fails when a standby's recent mail for chosen accounts cannot be read (the server guide's section 17.4). |
 | 1.132.0 | 2026-12-25 | Section 33, *Standby* (new Figure 64; Settings and Report a problem are now Figures 65 and 66): the Server tab's **Standby** box shows each standby's copy, version and check-in, asks it to **Upgrade** or **Restart** at its next check-in, chooses its recent mail, adds and removes standbys, and saves a take-over checklist to Downloads. |
 | 1.133.0 | 2026-12-25 | Section 11.3 (new; Take one off is now 11.4) and section 12, *SSIDs*: a computer answers P2P calls at SSIDs of its callsigns, such as `KK4ODA-2`, set in Setup's **SSIDs** box or with `radiopost callsigns ssids`. |
-| 1.134.0 | 2026-12-25 | Section 12, *Copy of recent mail* (new Figure 40): a user chooses to have another post office keep their last seven days of mail, sealed to their devices. Section 14, *When your post office is down* (new Figure 48; later figures renumbered): the **Held at** folder, read with the existing credential, gone when the post office answers again. |
+| 1.134.0 | 2026-12-25 | Section 30, *A post office with no Internet*: the **Post offices** tab knows a post office by the fingerprint of its key (**Know by fingerprint**); its key is kept only when it comes on the air with that fingerprint, and **Fetched** says whether DNS confirmed it or stopped it. Figure 60 retaken. |
+| 1.135.0 | 2026-12-25 | Section 12, *Copy of recent mail* (new Figure 40): a user chooses to have another post office keep their last seven days of mail, sealed to their devices. Section 14, *When your post office is down* (new Figure 48; later figures renumbered): the **Held at** folder, read with the existing credential, gone when the post office answers again. |

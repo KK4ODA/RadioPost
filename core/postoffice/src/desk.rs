@@ -620,10 +620,29 @@ impl Running {
     }
 
     /// `POST /office/post-offices`: one of `{"accept": D}`, `{"block": D}`, `{"unblock": D}`,
-    /// `{"forget": D}`, or `{"refresh": true}` (RP-1 §7.5).
+    /// `{"forget": D}`, `{"refresh": true}` (RP-1 §7.5), or `{"fingerprint": {"domain": D,
+    /// "fingerprints": [F, ...]}}` (RP-1 §7.6).
     fn post_office_decision(&self, body: &Json) -> Result<String, u16> {
         if body.get("refresh").and_then(Json::as_bool) == Some(true) {
             return self.decide_post_office("refresh", "");
+        }
+        if let Some(f) = body.get("fingerprint") {
+            let domain = f["domain"].as_str().unwrap_or("");
+            let typed: Vec<String> = match &f["fingerprints"] {
+                Json::Array(a) => a
+                    .iter()
+                    .filter_map(Json::as_str)
+                    .map(str::to_owned)
+                    .collect(),
+                Json::String(t) => t
+                    .split(',')
+                    .map(str::trim)
+                    .filter(|t| !t.is_empty())
+                    .map(str::to_owned)
+                    .collect(),
+                _ => Vec::new(),
+            };
+            return self.know_by_fingerprint(domain, &typed);
         }
         for action in ["accept", "block", "unblock", "forget"] {
             if let Some(domain) = body.get(action).and_then(Json::as_str) {

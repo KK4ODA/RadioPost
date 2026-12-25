@@ -354,3 +354,159 @@ fn a_key_typed_by_the_operator_serves_until_one_is_fetched() {
     let _ = std::fs::remove_dir_all(here_dir);
     let _ = std::fs::remove_dir_all(there_dir);
 }
+
+/// RP-1 §7.6: `test.example` knows `other.example` by a fingerprint its operator typed. Keys heard
+/// on the air are kept only when the fingerprint matches; DNS later confirms them, or gives other
+/// keys and stops everything checked with them until the operators decide; a key rotated while off
+/// the Internet is kept when an info document signed by a key held lists it.
+#[test]
+#[allow(clippy::too_many_lines, reason = "one story, told in order")]
+fn a_post_office_known_by_fingerprint_keeps_only_matching_keys_until_dns_decides() {
+    let (here, here_dir) = office("fp", &settings("test.example", HERE, "KK4ODA"), 7);
+    let (there, there_dir) = office("fp-there", &settings("other.example", THERE, "N1CALL"), 9);
+    let theirs = SigningKey::from_bytes(&[9; 32]).verifying_key().to_bytes();
+    let liar = SigningKey::from_bytes(&[8; 32]).verifying_key().to_bytes();
+    let ana = SigningKey::from_bytes(&[21; 32]);
+    let credential = enroll(&there, "ana@other.example", &ana);
+    let printed = crypto::fingerprint(&theirs);
+
+    // typed as a card prints it, or with capitals and hyphens; what is not one is refused
+    let mut shouted = printed.to_uppercase().replace(' ', "-");
+    shouted.insert(0, ' ');
+    let (status, view) = admin(
+        &here,
+        "POST",
+        "/post-offices",
+        &json!({"fingerprint": {"domain": "other.example", "fingerprints": [shouted]}}),
+    );
+    assert_eq!(status, 200, "{view}");
+    assert_eq!(view["known"][0]["source"], "fingerprint", "{view}");
+    assert_eq!(view["known"][0]["fingerprints"], json!([printed]));
+    assert_eq!(view["known"][0]["keys_held"], 0);
+    for bad in [
+        json!({"domain": "other.example", "fingerprints": ["fbbd 5f5c 4b59"]}),
+        json!({"domain": "other.example", "fingerprints": []}),
+        json!({"domain": "test.example", "fingerprints": [printed]}),
+        json!({"domain": "not a domain", "fingerprints": [printed]}),
+    ] {
+        let (status, _) = admin(&here, "POST", "/post-offices", &json!({"fingerprint": bad}));
+        assert_eq!(status, 400, "{bad}");
+    }
+
+    // known, no key heard yet: its users are not taken
+    assert_ne!(login(&here, &credential, &ana), "ok");
+    let lines = here.known_lines(serve::now());
+    assert!(
+        lines.iter().any(|l| l.text.contains("no key heard")),
+        "{lines:?}"
+    );
+
+    // a key heard on the air that matches no fingerprint is refused; the right one is kept
+    let offered = here
+        .offered_keys("other.example", &[liar], None)
+        .expect("known");
+    assert_eq!((offered.kept, offered.refused), (0, 1));
+    assert_ne!(login(&here, &credential, &ana), "ok");
+    let offered = here
+        .offered_keys("other.example", &[liar, theirs, theirs], None)
+        .expect("known");
+    assert_eq!((offered.kept, offered.refused), (1, 1));
+    assert_eq!(login(&here, &credential, &ana), "ok");
+    assert_eq!(
+        here.offered_keys("unknown.example", &[theirs], None),
+        Err(404)
+    );
+    // kept across a restart
+    let again = load(&here_dir);
+    assert_eq!(login(&again, &credential, &ana), "ok");
+    drop(again);
+
+    // DNS with no records changes nothing
+    here.answered("other.example", known::Lookup::NoRecord);
+    assert_eq!(here.post_offices_view()["known"][0]["dns"], "none");
+    assert_eq!(login(&here, &credential, &ana), "ok");
+
+    // DNS that lists the key held confirms it, and serves from then on
+    let (records, found, error) = found_of(&there, "other.example");
+    here.answered(
+        "other.example",
+        known::Lookup::Found {
+            records,
+            found: Box::new(found),
+            error,
+            listed: Vec::new(),
+        },
+    );
+    let view = here.post_offices_view();
+    assert_eq!(view["known"][0]["dns"], "agrees", "{view}");
+    assert_eq!(view["known"][0]["api"], THERE);
+    assert_eq!(login(&here, &credential, &ana), "ok");
+    assert!(
+        !here
+            .known_lines(serve::now())
+            .iter()
+            .any(|l| l.text.contains("other.example")),
+    );
+
+    // DNS that gives another key stops it: nothing checked with the old key, Health red, and
+    // no key heard on the air is taken meanwhile
+    let (impostor, impostor_dir) =
+        office("fp-liar", &settings("other.example", THERE, "N1CALL"), 8);
+    let (records, found, error) = found_of(&impostor, "other.example");
+    here.answered(
+        "other.example",
+        known::Lookup::Found {
+            records,
+            found: Box::new(found),
+            error,
+            listed: Vec::new(),
+        },
+    );
+    assert_eq!(here.post_offices_view()["known"][0]["dns"], "differs");
+    assert_ne!(login(&here, &credential, &ana), "ok");
+    let red = here.known_lines(serve::now());
+    assert!(
+        red.iter()
+            .any(|l| l.text.contains("other keys") && format!("{:?}", l.verdict) == "Fail"),
+        "{red:?}"
+    );
+    let offered = here
+        .offered_keys("other.example", &[liar], None)
+        .expect("known");
+    assert_eq!(offered.kept, 0);
+    assert_ne!(login(&load(&here_dir), &credential, &ana), "ok");
+
+    // the operator checks with the other operator and types the fingerprint again: the key held
+    // that matches it serves again
+    let (status, _) = admin(
+        &here,
+        "POST",
+        "/post-offices",
+        &json!({"fingerprint": {"domain": "other.example", "fingerprints": printed}}),
+    );
+    assert_eq!(status, 200);
+    assert_eq!(here.post_offices_view()["known"][0]["keys_held"], 1);
+    assert_eq!(login(&here, &credential, &ana), "ok");
+
+    // a key rotated while off the Internet: kept when an info document signed by a key held
+    // lists it, refused when one signed by another key does
+    let next = SigningKey::from_bytes(&[11; 32]).verifying_key().to_bytes();
+    let listing = json!({"domains": ["other.example"], "keys": [{"kid":
+        radiopost::cbor::hex(&crypto::kid(&next)), "public": base64url::encode(&next)}]})
+    .to_string();
+    let forged = radiopost::jws::sign(listing.as_bytes(), &SigningKey::from_bytes(&[8; 32]));
+    let offered = here
+        .offered_keys("other.example", &[next], Some(&forged))
+        .expect("known");
+    assert_eq!((offered.kept, offered.refused), (0, 1));
+    let signed = radiopost::jws::sign(listing.as_bytes(), &SigningKey::from_bytes(&[9; 32]));
+    let offered = here
+        .offered_keys("other.example", &[next], Some(&signed))
+        .expect("known");
+    assert_eq!((offered.kept, offered.refused), (1, 0));
+    assert_eq!(here.post_offices_view()["known"][0]["keys_held"], 2);
+
+    let _ = std::fs::remove_dir_all(here_dir);
+    let _ = std::fs::remove_dir_all(there_dir);
+    let _ = std::fs::remove_dir_all(impostor_dir);
+}

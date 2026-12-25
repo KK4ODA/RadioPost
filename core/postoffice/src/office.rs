@@ -698,12 +698,18 @@ impl PostOffice {
     pub fn trust(&self) -> Trust {
         let mut trust = self.config.trust.clone();
         for (domain, fetched) in &self.state.post_offices {
-            let Some(found) = fetched.found.as_ref() else {
-                continue;
-            };
             if !trust.keys.contains_key(domain) || self.config.domains.contains(domain) {
                 continue; // no longer known, or its own
             }
+            if fetched.dns.as_deref() == Some("differs") {
+                // RP-1 §7.6: known by fingerprint, and DNS gives other keys: nothing is checked
+                // with its keys until its operators decide
+                trust.keys.insert(domain.clone(), Vec::new());
+                continue;
+            }
+            let Some(found) = fetched.found.as_ref() else {
+                continue;
+            };
             trust.keys.insert(domain.clone(), found.trust_keys());
             trust.revoked.insert(domain.clone(), found.revocations());
         }
