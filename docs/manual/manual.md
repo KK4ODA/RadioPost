@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.142.0 |
+| **Version** | 1.143.0 |
 | **Updated** | 2026-12-25 |
 | **Describes** | RadioPost 0.1.0-beta.87 |
 | **Licence** | CC BY 4.0 |
@@ -4352,7 +4352,8 @@ the same callsign as RadioPost while you test. Aether's manual covers them in
 
 These notes follow the US rules (Part 97). Check your own country's. RadioPost Gateway and Aether
 HF read each country's rules from a file written from the regulator's own text: the United States
-and the United Kingdom so far, the United Kingdom as a draft not yet checked by a local amateur.
+and the United Kingdom so far. KK4ODA checked the United States file on 25 December 2026; the
+United Kingdom file is a draft not yet checked by a local amateur.
 Where there is no file, the gateway is in safe mode (step 1 of [section 18](#18-setting-up-the-gateway)).
 
 - **Control.** At your own station you are at the controls (local control). A gateway left
@@ -4799,3 +4800,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.140.0 | 2026-12-25 | Section 34, *Radio links* (new): a post office carries mail to another post office by radio when the Internet does not; the link is set from the other operator's card, and mail still waiting after 15 minutes also goes to your gateway, while email goes on trying. Section 29: such a recipient gets a second row, *by radio*. Figure 65 retaken. |
 | 1.141.0 | 2026-12-25 | Section 34, *Radio links*: the gateway now calls the partner in its window, three tries a minute apart, and one call carries the mail both ways; the Log line that says how it went; a call cut short is tried again, and nothing is filed twice. |
 | 1.142.0 | 2026-12-25 | Section 18, Step 1: **Country** offers the countries with a rules file, and the box **What this gateway may do** says what the gateway may do there; a country with no file is in safe mode. |
+| 1.143.0 | 2026-12-25 | The United States rules file is checked: Setup's *What this gateway may do* says *Checked by KK4ODA* for the US; the United Kingdom file stays a draft ([Section 18](#18-setting-up-the-gateway); [Section 36](#36-the-rules)). |

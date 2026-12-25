@@ -3,8 +3,8 @@
     "country": "US",
     "name": "United States — FCC Part 97",
     "authority": "FCC",
-    "checked": false,
-    "checked_by": null,
+    "checked": true,
+    "checked_by": "KK4ODA on 2026-12-25",
     "safe": false,
     "third_party": "arrangements",
     "arrangements": [
