@@ -1292,8 +1292,8 @@ fn a_user_finds_the_gateway_and_fetches_what_they_chose() {
     );
 }
 
-/// RP-5 §4: a home that trusts another key for its post office refuses the post office's gateway
-/// list, and keeps none.
+/// RP-5 §4: a home whose user chose to trust another key for its post office (`radiopost trust`,
+/// so not replaced by following, RP-1 §7.3) refuses the post office's gateway list, and keeps none.
 #[test]
 fn a_gateway_list_signed_by_another_key_is_refused() {
     let dir = scratch("stranger");
@@ -1311,7 +1311,7 @@ fn a_gateway_list_signed_by_another_key_is_refused() {
     std::fs::write(
         dir.join("n0call/trust.json"),
         json!({"test.example": [{"public": radiopost::cbor::hex(&key().verifying_key().to_bytes()),
-                                 "not_before": 0, "not_after": u64::MAX}]})
+                                 "not_before": 0, "not_after": u64::MAX, "how": "pinned"}]})
         .to_string(),
     )
     .expect("another key trusted");

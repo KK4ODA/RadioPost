@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | **Status** | Accepted (the author, 2026-12-24, Phase 2 of the post office resilience plan); being built |
-| **Version** | 0.1.0 |
-| **Updated** | 2026-12-24 |
+| **Version** | 0.2.0 |
+| **Updated** | 2026-12-25 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | **Follows** | [RP-1](../../spec/rp-0001-identity.md) §5, §7.2 to §7.5, §8; [RP-5](../../spec/rp-0005-post-office-api.md) §4.1, §4.2 |
@@ -58,11 +58,23 @@ signs with the new key, a restart keeps it all, and after the revoke the old cre
 at home at once and at the other post office once it fetches. Each assertion on the lists was seen
 to fail with its rule taken out.
 
-## 3. Still to build
+## 3. The client's side, as built
 
-* **The client follows its post office's keys** (K2): at each contact it reads DNS and the info
-  document signed by a key from DNS, adds the keys listed, drops keys no longer listed or revoked,
-  and keeps what it holds when DNS cannot be reached. RP-1 §7.3 gains a paragraph for clients.
+RP-1 1.5.0 §7.3. At each contact with its own post office (enrolment, the hourly renewal, a refresh
+of the gateway list) the client (`online::trust_post_office`, `follow`) reads the DNS keys and the
+info document. `credential::followed_keys` decides with no I/O: with DNS, the DNS keys plus those an
+info document signed by one of them adds, with the document's validity; without DNS, only a
+document signed by a held key changes anything, and failing that the key that signed the home's
+current credential anchors it (`anchored_keys`), so the new key is followed once a renewal brings a
+credential it signed. The result replaces what `trust.json` holds for the domain. A key added with
+`radiopost trust` or Setup is marked `pinned` and never replaced. Tested in
+`tests/online.rs`: a home enrolled before a new key fails the new-key-signed gateway list, renews,
+holds both keys and checks the list, and after the revoke holds only the new key. With the follow
+taken out the test fails.
+
+## 4. Still to build
+
+
 * **A conformance case** (K4): a gateway shown a credential signed by a revoked key refuses it.
   Gateways honour `kids` already (`gateway/src/keys.rs`).
 * **Enrolling again without a code** (K3). This changes what the post office trusts, so it waits on
@@ -73,3 +85,4 @@ to fail with its rule taken out.
 | Version | Date | Changes |
 |---|---|---|
 | 0.1.0 | 2026-12-24 | First version: the criteria, and the post office's side built (`radiopost-po key`, former and revoked keys, `check`). |
+| 0.2.0 | 2026-12-25 | §3: the client follows its post office's keys (K2), RP-1 1.5.0 §7.3. |

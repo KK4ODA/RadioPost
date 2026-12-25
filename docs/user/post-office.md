@@ -5,8 +5,8 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.16.0 |
-| **Updated** | 2026-12-24 |
+| **Version** | 1.17.0 |
+| **Updated** | 2026-12-25 |
 | **Describes** | RadioPost 0.1.0-beta.82 |
 | **Licence** | CC BY 4.0 |
 
@@ -832,8 +832,9 @@ The key is in every backup, and a standby copies it within the hour. A backup ma
 change holds the old key: restoring it takes the post office back to the old key.
 
 Gateways and other post offices find the new key within 6 hours. Each user's credential is renewed
-in its last 30 days, as always, and the new one is signed with the new key. A RadioPost client does
-not yet learn the new key by itself (chapter 23).
+in its last 30 days, as always, and the new one is signed with the new key. A RadioPost client
+learns the new key at its next contact with the post office (its hourly renewal check, or a
+refresh of the gateway list), and drops the old key once DNS no longer lists it.
 
 ### 12.3 A stolen key
 
@@ -1511,9 +1512,6 @@ All are `radiopost-po --dir /var/lib/radiopost COMMAND`, but `install` and `upda
   or by the postcard.
 - **Users enrolled again after a stolen key, without a code.** Each needs a new code (section
   12.3).
-- **RadioPost clients learning a new key by themselves.** A client takes its post office's keys
-  from DNS once, when it enrolls. After a new key it fails to check its post office's gateway list
-  until it enrolls again.
 - **A user's own mail program counts as third-party mail**, as mail from the Internet does: it is
   held back from stations abroad without an arrangement.
 
@@ -1588,3 +1586,4 @@ drawn by `tools/figures/server.py`; its screenshots of the desk are the user's m
 | 1.15.0 | 2026-12-24 | Chapter 17, *A standby post office*: a second server that takes a sealed copy of the post office every hour, restores it with nothing running, takes over with `take-over` (refused while the main one answers), and a main post office that stays stopped when DNS names its standby; its setting up, the take-over and a drill twice a year. Section 19.4's unit gains `RestartPreventExitStatus=3`. Chapters 17 to 23 are now 18 to 24. |
 | 1.15.1 | 2026-12-24 | Section 17.1: the standby's `/etc/hosts` names it `po2`, not the post office, which made it ask itself for copies; `standby` and `take-over` refuse while the post office's name resolves to the server itself. |
 | 1.16.0 | 2026-12-24 | Chapter 12 is *Rotating the keys*: the DKIM keys (12.1), the post office's key replaced with `key --new` (12.2), and a stolen key revoked with `key --revoke` (12.3). `check` fails while a revoked key is still in DNS. Chapter 23 names what is not built: clients learning a new key, and users enrolled again without a code. |
+| 1.17.0 | 2026-12-25 | RadioPost clients now learn a new key by themselves (12.2), so chapter 23 no longer lists it. |

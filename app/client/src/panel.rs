@@ -2031,13 +2031,14 @@ impl Panel {
                 if domain.is_empty() {
                     return Err("the post office's domain".into());
                 }
-                store.add_trust(
+                store.add_trust_as(
                     &domain,
                     &PostOfficeKey {
                         public,
                         not_before: body["not_before"].as_u64().unwrap_or(0),
                         not_after: body["not_after"].as_u64().unwrap_or(u64::MAX),
                     },
+                    "pinned",
                 )?;
                 self.state()
             }
