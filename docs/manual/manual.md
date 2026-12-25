@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.140.0 |
+| **Version** | 1.141.0 |
 | **Updated** | 2026-12-25 |
 | **Describes** | RadioPost 0.1.0-beta.86 |
 | **Licence** | CC BY 4.0 |
@@ -4258,7 +4258,13 @@ minutes after the message was queued also goes to your gateway, and **Waiting** 
 mail your users sent by radio goes this way: it carries their signed proof, which the other post
 office checks.
 Your gateway calls the partner in every one of its windows, even with nothing to send, since the
-partner may hold mail for your users.
+partner may hold mail for your users. It tries three times a window, a minute apart, and not on a
+busy channel; once a call goes through it waits for the next window. One call carries the mail
+both ways. Each post office checks the other's key against the fingerprint its operator typed,
+and each message against its sender's signed proof, before it files it. The gateway's **Log**
+says how it went, for example *link with camp.n1call.org through N1CALL-10: 1 message passed on,
+1 received*. A call cut short is tried again in the same window; a message that already arrived
+is not filed twice.
 
 ### This post office
 
@@ -4780,3 +4786,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.138.0 | 2026-12-25 | Setup, Mail as files, and the reader's Save as email: mail written as and read from `.eml` files (wishlist W5). |
 | 1.139.0 | 2026-12-25 | Section 13, *Role mailboxes you keep* (new), and section 27, *Accounts*: the post office's operator names trustees of a role mailbox, and a trustee makes codes for its volunteers and removes them (wishlist W11). |
 | 1.140.0 | 2026-12-25 | Section 34, *Radio links* (new): a post office carries mail to another post office by radio when the Internet does not; the link is set from the other operator's card, and mail still waiting after 15 minutes also goes to your gateway, while email goes on trying. Section 29: such a recipient gets a second row, *by radio*. Figure 65 retaken. |
+| 1.141.0 | 2026-12-25 | Section 34, *Radio links*: the gateway now calls the partner in its window, three tries a minute apart, and one call carries the mail both ways; the Log line that says how it went; a call cut short is tried again, and nothing is filed twice. |

@@ -2312,7 +2312,8 @@ fn calls_between_sessions(
                 &mut |station, modem| link_here(station, modem, &due, monitor),
             );
             others.release(None, tell);
-            let through = result.is_ok();
+            // a session cut short owes the rest: the next try in the window finishes it
+            let through = matches!(&result, Ok((_, over)) if matches!(over.end, End::Completed));
             let over = match result {
                 Ok((line, over)) => {
                     tell(&line);
