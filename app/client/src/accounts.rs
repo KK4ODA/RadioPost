@@ -360,6 +360,16 @@ mod tests {
     use crate::callsigns;
     use crate::store::Store;
 
+    /// The open seeds are one table for the process, and `unshare` closes them all: tests that
+    /// open accounts take turns, or one test's `unshare` locks another's account mid-test.
+    static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn turn() -> std::sync::MutexGuard<'static, ()> {
+        ONE_AT_A_TIME
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     fn scratch(name: &str) -> std::path::PathBuf {
         super::seal_with_few_iterations(1000);
         let dir =
@@ -391,6 +401,7 @@ mod tests {
     /// each home holds its own seed again.
     #[test]
     fn sharing_seals_every_seed_and_unsharing_puts_each_back() {
+        let _turn = turn();
         let base = scratch("share");
         let first = Store::open(&base).expect("a home");
         crate::online::device_key(&first).expect("a key");
@@ -462,6 +473,7 @@ mod tests {
     /// and starts the count again.
     #[test]
     fn wrong_passcodes_make_an_account_wait() {
+        let _turn = turn();
         let base = scratch("wrong");
         crate::online::device_key(&Store::open(&base).expect("home")).expect("a key");
         share(&base, &[(1, "right passcode".to_owned())].into()).expect("shared");
@@ -493,6 +505,7 @@ mod tests {
     /// home's post office.
     #[test]
     fn a_user_added_has_a_key_of_its_own() {
+        let _turn = turn();
         let base = scratch("user");
         let mut first = Store::open(&base).expect("home");
         crate::online::device_key(&first).expect("a key");
