@@ -950,6 +950,20 @@ impl Running {
                 }
                 made
             }
+            ("GET", "/trustees") => Ok(json!({"trustees": office.state.trustees})),
+            ("PUT", "/trustees") => {
+                // RP-5 §7.9, for `radiopost-po trustees`
+                let answer = office.office_trustees(&text("address"), &body);
+                let said = answer.body.clone().unwrap_or_else(|| json!({}));
+                match said["name"].as_str() {
+                    _ if answer.status < 300 => Ok(said),
+                    Some("unknown-message") => Err("no such account here".into()),
+                    _ => Err(format!(
+                        "trustees are at most {} accounts at this post office's domains, not the account itself",
+                        crate::roles::TRUSTEES_MAX
+                    )),
+                }
+            }
             (_, "/routes") => admin_routes(&mut office, method, &body),
             (_, "/backup-mx") => admin_backup_mx(&mut office, method, &body),
             (_, "/keys") => {

@@ -866,6 +866,46 @@ pub fn change_list(store: &mut Store, address: &str, list: &Value) -> Result<Val
     Ok(answer)
 }
 
+/// RP-5 §6.13: the role mailboxes this account is a trustee of, each with its trustees, its
+/// volunteers' credentials and its unused codes.
+///
+/// # Errors
+///
+/// The post office could not be reached or refused.
+pub fn roles(store: &Store) -> Result<Vec<Value>, Error> {
+    let answer = ask(store, "GET", "/roles", None)?;
+    Ok(answer["roles"].as_array().cloned().unwrap_or_default())
+}
+
+/// RP-5 §6.13: a trustee's code for a volunteer of a role mailbox, under the volunteer's
+/// callsign, good for a week.
+///
+/// # Errors
+///
+/// The post office could not be reached or refused (not a trustee, a callsign that is none, or
+/// an operator's callsign).
+pub fn role_code(store: &Store, role: &str, operator: &str) -> Result<Value, Error> {
+    let role = radiopost::address::lowercase(role.trim());
+    let body = json!({"operator": operator.trim().to_uppercase()});
+    ask(store, "POST", &format!("/roles/{role}/codes"), Some(&body))
+}
+
+/// RP-5 §6.13: a volunteer of a role mailbox removed: every credential under the callsign
+/// revoked and its unused codes dropped. Answers the serials revoked.
+///
+/// # Errors
+///
+/// As [`role_code`].
+pub fn role_revoke(store: &Store, role: &str, operator: &str) -> Result<Vec<u64>, Error> {
+    let role = radiopost::address::lowercase(role.trim());
+    let body = json!({"operator": operator.trim().to_uppercase()});
+    let answer = ask(store, "POST", &format!("/roles/{role}/revoke"), Some(&body))?;
+    Ok(answer["revoked"]
+        .as_array()
+        .map(|a| a.iter().filter_map(Value::as_u64).collect())
+        .unwrap_or_default())
+}
+
 /// RP-5 §6.9: who has each of a list's messages of the last 30 days, for its senders and owners.
 ///
 /// # Errors

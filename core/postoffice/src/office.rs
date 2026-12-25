@@ -510,6 +510,8 @@ pub struct State {
     pub list_messages: Vec<crate::lists::ListMessage>,
     /// The last `list` item placed at each gateway for each list (RP-5 §5.8).
     pub list_placed: BTreeMap<String, BTreeMap<String, crate::lists::Placed>>,
+    /// Each role mailbox's trustees, in lowercase, as the operators named them (RP-5 §7.9).
+    pub trustees: BTreeMap<String, Vec<String>>,
 }
 
 impl State {
@@ -1365,6 +1367,9 @@ impl PostOffice {
             }
             _ if parts[0] == "lists" => {
                 return self.lists_endpoint(&user.address, method, &parts[1..], body);
+            }
+            _ if parts[0] == "roles" => {
+                return self.roles_endpoint(&user.address, method, &parts[1..], body);
             }
             _ => {}
         }

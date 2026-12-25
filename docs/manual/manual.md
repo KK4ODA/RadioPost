@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.138.0 |
+| **Version** | 1.139.0 |
 | **Updated** | 2026-12-25 |
 | **Describes** | RadioPost 0.1.0-beta.85 |
 | **Licence** | CC BY 4.0 |
@@ -2376,6 +2376,34 @@ back, refused, with the words *is a list: only its senders may write to it, each
 address*. An email to a list reaches the members as a message by radio does. **Who has it** shows
 it too.
 
+### Role mailboxes you keep
+
+A role mailbox is an account several licensed operators share, such as a shelter's or a club's.
+Each operator's computer has its own credential for it, under that operator's callsign. Your post
+office's operator can name you a **trustee** of one. A trustee adds and removes the role mailbox's
+volunteers without asking the operator.
+
+**Role mailboxes**, under Lists, shows each role mailbox you keep, as your post office last gave it.
+It appears only to a trustee. Click **Refresh** to ask again, over the Internet. Each line is a
+volunteer's callsign:
+
+- *credential 7, until 2027-03-25*: a computer enrolled under that callsign. **Remove**, then again
+  to confirm, revokes every credential of that callsign for the mailbox. That computer can no
+  longer log in or call a gateway, at once.
+- *code not yet used, until 2027-01-01*: a code you made that nobody has used. **Withdraw** takes it
+  back.
+
+To add a volunteer, type their callsign under **Make a code** and click it. The code appears once,
+with **Copy**. Give it to the volunteer off the air, by phone or in person. They enroll with it as
+any new account does ([section 5.1](#51-with-a-code-from-the-operator)), with the role mailbox's address and their
+own callsign. A code lasts a week.
+
+A trustee cannot make a code for, or remove, a callsign that operates the post office: only the
+operator does that. The operator can also name or remove trustees at any time.
+
+The same from the command line: `radiopost roles` lists them, `radiopost roles code ADDRESS CALL`
+makes a code, and `radiopost roles revoke ADDRESS CALL` removes a volunteer.
+
 Members who read their mail by email get the list's copy, from the list's address: *Maria
 Alvarez via DeKalb ARES*. **Reply** answers the sender. **Reply all** in an ordinary mail program
 includes the list. Unless you are one of its senders, the list refuses the reply: answer the
@@ -3789,6 +3817,11 @@ Every account, one a row:
 - **Address**, the account.
 - **Name**, the name on the email the account sends. **Rename** (or **Name it**) changes it:
   type the name and click **Save**.
+  Under it, *Trustees:* names who keeps a role mailbox's volunteers. **Trustees** (or **Change
+  trustees**) names them: type their addresses at your post office, commas between, and click
+  **Save**. Leave it empty to name none. A trustee gives volunteers codes and removes them
+  ([Role mailboxes you keep](#role-mailboxes-you-keep)), but never one whose callsign operates the
+  post office.
 - **Devices**: each computer enrolled for the account, and each gateway registered from it, one
   line a device key, with its callsign and until when its newest credential runs. *this computer*
   marks the one you are using. A revoked one is crossed out. A key that holds more than one
@@ -4711,3 +4744,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.136.0 | 2026-12-25 | Section 7: a photo attached is made a JPEG 640 pixels on its long side (**Send photos full size** keeps it as it is), and the composer and the outbox say how long they take on the air (wishlist W3). |
 | 1.137.0 | 2026-12-25 | Section 9: a reply the post office trimmed shows the message it answers, when this computer holds it (wishlist W4). |
 | 1.138.0 | 2026-12-25 | Setup, Mail as files, and the reader's Save as email: mail written as and read from `.eml` files (wishlist W5). |
+| 1.139.0 | 2026-12-25 | Section 13, *Role mailboxes you keep* (new), and section 27, *Accounts*: the post office's operator names trustees of a role mailbox, and a trustee makes codes for its volunteers and removes them (wishlist W11). |

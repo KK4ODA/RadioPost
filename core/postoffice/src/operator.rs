@@ -169,7 +169,7 @@ fn base_callsign(c: &str) -> bool {
 }
 
 /// RP-0 §6.1: `[prefix "/"] base ["/" suffix] ["-" ssid]`, at most 20 characters, uppercase.
-fn callsign(c: &str) -> bool {
+pub(crate) fn callsign(c: &str) -> bool {
     let (body, ssid) = c.split_once('-').map_or((c, None), |(b, s)| (b, Some(s)));
     let ssid_ok = ssid.is_none_or(|s| {
         s.len() == 1 && s.as_bytes()[0].is_ascii_digit()
@@ -193,7 +193,7 @@ fn display_name(name: &str) -> bool {
 
 /// RP-5 §7.3: `send`, `receive` and `role` by name; none given, `send` and `receive`.
 /// RP-5 §7.1: refused because it would make someone an operator; `operates` names the callsign.
-fn operates(callsign: &str) -> Response {
+pub(crate) fn operates(callsign: &str) -> Response {
     let mut r = problem(ErrorCode::RefusedByPolicy, None);
     if let Some(body) = r.body.as_mut() {
         body["operates"] = json!(callsign);
@@ -533,6 +533,8 @@ impl PostOffice {
             ("DELETE", ["gateways", callsign]) => self.withdrawal(callsign),
             // RP-5 §7.8: the lists, whoever their owners are
             (_, ["lists", more @ ..]) => self.office_lists(method, more, body),
+            // RP-5 §7.9: a role mailbox's trustees
+            ("PUT", ["trustees", role]) => self.office_trustees(role, body),
             _ => problem(ErrorCode::UnknownMessage, Some(404)),
         }
     }
@@ -608,7 +610,7 @@ impl PostOffice {
     }
 
     /// RP-5 §7.4: an account, its waiting mail and its credentials not yet expired.
-    fn account(&self, address: &str) -> Json {
+    pub(crate) fn account(&self, address: &str) -> Json {
         let now = self.now();
         let credentials: Vec<Json> = self
             .state
@@ -641,6 +643,9 @@ impl PostOffice {
         }
         entry.insert("waiting".into(), json!(waiting));
         entry.insert("credentials".into(), json!(credentials));
+        if let Some(trustees) = self.state.trustees.get(address) {
+            entry.insert("trustees".into(), json!(trustees)); // RP-5 §7.4
+        }
         Json::Object(entry)
     }
 
