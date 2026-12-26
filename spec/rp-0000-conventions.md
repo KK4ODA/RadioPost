@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | **Status** | Stable |
-| **Version** | 1.10.0 |
-| **Updated** | 2026-12-25 |
+| **Version** | 1.10.1 |
+| **Updated** | 2026-12-26 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 
@@ -369,7 +369,7 @@ heard there: one modem's air interface, whatever adapter drives it (RP-4 §9).
 | Name | Modem | Its adapter (informative) |
 |---|---|---|
 | `aether` | Aether HF | RP-4 §9.1 |
-| `aether-fm` | Aether FM: Aether's air interface for FM radios, in design | RP-4 §9.1 |
+| `aether-fm` | Aether FM: Aether's air interface for FM radios | RP-4 §9.1 |
 | `ardop` | ARDOP | RP-4 §9.3 |
 | `ax25` | AX.25 packet | RP-4 §9.4 |
 | `data2g` | Data2G 1.0 and later (0.x does not hear 1.x) | RP-4 §9.7 |
@@ -466,3 +466,4 @@ after the program was written is not an error.
 | 1.8.0 | 2026-12-14 | §9.2: the context `RadioPost-device-grant-v1`, for RP-5 1.11.0's device grants. MINOR, announced (§8.4): a program that makes or takes no grants has nothing to do. |
 | 1.9.0 | 2026-12-24 | §9.2: the contexts `RadioPost-apply-radio-v1` and `RadioPost-apply-code-v1`, for enrolling by radio (RP-3 1.2.0 §5.11, RP-5 1.12.0 §6.11). MINOR, announced (§8.4): a program that takes no applications by radio has nothing to do. |
 | 1.10.0 | 2026-12-25 | §9.2: the context `RadioPost-held-copies-v1`, for copies of recent mail held at another post office (RP-5 1.15.0 §6.12). MINOR, announced (§8.4): a program that takes no part has nothing to do. |
+| 1.10.1 | 2026-12-26 | §9.4: `aether-fm` no longer says "in design": Aether FM is in public beta. PATCH: wording only. |
