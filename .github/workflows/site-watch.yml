@@ -1,0 +1,71 @@
+# SPDX-License-Identifier: MIT OR Apache-2.0
+#
+# radiopost.org builds from the post offices' gateway lists, on a push, a release and once a day.
+# A gateway whose operator changes its channels would wait up to a day to show there. Every 15
+# minutes this compares each listed record's `updated` with what the live site shows
+# (tools/site_watch.py) and, when the site is behind, asks it to build (event directory-changed).
+# It runs here because this repository is public: radiopost.org's own minutes are billed. One
+# request per state of the lists: the fingerprint is kept in the cache, so a build that fails
+# is not asked for again every 15 minutes (the site's daily build stays the backstop).
+name: Site watch
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site-watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: tools/site_watch.py
+          sparse-checkout-cone-mode: false
+      - name: Compare the site with the gateway lists
+        id: cmp
+        run: |
+          set +e
+          fp=$(python3 -I tools/site_watch.py)
+          code=$?
+          set -e
+          echo "exit $code"
+          if [ "$code" = 1 ]; then echo "fp=$fp" >> "$GITHUB_OUTPUT"; fi
+      - name: Asked for this state already?
+        if: steps.cmp.outputs.fp != ''
+        id: asked
+        uses: actions/cache/restore@v4
+        with:
+          path: .site-watch
+          key: site-watch-${{ steps.cmp.outputs.fp }}
+          lookup-only: true
+      - name: Ask radiopost.org to build
+        if: steps.cmp.outputs.fp != '' && steps.asked.outputs.cache-hit != 'true'
+        env:
+          SITE_DISPATCH_TOKEN: ${{ secrets.SITE_DISPATCH_TOKEN }}
+        run: |
+          if [ -z "$SITE_DISPATCH_TOKEN" ]; then
+            echo "::warning::no SITE_DISPATCH_TOKEN: radiopost.org's daily build will show the change"
+            exit 0
+          fi
+          curl -fsS -X POST --max-time 30 \
+            -H "Authorization: Bearer $SITE_DISPATCH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            -d '{"event_type":"directory-changed"}' \
+            https://api.github.com/repos/KK4ODA/radiopost.org/dispatches
+          mkdir -p .site-watch && echo "${{ steps.cmp.outputs.fp }}" > .site-watch/fp
+      - name: Remember it
+        if: steps.cmp.outputs.fp != '' && steps.asked.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .site-watch
+          key: site-watch-${{ steps.cmp.outputs.fp }}
