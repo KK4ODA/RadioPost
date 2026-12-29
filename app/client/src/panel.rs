@@ -289,6 +289,11 @@ struct ModemNamed {
 /// How long a modem that has not answered is left before it is asked again.
 const MODEM_ASK_AGAIN: std::time::Duration = std::time::Duration::from_secs(30);
 
+/// How long an Aether is left before its `status` is asked again: a profile switched to in Aether
+/// can change its air (HF or FM) and restart it, and the page's channels and notes follow the air,
+/// so it is read often. One request to its control API on this computer, between sessions.
+const AETHER_ASK_AGAIN: std::time::Duration = std::time::Duration::from_secs(5);
+
 /// How long a tune or a tuner tone waits for the modem. The panel answers one request at a time,
 /// so a modem that takes a connection and says nothing held every button for RP-3 §8's 300 s; an
 /// Aether tune takes about 70 ms (KK4ODA-2's of 2026-11-30, refused, in 69 ms).
@@ -3700,8 +3705,9 @@ impl Panel {
 
     /// Asks the modem at `adapter` its name, on a thread of its own: `now` when the page opens or
     /// its Modem box changes, else only while the modem has not answered and was last asked over
-    /// [`MODEM_ASK_AGAIN`] ago. Only between sessions: a `hello` to an adapter that serves one
-    /// program would be turned away while a call or listening holds it, and would take a moment
+    /// [`MODEM_ASK_AGAIN`] ago; an Aether every [`AETHER_ASK_AGAIN`], in a session too, since its
+    /// `status` is no `hello`. A `hello` goes only between sessions: one to an adapter that serves
+    /// one program would be turned away while a call or listening holds it, and would take a moment
     /// from that program otherwise, so the name learned before stands meanwhile.
     /// Asks the modem told, and looks for a gateway's local link, at once: after the post office
     /// changes, the station whose post office it is may answer on this network (design 10 §11).
@@ -3718,7 +3724,10 @@ impl Panel {
     }
 
     fn learn_modem(&self, adapter: &str, now: bool) {
-        if lock(&self.activity).state != "idle" {
+        let aether = adapter.starts_with("ws://") || adapter.starts_with("wss://");
+        // an Aether is asked through its control API, which takes nothing from a call or from
+        // listening: its air is followed while Listen for P2P holds the modem for hours
+        if !aether && lock(&self.activity).state != "idle" {
             return;
         }
         let mut m = self
@@ -3739,11 +3748,15 @@ impl Panel {
         // Aether's control API is Aether: its `status` says which air it runs (HF or FM), with
         // no second RPMI connection beside the app's between calls; the other Aether radios on
         // this computer are found at the same time
-        let aether = adapter.starts_with("ws://") || adapter.starts_with("wss://");
         // the radios are asked again now and then whatever the modem, so a radio added in
         // Aether, or started late, joins the Radio list; a hello goes again only while the
         // modem has not answered
-        let lately = m.asked.is_some_and(|t| t.elapsed() < MODEM_ASK_AGAIN);
+        let again = if aether {
+            AETHER_ASK_AGAIN
+        } else {
+            MODEM_ASK_AGAIN
+        };
+        let lately = m.asked.is_some_and(|t| t.elapsed() < again);
         if m.asking || (!now && lately) {
             return;
         }
@@ -3760,14 +3773,12 @@ impl Panel {
             let said = if !hello {
                 None
             } else if aether {
-                Some(
-                    crate::start::aether_status(&adapter, tokens.token_for(&adapter).as_deref())
-                        .map_or_else(
-                            // an Aether that cannot be asked now is taken for HF, as before
-                            |_| "Aether HF".to_owned(),
-                            |status| aether_words(&status),
-                        ),
-                )
+                // an Aether that cannot be asked now (restarting after a profile switch, or not
+                // started yet) leaves what it said last: taken for HF, an FM radio's channels had
+                // been called unreachable while it restarted
+                crate::start::aether_status(&adapter, tokens.token_for(&adapter).as_deref())
+                    .ok()
+                    .map(|status| aether_words(&status))
             } else {
                 Store::open(&home)
                     .and_then(|store| session::modem_said(&store, &Options::new(&adapter)))

@@ -795,6 +795,7 @@ function showModem(m) {
   if (kindNow === modemKind && radiosSame) return;
   modemKind = kindNow;
   aetherRadios = radios;
+  followModemAir();
   showRadios();
   const gw = chosenGateway;
   if (!gw) return;
@@ -5702,7 +5703,8 @@ async function checkApplication(loud = true) {
 // asks, with the post office's info read first so a newcomer types only the name before the @.
 
 const START_LATER = "radiopost.startLater";
-const started = {state: null, office: null, officeFor: "", modemAt: 0, modemDone: false};
+const started = {state: null, office: null, officeFor: "", modemAt: 0, modemDone: false,
+                 airChosen: false};
 
 function startWanted(s) {
   let later = false;
@@ -5723,6 +5725,17 @@ function openStart() {
 function startBy() {
   const checked = document.querySelector("input[name=sa-join]:checked");
   return checked ? checked.value : "apply";
+}
+
+// Getting started's air follows the Aether in the Modem box until the user picks one: it had
+// stayed at HF and marked an FM Aether wrong. Only an air the user picked is checked against it.
+function followModemAir() {
+  if (started.airChosen) return;
+  const air = {aether: "hf", "aether-fm": "fm"}[modemKind];
+  const box = air && document.querySelector(`input[name=sm-air][value=${air}]`);
+  if (!box || box.checked) return;
+  box.checked = true;
+  if (!$("start").hidden) checkModem().catch(() => {});
 }
 
 function startAir() {
@@ -6051,7 +6064,10 @@ function wireStart() {
   $("sa-key-unchecked").addEventListener("click", () => acceptKey(true));
   $("sa-check").addEventListener("click", () => checkApplication(true).then(() => refresh()).then(renderStart).catch(() => {}));
   for (const r of document.querySelectorAll("input[name=sm-air]")) {
-    r.addEventListener("change", () => checkModem().catch(() => {}));
+    r.addEventListener("change", () => {
+      started.airChosen = true;
+      checkModem().catch(() => {});
+    });
   }
   $("sm-check").addEventListener("click", () => checkModem().catch(() => {}));
   $("sm-download").addEventListener("click", async () => {

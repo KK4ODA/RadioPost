@@ -5,8 +5,8 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.144.0 |
-| **Updated** | 2026-12-25 |
+| **Version** | 1.145.0 |
+| **Updated** | 2026-12-29 |
 | **Describes** | RadioPost 0.1.0-beta.87 |
 | **Licence** | CC BY 4.0 |
 
@@ -460,7 +460,8 @@ the **Getting started** button at the top of **Setup** brings it back.
    as you leave the box, RadioPost reads the post office's signed information and says whether it
    takes applications. Type only the part before the `@`: RadioPost adds the post office's domain.
    While an application waits, the step says so, and you can go on with the others.
-2. **Your modem.** Choose **HF radio**, **FM radio** or **Another modem**. RadioPost looks for
+2. **Your modem.** Choose **HF radio**, **FM radio** or **Another modem**; until you choose, the
+   choice follows the air the Aether in the **Modem** box runs. RadioPost looks for
    Aether on this computer (its control port, 8515, and the ports of the radios added in Aether,
    8525 to 8585) and asks it how it is set up. Each line is marked: a tick is right, `!` works but
    is worth knowing, and a cross stops RadioPost's calls from reaching the air. A cross says where
@@ -5006,3 +5007,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.142.0 | 2026-12-25 | Section 18, Step 1: **Country** offers the countries with a rules file, and the box **What this gateway may do** says what the gateway may do there; a country with no file is in safe mode. |
 | 1.143.0 | 2026-12-25 | The United States rules file is checked: Setup's *What this gateway may do* says *Checked by KK4ODA* for the US; the United Kingdom file stays a draft ([Section 18](#18-setting-up-the-gateway); [Section 36](#36-the-rules)). |
 | 1.144.0 | 2026-12-25 | [Section 14](#14-when-the-internet-is-down): ten cases of mail with the Internet down, each with a picture (new Figures 47 to 56; later figures renumbered), what someone does first, and how far it has been tested; the gateway's case is now *At a gateway with no Internet*. Section 2 points to it. Sections 5.6, 12, 21, 22, 33 and 34 say which features have run only in automated tests. The Internet is named plainly where the text said *cut off* or *online*. Section 2: RadioPost for Android can work Winlink. Five new words in the [glossary](#39-glossary). Sections 5.6 and 5.7 are in Part 1, as their numbers say. |
+| 1.145.0 | 2026-12-29 | [Section 5](#5-getting-an-account), Getting started's modem step: the air follows the Aether in the **Modem** box until you choose one, so an FM Aether is no longer marked wrong for HF. |
