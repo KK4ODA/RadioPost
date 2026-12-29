@@ -118,6 +118,10 @@ const NOT_SHARED: Duration = Duration::from_secs(60);
 const TICK: Duration = Duration::from_millis(250);
 /// How long the adapter has to answer `hello`, which it answers once Aether has answered it.
 const ANSWER: Duration = Duration::from_secs(10);
+/// How often, while connected, the modem is asked its `status`: a modem that leaves it
+/// unanswered for [`ANSWER`] has stopped, though its connection is open (a program hung, or a
+/// computer on the other end that lost power, which closes nothing).
+const ASK_EVERY: Duration = Duration::from_secs(30);
 /// How often, while connected, the home is checked for conformance mode.
 const RECHECK: Duration = Duration::from_secs(5);
 /// How long [`Presence::stop`] waits for the connection to close.
@@ -155,6 +159,26 @@ struct Shared {
     /// The radio's dial, as the modem last said it (RP-4 §4.1): read at `hello`, and told at
     /// every change. `None` with no connection, or a modem with no dial.
     dial: Mutex<Option<u64>>,
+    /// What the connection last saw of the modem; `None` while no connection is tried.
+    seen: Mutex<Option<Seen>>,
+}
+
+/// What the app's connection between calls sees of its modem: what the page shows while the
+/// app is idle, so that a modem that went away, or a channel another station or program holds,
+/// is seen before a call fails on it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Seen {
+    /// The modem the page names (its Modem box) that this is about.
+    pub modem: String,
+    /// The modem answers.
+    pub answers: bool,
+    /// Since when it has (or has not), Unix seconds.
+    pub since: u64,
+    /// Why it does not, in plain words.
+    pub why: Option<String>,
+    /// The channel is busy, by the modem's word (RP-4 §4: another station, the modem's own
+    /// session on the air, or another program's session); `false` while it does not answer.
+    pub busy: bool,
 }
 
 /// Why a connection ended.
@@ -193,6 +217,7 @@ impl Presence {
                 carrier: Mutex::new(None),
                 unshared_modem: Mutex::new(None),
                 dial: Mutex::new(None),
+                seen: Mutex::new(None),
             }),
             retry: RETRY,
         }
@@ -202,6 +227,17 @@ impl Presence {
     #[must_use]
     pub fn modem_in_use(&self) -> Option<String> {
         self.shared.modem()
+    }
+
+    /// What the connection between calls last saw of the modem: `None` while it holds none
+    /// (no modem named, conformance mode, or an adapter that serves one program at a time).
+    #[must_use]
+    pub fn seen(&self) -> Option<Seen> {
+        self.shared
+            .seen
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     /// The radio's dial as the modem last said it, while the connection is held: what the
@@ -280,6 +316,47 @@ impl Shared {
         *self.dial.lock().unwrap_or_else(PoisonError::into_inner) = dial;
     }
 
+    /// The modem answers, or not (with why), or nothing is known (`None`); `since` moves only
+    /// when that changes.
+    fn set_answers(&self, modem: &str, answers: Option<Result<(), String>>) {
+        let mut seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(answers) = answers else {
+            *seen = None;
+            return;
+        };
+        let now_answers = answers.is_ok();
+        let why = answers.err();
+        match seen.as_mut() {
+            Some(s) if s.modem == modem && s.answers == now_answers => {
+                s.why = why;
+                if !now_answers {
+                    s.busy = false;
+                }
+            }
+            _ => {
+                *seen = Some(Seen {
+                    modem: modem.to_owned(),
+                    answers: now_answers,
+                    since: unix_now(),
+                    why,
+                    busy: false,
+                });
+            }
+        }
+    }
+
+    fn set_busy(&self, busy: bool) {
+        if let Some(s) = self
+            .seen
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_mut()
+            .filter(|s| s.answers)
+        {
+            s.busy = busy;
+        }
+    }
+
     /// An adapter other than Aether's that serves one program at a time: let go at once, and not
     /// held again until the modem changes, or it would turn the app's own call away (RP-4 §3).
     fn not_shared(&self, modem: &str) -> Ended {
@@ -347,6 +424,7 @@ fn run(shared: &Shared, retry: Duration) {
     let mut said = Said::Nothing;
     while !shared.stopping() {
         let Some(modem) = shared.wanted() else {
+            shared.set_answers("", None);
             let now = shared.modem();
             shared.pause(TICK, now.as_deref());
             continue;
@@ -355,9 +433,13 @@ fn run(shared: &Shared, retry: Duration) {
         let ended = hold(shared, &modem, retry, &mut said);
         shared.holding.store(false, Ordering::SeqCst);
         match ended {
-            Ended::Stopped => return,
-            Ended::Changed => {}
+            Ended::Stopped => {
+                shared.set_answers(&modem, None);
+                return;
+            }
+            Ended::Changed => shared.set_answers(&modem, None),
             Ended::Lost { why, wait } => {
+                shared.set_answers(&modem, Some(Err(why.clone())));
                 let secs = wait.as_secs().max(1);
                 say(
                     &mut said,
@@ -449,6 +531,48 @@ fn answered(
     }
 }
 
+/// The `status` the connection between calls asks every [`ASK_EVERY`]: unanswered for
+/// [`ANSWER`], the modem has stopped though its connection is open.
+#[derive(Default)]
+struct StatusAsk {
+    /// The ask not yet answered, by its `id`, and when it went.
+    asked: Option<(Value, Instant)>,
+    /// When the last ask went.
+    last: Option<Instant>,
+}
+
+impl StatusAsk {
+    /// Asks when due; why the modem counts as lost, when its last ask went unanswered.
+    fn due(&mut self, conn: &mut Connection, host: &mut Host) -> Result<(), String> {
+        if let Some((_, at)) = &self.asked {
+            if at.elapsed() >= ANSWER {
+                return Err(format!(
+                    "the modem does not answer (its status unanswered after {} s)",
+                    ANSWER.as_secs()
+                ));
+            }
+            return Ok(());
+        }
+        if self.last.is_some_and(|t| t.elapsed() < ASK_EVERY) {
+            return Ok(());
+        }
+        let status = host.status();
+        let id = status.get("id").cloned().unwrap_or_default();
+        conn.send(&status)
+            .map_err(|e| format!("the adapter's connection failed: {e}"))?;
+        self.asked = Some((id, Instant::now()));
+        self.last = Some(Instant::now());
+        Ok(())
+    }
+
+    /// An answer (or a refusal) with `id` came.
+    fn answered(&mut self, id: Option<&Value>) {
+        if self.asked.as_ref().is_some_and(|(i, _)| id == Some(i)) {
+            self.asked = None;
+        }
+    }
+}
+
 /// Opens the connection, says `hello`, and holds it until it ends.
 fn hold(shared: &Shared, modem: &str, retry: Duration, said: &mut Said) -> Ended {
     let lost = |why: String| Ended::Lost { why, wait: retry };
@@ -473,6 +597,7 @@ fn hold(shared: &Shared, modem: &str, retry: Duration, said: &mut Said) -> Ended
         Ok(caps) => caps,
         Err(ended) => return ended,
     };
+    shared.set_answers(modem, Some(Ok(())));
     let (broadcasts, dials) = (caps.broadcast, caps.dial);
     let kind = session::modem_kind(&modem_said);
     if aether {
@@ -493,8 +618,16 @@ fn hold(shared: &Shared, modem: &str, retry: Duration, said: &mut Said) -> Ended
     {
         return lost(format!("the adapter's connection failed: {e}"));
     }
+    // whether the channel is busy, at once; then every [`ASK_EVERY`], which also tells a modem
+    // that stopped answering
+    let mut asking = StatusAsk::default();
     let mut checked = Instant::now();
     loop {
+        if let Err(why) = asking.due(&mut conn, &mut host) {
+            shared.set_dial(None);
+            conn.close();
+            return lost(why);
+        }
         if shared.stopping() {
             shared.set_dial(None);
             conn.close();
@@ -511,8 +644,9 @@ fn hold(shared: &Shared, modem: &str, retry: Duration, said: &mut Said) -> Ended
                 return Ended::Changed;
             }
         }
-        // the adapter's events (`busy`, mostly) are read and let go, but for broadcasts, which
-        // may be alerts; a connection that stopped reading would fill and stall the adapter
+        // the adapter's events are read and let go, but for broadcasts, which may be alerts, the
+        // stations heard, the dial and whether the channel is busy; a connection that stopped
+        // reading would fill and stall the adapter
         let carrier = shared.carrier();
         match next(&mut conn) {
             Ok(Some(Event::Broadcast { data, dial_hz, .. })) => {
@@ -526,6 +660,13 @@ fn hold(shared: &Shared, modem: &str, retry: Duration, said: &mut Said) -> Ended
                 }
             }
             Ok(Some(Event::Dial { dial_hz, .. })) => shared.set_dial(Some(dial_hz)),
+            Ok(Some(Event::Busy(busy))) => shared.set_busy(busy),
+            // a status refused is still an answer: the modem is there
+            Ok(Some(Event::Error { id: Some(id), .. })) => asking.answered(Some(&id)),
+            Ok(Some(Event::Status { id, busy, .. })) => {
+                asking.answered(id.as_ref());
+                shared.set_busy(busy);
+            }
             Ok(_) => {}
             Err(why) => {
                 shared.set_dial(None);

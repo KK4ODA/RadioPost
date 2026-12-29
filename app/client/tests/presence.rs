@@ -85,6 +85,19 @@ fn answer_scanning(request: &Value) -> Value {
     a
 }
 
+/// The stand-in of [`answering_until_hung`] answers nothing while this is set.
+static HUNG: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// As [`answer`], from an Aether that answers nothing while [`HUNG`] is set: its run loop stuck,
+/// its sockets open.
+fn answering_until_hung(request: &Value) -> Value {
+    if HUNG.load(std::sync::atomic::Ordering::SeqCst) {
+        Value::Null
+    } else {
+        answer(request)
+    }
+}
+
 fn serve(stream: TcpStream, connection: usize, seen: &Sender<Seen>, answer: fn(&Value) -> Value) {
     let Ok(mut ws) = tungstenite::accept(stream) else {
         return;
@@ -98,10 +111,9 @@ fn serve(stream: TcpStream, connection: usize, seen: &Sender<Seen>, answer: fn(&
                     method: request["method"].as_str().unwrap_or("").to_owned(),
                     params: request["params"].clone(),
                 });
-                if ws
-                    .send(Message::text(answer(&request).to_string()))
-                    .is_err()
-                {
+                let answered = answer(&request);
+                // a stand-in that hangs answers nothing, and closes nothing
+                if !answered.is_null() && ws.send(Message::text(answered.to_string())).is_err() {
                     break;
                 }
             }
@@ -383,5 +395,62 @@ fn a_tune_as_the_page_opens_leaves_a_gateways_scan_alone() {
         |s| matches!(s, Seen::Asked { method, .. } if method == "frequency.set"),
     );
     assert!(set.is_some(), "a pick tunes: {picked} {seen:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// What the app's connection between calls sees of the modem (2026-12-29: the client did not
+/// know what went on with the modem): an Aether that is not there does not answer, with why; one
+/// that answers does; one that stops answering with its socket open is found within the next
+/// `status` ask and its 10 s, and answers again once it comes back.
+#[test]
+fn the_connection_between_calls_says_whether_the_modem_answers() {
+    let dir = scratch("presence-seen");
+    let (_held, port) = refusing_port();
+    let presence = Presence::new(&dir.join("facundo")).retrying_every(Duration::from_millis(200));
+    presence.start();
+    assert_eq!(
+        presence.seen(),
+        None,
+        "nothing known before a modem is named"
+    );
+
+    let wait_for = |what: &str, ok: &dyn Fn(&radiopost_client::presence::Seen) -> bool, secs| {
+        let deadline = Instant::now() + Duration::from_secs(secs);
+        loop {
+            let seen = presence.seen();
+            if seen.as_ref().is_some_and(ok) {
+                return seen.expect("seen");
+            }
+            assert!(Instant::now() < deadline, "never {what}: {seen:?}");
+            thread::sleep(Duration::from_millis(50));
+        }
+    };
+
+    let nobody = format!("ws://{port}/v1");
+    presence.set_modem(&nobody);
+    let down = wait_for("not answering", &|s| !s.answers, 5);
+    assert_eq!(down.modem, nobody);
+    assert!(down.why.is_some(), "{down:?}");
+    assert!(!down.busy);
+
+    let aether = Aether::answering(
+        TcpListener::bind("127.0.0.1:0").expect("a port"),
+        answering_until_hung,
+    );
+    presence.set_modem(&aether.url);
+    let up = wait_for("answering", &|s| s.answers && s.modem == aether.url, 5);
+    assert!(!up.busy, "{up:?}");
+
+    HUNG.store(true, std::sync::atomic::Ordering::SeqCst);
+    let hung = wait_for("not answering after the hang", &|s| !s.answers, 50);
+    assert!(
+        hung.why
+            .as_deref()
+            .is_some_and(|w| w.contains("does not answer")),
+        "{hung:?}"
+    );
+    HUNG.store(false, std::sync::atomic::Ordering::SeqCst);
+    wait_for("answering again", &|s| s.answers, 15);
+    presence.stop();
     let _ = std::fs::remove_dir_all(&dir);
 }

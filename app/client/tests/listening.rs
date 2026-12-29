@@ -250,6 +250,9 @@ fn listening_goes_on_after_every_session_however_it_ends() {
 struct Line {
     at: SocketAddr,
     up: Arc<AtomicBool>,
+    /// Frozen, it carries nothing either way and closes nothing: a modem whose program hangs
+    /// with its socket open, or one on another computer that lost power.
+    frozen: Arc<AtomicBool>,
     carried: Arc<Mutex<Vec<TcpStream>>>,
 }
 
@@ -258,8 +261,9 @@ impl Line {
         let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
         let at = listener.local_addr().expect("an address");
         let up = Arc::new(AtomicBool::new(true));
+        let frozen = Arc::new(AtomicBool::new(false));
         let carried: Arc<Mutex<Vec<TcpStream>>> = Arc::default();
-        let (is_up, all) = (Arc::clone(&up), Arc::clone(&carried));
+        let (is_up, all, ice) = (Arc::clone(&up), Arc::clone(&carried), Arc::clone(&frozen));
         thread::spawn(move || {
             for client in listener.incoming() {
                 let Ok(client) = client else { continue };
@@ -275,10 +279,17 @@ impl Line {
                     let (Ok(mut from), Ok(mut to)) = (from.try_clone(), to.try_clone()) else {
                         continue;
                     };
+                    let ice = Arc::clone(&ice);
                     thread::spawn(move || {
                         let mut buf = [0u8; 4096];
                         while let Ok(n) = from.read(&mut buf) {
-                            if n == 0 || to.write_all(&buf[..n]).is_err() {
+                            if n == 0 {
+                                break;
+                            }
+                            if ice.load(Ordering::Relaxed) {
+                                continue;
+                            }
+                            if to.write_all(&buf[..n]).is_err() {
                                 break;
                             }
                         }
@@ -288,7 +299,20 @@ impl Line {
                 kept.extend([client, modem]);
             }
         });
-        Line { at, up, carried }
+        Line {
+            at,
+            up,
+            frozen,
+            carried,
+        }
+    }
+
+    fn freeze(&self) {
+        self.frozen.store(true, Ordering::Relaxed);
+    }
+
+    fn thaw(&self) {
+        self.frozen.store(false, Ordering::Relaxed);
     }
 
     fn cut(&self) {
@@ -340,6 +364,42 @@ fn listening_comes_back_with_the_modem() {
         2,
         "claimed again when the modem came back: {said:?}"
     );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The modem stops answering with its connection still open (a program hung, or Aether on another
+/// computer that lost power, which closes nothing): the station does not go on saying it waits
+/// for calls. Its next `status` goes unanswered, the modem counts as lost, and listening comes
+/// back once the modem answers again.
+#[test]
+fn listening_notices_a_modem_that_stops_answering() {
+    let dir = scratch("listening-modem-hung");
+    store_for(&dir.join("ana"), "device:ana", "ana");
+    let (_server, at_f, at_a) = loopback();
+    let line = Line::to(at_a);
+    let ana = Ana::listening(dir.join("ana"), line.at, false);
+    ana.wait_for("waiting");
+    let frozen = Instant::now();
+    line.freeze();
+    // asked every 30 s, and given 10 s to answer
+    let held = loop {
+        let left = Duration::from_secs(50).saturating_sub(frozen.elapsed());
+        match ana.told.recv_timeout(left) {
+            Ok(t) if t.starts_with("held") => break t,
+            Ok(_) => {}
+            Err(e) => panic!(
+                "still listening {} s after the modem stopped answering ({e}): {:?}",
+                frozen.elapsed().as_secs(),
+                ana.said()
+            ),
+        }
+    };
+    assert!(held.contains("does not answer"), "{held}");
+    line.thaw();
+    ana.wait_for("waiting");
+    facundo_calls(&dir, at_f, "facundo-direct");
+    assert_eq!(ana.wait_for("ended"), "ended", "{:?}", ana.said());
+    ana.stop();
     let _ = std::fs::remove_dir_all(&dir);
 }
 

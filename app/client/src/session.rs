@@ -2515,6 +2515,15 @@ struct WhereWatch<'a> {
 
 impl WhereWatch<'_> {
     fn ask_if_due(&mut self, modem: &mut Modem) -> Result<(), Error> {
+        // a modem that leaves its `status` unanswered has stopped (a program hung, or a computer
+        // that lost power, which closes nothing): the station would otherwise say it listens
+        // while nothing answers its calls
+        if self.asked.is_some() && self.since.elapsed() >= WHERE_ANSWER {
+            return Err(format!(
+                "the modem does not answer (its status unanswered after {} s)",
+                WHERE_ANSWER.as_secs()
+            ));
+        }
         if self.asked.is_none() && self.since.elapsed() >= WHERE_EVERY {
             let status = modem.host.status();
             self.asked = status.get("id").map(ToString::to_string);
@@ -2699,6 +2708,10 @@ pub const LISTEN_RETRY: Duration = Duration::from_secs(5);
 /// How often a station listening asks its modem where it listens: a scan another program starts
 /// or stops, or the bandwidth it answers in, is no event of this connection's (RP-4 §4).
 pub const WHERE_EVERY: Duration = Duration::from_secs(30);
+
+/// How long a station listening waits for its modem to answer that `status`, as the app's
+/// connection between calls waits for any answer ([`crate::presence`]).
+pub const WHERE_ANSWER: Duration = Duration::from_secs(10);
 
 /// Where a station listening is called, as its modem says (RP-4 §4 `status`): what the operator
 /// needs to tell a station that will call. The portable's 2300 Hz call to KK4ODA went unanswered
