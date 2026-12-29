@@ -2322,8 +2322,10 @@ fn the_panel_asks_the_modem_its_name() {
         };
         assert_eq!(
             modem,
-            json!({"adapter": at.to_string(), "said": said, "kind": kind, "radios": [],
-                   "local_gateway": null})
+            // `seen` is null: the app holds no connection between calls to a modem that
+            // serves one program at a time
+            json!({"adapter": at.to_string(), "said": said, "seen": null, "kind": kind,
+                   "radios": [], "local_gateway": null})
         );
     }
     let _ = std::fs::remove_dir_all(&dir);
