@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.146.0 |
+| **Version** | 1.147.0 |
 | **Updated** | 2026-12-29 |
 | **Describes** | RadioPost 0.1.0-beta.88 |
 | **Licence** | CC BY 4.0 |
@@ -1552,6 +1552,10 @@ Agree on a frequency and a bandwidth first.
 
 While the switch is on, **Call** and **Tuner tone** are greyed: the radio is listening. Click
 **Listening for P2P** to stop listening, then call.
+
+The line under the switch follows Aether. Pick another bandwidth or load another profile in
+Aether's own window, and the line says the new bandwidths at once; an older Aether is read again
+within 30 seconds.
 
 When RadioPost starts, it asks whether to listen for P2P, so a station left listening needs one
 click. **Listen for P2P** switches it on, as if you had clicked the switch: RadioPost tunes the
@@ -5015,3 +5019,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.144.0 | 2026-12-25 | [Section 14](#14-when-the-internet-is-down): ten cases of mail with the Internet down, each with a picture (new Figures 47 to 56; later figures renumbered), what someone does first, and how far it has been tested; the gateway's case is now *At a gateway with no Internet*. Section 2 points to it. Sections 5.6, 12, 21, 22, 33 and 34 say which features have run only in automated tests. The Internet is named plainly where the text said *cut off* or *online*. Section 2: RadioPost for Android can work Winlink. Five new words in the [glossary](#39-glossary). Sections 5.6 and 5.7 are in Part 1, as their numbers say. |
 | 1.145.0 | 2026-12-29 | [Section 5](#5-getting-an-account), Getting started's modem step: the air follows the Aether in the **Modem** box until you choose one, so an FM Aether is no longer marked wrong for HF. |
 | 1.146.0 | 2026-12-29 | [Section 6](#6-the-radiopost-window): a mark beside the station's state says when the modem does not answer or the channel is busy, and **Call** is greyed while the modem does not answer; a listening station whose modem stops answering now says *Waiting for the modem* within 40 seconds. A row in the troubleshooting table. |
+| 1.147.0 | 2026-12-29 | [Section 10](#10-station-to-station): the line under **Listening for P2P** follows a bandwidth or profile picked in Aether's own window at once (RP-4 1.13.0). |

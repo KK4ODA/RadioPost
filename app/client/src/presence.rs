@@ -663,9 +663,15 @@ fn hold(shared: &Shared, modem: &str, retry: Duration, said: &mut Said) -> Ended
             Ok(Some(Event::Busy(busy))) => shared.set_busy(busy),
             // a status refused is still an answer: the modem is there
             Ok(Some(Event::Error { id: Some(id), .. })) => asking.answered(Some(&id)),
-            Ok(Some(Event::Status { id, busy, .. })) => {
+            Ok(Some(Event::Status {
+                id, busy, dial_hz, ..
+            })) => {
                 asking.answered(id.as_ref());
                 shared.set_busy(busy);
+                // told without being asked, a change made at the modem carries the dial too
+                if id.is_none() && dial_hz.is_some() {
+                    shared.set_dial(dial_hz);
+                }
             }
             Ok(_) => {}
             Err(why) => {

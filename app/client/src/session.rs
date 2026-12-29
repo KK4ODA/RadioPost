@@ -2541,6 +2541,9 @@ impl WhereWatch<'_> {
                 self.asked = None;
                 Where::of(e)
             }
+            // a change made at the modem (a bandwidth or a profile picked in Aether's own
+            // window), told without being asked (RP-4 §4)
+            Event::Status { id: None, .. } => Where::of(e),
             // the knob, or another program's tune: the dial listened on moves with it; a scan's
             // own hops are not where the station listens
             Event::Dial { id: None, dial_hz } if self.at.scanning.is_empty() => Some(Where {

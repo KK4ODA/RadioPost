@@ -1601,6 +1601,28 @@ fn status_says_where_and_how_the_station_is_called() {
     );
 }
 
+/// RP-4 §4: a change made in Aether's own window (its `bandwidth` or `profile` event) is told
+/// to the host at once as `status` without an `id`, and only when the station's members moved.
+#[test]
+fn a_change_in_aethers_window_is_told_as_status() {
+    let (mut b, mut a) = opened(true, true);
+    a.dial = Some(7_082_000);
+    line(&mut b, &mut a, r#"{"op":"status","id":6}"#);
+    // the operator picks 500 Hz in Aether: calls are answered at 500 Hz only now
+    a.bandwidth_hz = 500;
+    let said = event(&mut b, &mut a, "bandwidth", &json!({"bandwidth_hz": 500}));
+    assert_eq!(
+        lines(&said),
+        [
+            json!({"op": "status", "listening": true, "callsigns": ["KK4ODA"],
+                "busy": false, "links": [], "dial_hz": 7_082_000, "answers": [500]})
+        ]
+    );
+    // a profile loaded that changes nothing the host is told of says nothing
+    let said = event(&mut b, &mut a, "profile", &json!({"active": "Default"}));
+    assert!(lines(&said).is_empty(), "{said:?}");
+}
+
 /// An entry of Aether's stations heard, as `heard.list` and the `heard` event carry it.
 fn entry(callsign: &str, activity: &str, detail: Option<&str>, ms: u64) -> Value {
     json!({"callsign": callsign, "first_heard_ms": 1_795_000_000_000_u64, "last_heard_ms": ms,

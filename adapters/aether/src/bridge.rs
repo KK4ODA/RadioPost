@@ -120,6 +120,9 @@ enum Waiting {
     Status {
         rid: Option<Value>,
     },
+    /// Aether's station changed (its `bandwidth` or `profile` event): its `status`, told to the
+    /// host without an `id` when the station's members moved (RP-4 §4).
+    Changed,
     /// RP-4 §4.4 `stations`: Aether's `heard.list`.
     Stations {
         rid: Option<Value>,
@@ -214,6 +217,9 @@ pub struct Bridge {
     scan_owner: Option<u64>,
     /// Scan requests not yet answered: Aether's `scan` events meanwhile are their own echo.
     scan_asking: u32,
+    /// The station's members of the last `status` the host was given (§4): a change Aether
+    /// reports is told again, without an `id`, only when it changes them.
+    station_told: Option<Value>,
     log: Option<String>,
 }
 
@@ -324,6 +330,17 @@ fn whole_seconds(s: &Value) -> Value {
         let whole = s.max(0.0).ceil() as u64;
         whole.into()
     })
+}
+
+/// The station's members of an RPMI `status` (§4): what a change of Aether's moves.
+fn station_part(m: &Message) -> Value {
+    let pick = |k: &str| m.get(k).cloned().unwrap_or(Value::Null);
+    json!([
+        pick("dial_hz"),
+        pick("answers"),
+        pick("scanning"),
+        pick("beaconing")
+    ])
 }
 
 fn dials_of(scan: &Value) -> Vec<u64> {
@@ -840,6 +857,14 @@ impl Bridge {
         ));
     }
 
+    /// Aether's station changed: its `status` asked, to tell the host what moved (RP-4 §4), once
+    /// the host has said hello.
+    fn ask_changed(&mut self, out: &mut Vec<Out>) {
+        if self.hello {
+            out.push(self.ask("status", json!({}), Waiting::Changed));
+        }
+    }
+
     /// RP-4 §4 `status`: the host's callsigns, listening and links, and the station's dial,
     /// the bandwidths a call to the host is answered in, and the dials scanned, from Aether's
     /// `status` (`station`; null when it could not be read).
@@ -1349,7 +1374,19 @@ impl Bridge {
             Waiting::Status { rid } => {
                 // Aether's own unread: the host's part still answers
                 let station = if ok { result.clone() } else { Value::Null };
-                out.push(Out::Host(self.status(rid.as_ref(), &station)));
+                let m = self.status(rid.as_ref(), &station);
+                self.station_told = Some(station_part(&m));
+                out.push(Out::Host(m));
+            }
+            Waiting::Changed => {
+                if ok && self.hello {
+                    let m = self.status(None, result);
+                    let part = station_part(&m);
+                    if self.station_told.as_ref() != Some(&part) {
+                        self.station_told = Some(part);
+                        out.push(Out::Host(m));
+                    }
+                }
             }
             Waiting::Stations { rid } => {
                 let stations: Vec<Value> = result["stations"]
@@ -1557,7 +1594,10 @@ impl Bridge {
                 if let Some(hz) = data["bandwidth_hz"].as_i64() {
                     self.bandwidth_hz = Some(hz);
                 }
+                self.ask_changed(&mut out);
             }
+            // a profile loaded or saved in Aether's own window may change what calls it answers
+            "profile" => self.ask_changed(&mut out),
             "scan" => self.on_scan(data, &mut out),
             "heard" => self.on_heard(data, &mut out),
             // every change of the radio's dial, a tune or the knob, is told to every host (§4.1)
@@ -1828,7 +1868,7 @@ impl Bridge {
                 | Waiting::Status { rid }
                 | Waiting::Stations { rid }
                 | Waiting::Beacon { rid, .. } => rid,
-                Waiting::Nothing => None,
+                Waiting::Changed | Waiting::Nothing => None,
             };
             if rid.is_some() {
                 out.push(Out::Host(error(

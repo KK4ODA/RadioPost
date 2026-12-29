@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | **Status** | Stable |
-| **Version** | 1.12.0 |
-| **Updated** | 2026-12-19 |
+| **Version** | 1.13.0 |
+| **Updated** | 2026-12-29 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | **Depends on** | RP-0 |
@@ -249,6 +249,13 @@ Three more members are the station's, and each is left out when the adapter cann
 
 These are what a host shows its operator while it listens: where to call it and in which
 bandwidths.
+
+An adapter that learns that the station changed outside its hosts' requests (the operator picks
+another bandwidth or loads another profile at the modem) MAY tell each host at once with a
+`status` without an `id`, as it would answer one, and only when one of these four members moved.
+A host takes it as it takes an answer: what it shows its operator moves without waiting for its
+next ask. A host that asks `status` without an `id` cannot tell such a line from its answer, and
+need not: both say the station as it is.
 
 ### 4.1 The dial
 
@@ -565,7 +572,7 @@ Internet.
 | `hello` | `status` and `capabilities`: `caps.shared` is true when `status.claims` is present, and `caps.bandwidths` are the ones Aether runs (`capabilities.bandwidths_hz`, or `bandwidth_hz` alone where an Aether lists none). `delivery`, `broadcast`, `quality`, `busy`, `regulatory` and `tone` are true, and `max_links` is 1. `modem` is `Aether HF` and `status.version`, or `Aether FM` when `capabilities.phy` is `aether-fm` (Aether's FM air, its ADR-0119). Then, when shared, `hello {app}` with the host's `app` (below, *A host between calls*). |
 | `callsigns` | `claim {callsigns, app}`, with the host's `app`. Aether takes the callsigns it can and lists each one another program holds in `refused`. RPMI keeps the host's list whole, so on a refusal the adapter claims the host's earlier list again and answers `error` `claimed` naming the refused callsigns. |
 | `listen` | `listen {enabled}` on that claim. A claim starts with it off, as RPMI's does. From 0.2.0-beta.174 (`status.bandwidth` has `listening`), the adapter then asks `bandwidth.set {hz, listening: true}` with the widest of `caps.bandwidths` while the host listens, and `bandwidth.set {hz: null}` once it stops (§1.1). Aether holds each connection's request apart, in force only while no program has asked for a bandwidth of its own (a host program's `BW500` on its VARA port outranks it), moves once the station is idle, and drops the request when the connection closes. A 2300 Hz Aether answers a 500 Hz call by moving to 500 Hz for the session (its ADR-0026). |
-| `status` | The host's `callsigns`, `listening` and `links`, with the station's from Aether's `status`: `dial_hz` is `frequency_hz`; `answers` are the bandwidths Aether runs at or under `bandwidth.bandwidth_hz`; `scanning` is `scan.dials`, whichever program's scan it is. |
+| `status` | The host's `callsigns`, `listening` and `links`, with the station's from Aether's `status`: `dial_hz` is `frequency_hz`; `answers` are the bandwidths Aether runs at or under `bandwidth.bandwidth_hz`; `scanning` is `scan.dials`, whichever program's scan it is. Aether's `bandwidth` and `profile` events make the adapter ask Aether's `status` again, and it tells the host the answer without an `id` when `dial_hz`, `answers`, `scanning` or `beaconing` moved (§4). |
 | `connect` | `connect {remote, callsign}`, with `callsign` set to `as`. The call and its session are the host's. Aether's `claimed`, and `bad_params` for a callsign the claim does not hold, are RPMI's `not-authorized`. `already_connected` is `busy`. `refused` (an answer-only station) and `regulatory` are `refused`. |
 | `connected` | A `state` event `connected` whose `owner` is the claim's `id`. A `detail` of `<remote> (master)` is a call the host placed (`direction` `out`), and `<remote> (slave)` one it answered (`in`). The event's `callsign` is `local`. |
 | `failed` | A `state` event `disconnected` with the claim's `owner` before any `connected`: `no answer` is `timeout`, `aborted` after the host's `abort` is `aborted`, and anything else `refused`. `heard` is whether a `frame` event decoded `from` the station called (whatever its case) arrived during the call, and `snr_db` the strongest of their `snr_db`. |
@@ -949,3 +956,4 @@ Data2G's broadcast groups and its KISS port are not carried by the adapter.
 | 1.11.3 | 2026-12-12 | §9.1: an Aether on its FM air (`capabilities.phy` `aether-fm`, 0.2.0-beta.200 with `--air fm`) is named `Aether FM` in `hello`'s `modem`, and its one bandwidth, 2400 Hz, is `caps.bandwidths`. Found by running the conformance tester's A-01 to A-04 over two Aether FM daemons, which pass. PATCH: `modem` is free text for a host to show. |
 | 1.11.4 | 2026-12-16 | §9.1: Aether as its own adapter (its ADR-0153, 0.3.0-beta.6): an RPMI port on loopback at its control port plus 85, named in `status.rpmi`, which a program on the same computer reaches with no adapter between. The adapter stays for older Aethers and for Aether on another computer. PATCH: a modem may be its own adapter (§1); nothing for an implementation to do. |
 | 1.12.0 | 2026-12-19 | A call through a digipeater (§3, §4): `connect`'s `via` and `caps.via`, the most digipeaters a call may name. §9.1: Aether's FM air relays through one (its ADR-0152), its HF air through none. Asked for by RadioPost for Android, whose FM calls from a handheld reach farther through a digipeater on a hill. Every other adapter in §9 answers a `via` `unsupported`; AX.25's own digipeaters (§9.4) are not mapped yet. MINOR, announced (RP-0 §8.4): nothing for an implementation to do; a host that sends no `via` calls as before. |
+| 1.13.0 | 2026-12-29 | §4: a `status` told without an `id` when the station changes outside the hosts' requests, and only when `dial_hz`, `answers`, `scanning` or `beaconing` moved. §9.1: Aether's `bandwidth` and `profile` events bring it. Found in a review of what the RadioPost client knows of its modem: a bandwidth or profile picked in Aether's own window reached the client only at its next ask, every 30 s while listening. MINOR, announced (RP-0 §8.4): nothing for an implementation to do; a host that matches answers by `id` ignores the line, and an adapter that does not send it is answered as before. |

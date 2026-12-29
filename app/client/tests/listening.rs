@@ -25,7 +25,8 @@ use common::{loopback, message, scratch, store_for};
 /// What the listening station told, as plain words a test can wait for.
 fn told(what: &Listening) -> String {
     match what {
-        Listening::Waiting(_) => "waiting".into(),
+        Listening::Waiting(w) if w.answers.is_empty() => "waiting".into(),
+        Listening::Waiting(w) => format!("waiting, answers {:?}", w.answers),
         Listening::Called(who) => format!("called by {who}"),
         Listening::Ended(Ok(r)) => match &r.failed {
             None => "ended".into(),
@@ -307,6 +308,15 @@ impl Line {
         }
     }
 
+    /// A line from the modem's side, to every client carried: what an adapter tells unasked.
+    fn tell(&self, text: &str) {
+        let kept = self.carried.lock().expect("kept");
+        for client in kept.iter().step_by(2) {
+            let mut c = client.try_clone().expect("a clone");
+            c.write_all(format!("{text}\n").as_bytes()).expect("told");
+        }
+    }
+
     fn freeze(&self) {
         self.frozen.store(true, Ordering::Relaxed);
     }
@@ -397,6 +407,27 @@ fn listening_notices_a_modem_that_stops_answering() {
     assert!(held.contains("does not answer"), "{held}");
     line.thaw();
     ana.wait_for("waiting");
+    facundo_calls(&dir, at_f, "facundo-direct");
+    assert_eq!(ana.wait_for("ended"), "ended", "{:?}", ana.said());
+    ana.stop();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// RP-4 §4: a `status` the adapter tells without being asked (a bandwidth picked in Aether's
+/// own window) moves what the listening station says at once, without waiting for its next ask.
+#[test]
+fn listening_follows_a_change_told_by_the_modem() {
+    let dir = scratch("listening-told");
+    store_for(&dir.join("ana"), "device:ana", "ana");
+    let (_server, at_f, at_a) = loopback();
+    let line = Line::to(at_a);
+    let ana = Ana::listening(dir.join("ana"), line.at, false);
+    ana.wait_for("waiting");
+    line.tell(
+        r#"{"op":"status","listening":true,"callsigns":["N0CALL"],"busy":false,"links":[],"answers":[500]}"#,
+    );
+    assert_eq!(ana.wait_for("waiting, answers"), "waiting, answers [500]");
+    // answering is as before
     facundo_calls(&dir, at_f, "facundo-direct");
     assert_eq!(ana.wait_for("ended"), "ended", "{:?}", ana.said());
     ana.stop();
