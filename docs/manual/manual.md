@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.145.0 |
+| **Version** | 1.146.0 |
 | **Updated** | 2026-12-29 |
 | **Describes** | RadioPost 0.1.0-beta.87 |
 | **Licence** | CC BY 4.0 |
@@ -709,6 +709,11 @@ gives you.
 2. **What the station is doing**: *Idle*, *Calling …*, *Listening*, *Waiting for the modem*,
    *In session with …* or *Renewing credential*. After a failed session it reads *Last session
    failed*: point at it to see why.
+   Beside it, while the station is idle or listening, a second mark says what the modem says
+   between calls: *Aether HF not answering* in red (point at it for why and since when; **Call**
+   is greyed until it answers again), or *Channel busy* in amber (another station on the air, or
+   another program's session on this station). RadioPost asks the modem every 30 seconds, so a
+   modem that stops answering is shown within 40 seconds.
 3. **Write**: a new message. In a narrow window it opens in a window of its own
    ([In a narrow window](#71-in-a-narrow-window)).
 4. **The folders**, with how many messages each holds:
@@ -4583,6 +4588,7 @@ Where there is no file, the gateway is in safe mode (step 1 of [section 18](#18-
 | **Call** is greyed, and **Listening for P2P** is in | The station is listening for P2P calls. Click **Listening for P2P** to stop, then call ([section 10](#10-station-to-station)). |
 | RadioPost no longer asks whether to listen for P2P when it starts | **Ask each time RadioPost starts** was unticked. In **Setup**, **When RadioPost starts**, tick **Ask whether to listen for P2P** ([section 12](#12-setup-box-by-box)). It never asks for a callsign with no credential. |
 | **Listening for P2P** is in, its lamp amber; the state reads *Waiting for the modem* | RadioPost cannot reach Aether. Start Aether, or check the **Modem** box. RadioPost tries again every 5 seconds and listens as soon as Aether answers. Point at the state to see why. |
+| *Aether HF not answering* at the top, **Call** greyed | Aether is not running, is restarting, or has stopped answering. Start it, or check the **Radio** box in Setup. Point at the mark to see why and since when. RadioPost tries again every 5 seconds. |
 | *cannot reach the modem's adapter at ws://127.0.0.1:8515/v1* | Start Aether. Check the **Modem** box. |
 | *the modem at ws://barn-pi:8515/v1 cannot be reached: Aether asks for the token in its settings …* | Aether runs on another computer, with a token in its `station.toml`. Type that token in the **Token** box under **Modem** and press Enter ([35](#35-radiopost-and-aether-hf)). |
 | *… Aether refused the token kept here for barn-pi:8515 …* | The token kept is not the one in Aether's `station.toml`. Type it again in **Token** and press Enter. |
@@ -5008,3 +5014,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.143.0 | 2026-12-25 | The United States rules file is checked: Setup's *What this gateway may do* says *Checked by KK4ODA* for the US; the United Kingdom file stays a draft ([Section 18](#18-setting-up-the-gateway); [Section 36](#36-the-rules)). |
 | 1.144.0 | 2026-12-25 | [Section 14](#14-when-the-internet-is-down): ten cases of mail with the Internet down, each with a picture (new Figures 47 to 56; later figures renumbered), what someone does first, and how far it has been tested; the gateway's case is now *At a gateway with no Internet*. Section 2 points to it. Sections 5.6, 12, 21, 22, 33 and 34 say which features have run only in automated tests. The Internet is named plainly where the text said *cut off* or *online*. Section 2: RadioPost for Android can work Winlink. Five new words in the [glossary](#39-glossary). Sections 5.6 and 5.7 are in Part 1, as their numbers say. |
 | 1.145.0 | 2026-12-29 | [Section 5](#5-getting-an-account), Getting started's modem step: the air follows the Aether in the **Modem** box until you choose one, so an FM Aether is no longer marked wrong for HF. |
+| 1.146.0 | 2026-12-29 | [Section 6](#6-the-radiopost-window): a mark beside the station's state says when the modem does not answer or the channel is busy, and **Call** is greyed while the modem does not answer; a listening station whose modem stops answering now says *Waiting for the modem* within 40 seconds. A row in the troubleshooting table. |

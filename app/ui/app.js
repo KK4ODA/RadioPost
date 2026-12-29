@@ -782,6 +782,42 @@ function putGateway(callsign, channels, dialHz, modem, follow = true) {
 
 // the modem named anew: the gateway in the box offers its channels again, the one picked kept,
 // and the callsign typed left as it is
+// what the app's connection between calls sees of the modem, beside the station's own state:
+// a modem that does not answer, or a channel in use, before a call fails on it. Shown while the
+// station is idle or listening; a call or session says its own. Gives why a call cannot be made
+// now, when the modem does not answer
+function showModemState(m, a) {
+  const el = $("modem-state");
+  const seen = m && m.seen;
+  const name = (m && m.said) || (m && /^ws:/.test(m.adapter) ? "Aether" : "Modem");
+  const quiet = ["idle", "listening"].includes(a.state);
+  if (!seen || !quiet) {
+    el.hidden = true;
+    return "";
+  }
+  if (!seen.answers) {
+    const since = new Date(seen.since * 1000)
+      .toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"});
+    el.dataset.modem = "down";
+    el.textContent = `${name} not answering`;
+    el.title = `Not answering since ${since}${seen.why ? `: ${seen.why}` : ""}. ` +
+      "Tried again every 5 s; start the modem, or check the Radio box in Setup";
+    el.hidden = false;
+    return `${name} is not answering: start it, or check the Radio box in Setup`;
+  }
+  if (seen.busy) {
+    el.dataset.modem = "busy";
+    el.textContent = "Channel busy";
+    el.title = "The modem says the channel is in use: another station on the air, or a " +
+      "session of another program on this station. A call now waits for the channel to " +
+      "clear, or is refused while another program holds the station";
+    el.hidden = false;
+    return "";
+  }
+  el.hidden = true;
+  return "";
+}
+
 function showModem(m) {
   const kindNow = (m && m.kind) || null;
   const radios = (m && Array.isArray(m.radios) ? m.radios : [])
@@ -1580,10 +1616,11 @@ async function refresh() {
   // session, a renewal or an alert holds them until it ends
   const held = !["idle", "listening"].includes(a.state);
   document.body.dataset.home = held ? "held" : "free";
-  $("call").disabled = busy || !s.me;
+  const down = showModemState(s.modem, a);
+  $("call").disabled = busy || !s.me || Boolean(down);
   $("call").title = a.listen
     ? "Listening for P2P: press Listening for P2P to stop it, then call"
-    : CALL_TITLE;
+    : down || CALL_TITLE;
   showListen(s, a, busy);
   showBeacon(s, a);
   heardAgain(s.heard_again);

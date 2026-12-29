@@ -73,6 +73,8 @@ h3 { font-size: 12px; color: var(--muted); margin: 14px 0 6px; font-weight: 600;
 .state[data-state="calling"], .state[data-state="listening"] { color: var(--busy); border-color: var(--busy); }
 .state[data-state="session"] { color: var(--session); border-color: var(--session); }
 .state[data-state="failed"] { color: var(--bad); border-color: var(--bad); }
+#modem-state[data-modem="down"] { color: var(--bad); border-color: var(--bad); }
+#modem-state[data-modem="busy"] { color: var(--busy); border-color: var(--busy); }
 
 .frame { display: grid; grid-template-columns: var(--side-w) 1fr; min-height: 0; overflow: hidden;
          position: relative; }

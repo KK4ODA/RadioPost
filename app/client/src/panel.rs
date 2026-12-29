@@ -3862,7 +3862,18 @@ impl Panel {
         if m.adapter.is_empty() {
             return Value::Null;
         }
-        json!({"adapter": m.adapter, "said": m.said,
+        // what the app's connection between calls sees of this modem: whether it answers, and
+        // whether the channel is busy (`None` while it holds no connection, as to a modem that
+        // serves one program at a time)
+        let seen = self
+            .presence
+            .seen()
+            .filter(|seen| seen.modem == m.adapter)
+            .map(|seen| {
+                json!({"answers": seen.answers, "since": seen.since, "why": seen.why,
+                       "busy": seen.busy})
+            });
+        json!({"adapter": m.adapter, "said": m.said, "seen": seen,
                "kind": m.said.as_deref().and_then(session::modem_kind),
                "radios": m.radios,
                "local_gateway": m.local_gateway.as_ref().map(|(callsign, adapter)|
