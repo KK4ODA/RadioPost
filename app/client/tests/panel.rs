@@ -2272,7 +2272,8 @@ fn the_panel_asks_the_modem_its_name() {
         "no modem told yet"
     );
     // Aether's control API is Aether: its `status` names the air it runs. One that does not
-    // answer is taken for HF
+    // answer is taken for no air at all: taken for HF, an FM radio restarting after a profile
+    // switch had made its FM channels read as unreachable
     let aether = "ws://127.0.0.1:9/v1";
     c.post("/api/modem", &json!({"adapter": aether}))
         .expect("told");
@@ -2286,10 +2287,12 @@ fn the_panel_asks_the_modem_its_name() {
             thread::sleep(Duration::from_millis(50));
         }
     };
-    let m = named(&c, aether);
+    // the refused port answers at once; the ask runs on a thread of its own
+    thread::sleep(Duration::from_secs(2));
+    let m = c.get("/api/state")["modem"].clone();
     assert_eq!(
         (&m["adapter"], &m["said"], &m["kind"]),
-        (&json!(aether), &json!("Aether HF"), &json!("aether"))
+        (&json!(aether), &Value::Null, &Value::Null)
     );
     assert!(m["radios"].is_array(), "{m}");
     // an Aether on its FM air (KK4ODA-1, 2026-12-16: an IC-9700 added beside the FTDX10) is
