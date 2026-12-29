@@ -8,7 +8,7 @@ and over the station's own Wi-Fi.**
 | **Status** | Draft |
 | **Version** | 0.7.0 |
 | **Updated** | 2026-12-25 |
-| **Describes** | RadioPost 0.1.0-beta.88 |
+| **Describes** | RadioPost 0.1.0-beta.89 |
 | **Licence** | CC BY 4.0 |
 
 This guide is for an operator who wants RadioPost mail to keep moving when there is no Internet
