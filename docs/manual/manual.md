@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.148.0 |
+| **Version** | 1.149.0 |
 | **Updated** | 2026-12-30 |
 | **Describes** | RadioPost 0.1.0-beta.90 |
 | **Licence** | CC BY 4.0 |
@@ -746,8 +746,10 @@ gives you.
 6. **The folder or message you are looking at.** Click a row to read it. A paperclip marks a
    message with files. A faded one means its files are held at the post office
    ([9](#9-reading-your-mail)). Rest the mouse on it to see how many and how large.
-7. **Setup**: your account, post office, accept list, usual gateways and keys.
-8. **The log**: what RadioPost did, line by line, with the time.
+7. **Setup**: your account, post office, accept list, usual gateways and keys. It stays at the
+   foot of the left column, as does **Post office** for an operator, however tall the column.
+8. **The log**: what RadioPost did, line by line, with the time. A long line wraps, so the log
+   never scrolls sideways.
 
 Every button and box has a tooltip: rest the mouse on it to read what it does.
 
@@ -926,7 +928,9 @@ A call to a gateway sends your outbox and fetches what waits for you, in one ses
 1. Under **Station**, choose **A gateway**, then click **Choose a gateway**.
 2. Click **Refresh over the Internet**. The list comes from your post office, and from the post
    offices it knows. RadioPost keeps it for when there is no Internet.
-3. The nearest gateways are at the top, with their distance from where you are: to where the
+3. The nearest gateways are at the top. Each gateway's block on the left gives its callsign
+   with its distance from where you are, the post office that lists it, its place and grid
+   square, and a grey line of facts about it. The distance is measured to where the
    gateway's antennas are, when its record says, else to the middle of its grid square. The line beside
    **Places** says which position that is, such as *In use: the GPS, EM73tr, 2 s ago* or *In use:
    Home, EM73tr*. Your places and your GPS are set in **Setup**, under
@@ -936,7 +940,8 @@ A call to a gateway sends your outbox and fetches what waits for you, in one ses
    channel's width, such as *145.050 MHz, Aether FM, FM, 12.5 kHz*) and its **Hours**. A gateway
    with two modems can list one dial twice, once for each, such as *7.1035 MHz, Aether HF, 500 Hz*
    and *7.1035 MHz, Mercury, 2300 Hz*. A channel marked *scanned* is one of several the gateway
-   listens on in turn with one radio. Click **Choose** beside the one you want. Its callsign goes
+   listens on in turn with one radio. Under each channel, a smaller line in colour says how likely a
+   call there is to work now. Click **Choose** beside the one you want. Its callsign goes
    in **Call**, and the radio is tuned at once ([8.2](#82-tune-and-call)) to the first of its
    channels in **Channel**.
 
@@ -950,7 +955,7 @@ A call to a gateway sends your outbox and fetches what waits for you, in one ses
    Aether, an HF channel turns **Radio** to the HF radio and an FM channel to the FM radio, so the
    radio **Radio** shows is the one tuned, keyed and called through.
 
-![The Gateways page: gateways with their place, distance, channels and last call, each HF channel with its chance at 20Z, a favourite starred and a gateway of your own](screens/client-gateways.png)
+![The Gateways page: each gateway's callsign, distance, post office and place in one block, its channels, and its last call, each HF channel with its chance at 20Z, a favourite starred and a gateway of your own](screens/client-gateways.png)
 
 *Figure 16. Choosing a gateway.*
 
@@ -973,10 +978,12 @@ A call to a gateway sends your outbox and fetches what waits for you, in one ses
 
 **Marking gateways.** Click **☆** beside a gateway's callsign to make it a favourite, or beside
 one of its channels to make only that channel one. A favourite channel is offered first when you
-choose the gateway. **Block** leaves a gateway out of the list; the line under the list counts
+choose the gateway. **Details** and **Block** are the small links under **Choose**. **Block**
+leaves a gateway out of the list; the line under the list counts
 what is left out, and **Show them** brings them back so you can **Unblock** one. **⊘** beside a
 channel leaves only that channel out. **Last call** says how your last call to each gateway
-ended. Under **Where**, each gateway says when it answers and how long ago its record *changed*.
+ended. In its grey line of facts, each gateway says when it answers (a long text is cut short:
+rest the mouse on it to read it all) and how long ago its record *changed*.
 One that gives listening times says whether it listens now (*listening now, until 02:00*, or *not
 listening now: from 18:00*). Each says when it was last *seen* by its post office, that is when
 its computer was last on and reached the Internet. A gateway not seen for two days is shown faded: its computer
@@ -1061,7 +1068,7 @@ did not answer says it was there and your signal did not reach it. A cancelled c
 channel or a fault at your own station teaches nothing about the gateway. Older calls count less:
 half as much after two months for the path, after two weeks for when it answers.
 
-**Details**, beside each gateway, shows what the model says now, what was learned and what your
+**Details**, under each gateway's **Choose**, shows what the model says now, what was learned and what your
 calls measured in the last 30 days, side by side for each of its channels: the signal each way,
 how often it answered, the chance of a link, the rate and the links lost. A disagreement shows
 there rather than being averaged away. Under them, how often it answered in each three hours of the
@@ -5024,3 +5031,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.146.0 | 2026-12-29 | [Section 6](#6-the-radiopost-window): a mark beside the station's state says when the modem does not answer or the channel is busy, and **Call** is greyed while the modem does not answer; a listening station whose modem stops answering now says *Waiting for the modem* within 40 seconds. A row in the troubleshooting table. |
 | 1.147.0 | 2026-12-29 | [Section 10](#10-station-to-station): the line under **Listening for P2P** follows a bandwidth or profile picked in Aether's own window at once (RP-4 1.13.0). |
 | 1.148.0 | 2026-12-30 | [Section 6](#6-the-radiopost-window) and [section 37](#37-troubleshooting): after Aether restarts (a profile loaded in its window), RadioPost tries it again every half second for 10 seconds, not every 5 seconds. [Section 38](#38-reporting-a-problem): `radiopost.log` names a click that waited over a second, and what it waited for. The window no longer waits for one slow request before answering the next (KK4ODA's switch from FM to HF of 2026-12-30). |
+| 1.149.0 | 2026-12-30 | [Section 6](#6-the-radiopost-window): smaller type, **Setup** kept at the foot of the left column, the log wrapping long lines. [Section 8.1](#81-choose-a-gateway): the gateway list redrawn: each gateway in one block (callsign, distance, post office, place, a line of facts), each channel with its chance under it, **Details** and **Block** as links under **Choose**; the client's screenshots retaken. |
