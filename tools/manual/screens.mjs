@@ -951,9 +951,10 @@ function gatewayApi(world) {
 
 // ── serving a page with its API answered here ───────────────────────────────────────────────
 
-async function open(browser, {ui, api, width = 1280, height = 800, storage = null}) {
-  const context = await browser.newContext({viewport: {width, height}, deviceScaleFactor: 2,
-    colorScheme: "light", locale: "en-US", timezoneId: "America/New_York"});
+async function open(browser, {ui, api, width = 1280, height = 800, storage = null, scale = 2,
+                              scheme = "light"}) {
+  const context = await browser.newContext({viewport: {width, height}, deviceScaleFactor: scale,
+    colorScheme: scheme, locale: "en-US", timezoneId: "America/New_York"});
   // what the page keeps in the browser (a dial typed before), there before its script runs
   if (storage) {
     await context.addInitScript((kept) => {
@@ -2056,15 +2057,20 @@ async function unionClip(page, selectors, width = 0) {
   return {x, y, width: width ? Math.min(width, right - x) : right - x, height: bottom - y};
 }
 
-const wanted = process.argv.slice(2);
-mkdirSync(OUT, {recursive: true});
-mkdirSync(README_OUT, {recursive: true});
-const browser = await chromium.launch();
-try {
-  for (const [name, take] of Object.entries(SHOTS)) {
-    if (wanted.length && !wanted.includes(name)) continue;
-    await take(browser);
+// what tools/manual/look.mjs (the panels at several sizes, for a design review) takes from here
+export {CLIENT_UI, GATEWAY_UI, T, clientApi, clientWorld, open, spreadLog};
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const wanted = process.argv.slice(2);
+  mkdirSync(OUT, {recursive: true});
+  mkdirSync(README_OUT, {recursive: true});
+  const browser = await chromium.launch();
+  try {
+    for (const [name, take] of Object.entries(SHOTS)) {
+      if (wanted.length && !wanted.includes(name)) continue;
+      await take(browser);
+    }
+  } finally {
+    await browser.close();
   }
-} finally {
-  await browser.close();
 }

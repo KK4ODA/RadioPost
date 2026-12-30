@@ -3078,19 +3078,26 @@ function gatewayRow(gw, twice) {
   const star = toggle(gw.favourite, ["★", "☆"],
     gw.favourite ? `${gw.callsign} is a favourite: click to unmark it` : `Mark ${gw.callsign} a favourite`,
     () => markGateway({op: gw.favourite ? "unfavourite" : "favourite", callsign: gw.callsign}));
-  const by = el("div", {class: "note", text: gw.own ? "" : gw.post_office || ""});
+  const by = el("div", {class: "note gw-by", text: gw.own ? "" : gw.post_office || ""});
   if (gw.own) by.append(el("span", {class: "tag", text: "yours", title: "A gateway of your own: no post office lists it"}));
   if (twice.has(gw.callsign)) {
     by.append(" ", el("span", {class: "tag", text: "listed twice",
       title: "Two post offices other than yours list this callsign, each its own way"}));
   }
-  const name = el("div", {class: "gw-name"}, star, el("span", {text: gw.callsign}));
-  const where = el("div", {text: [gw.place, gw.grid].filter(Boolean).join(", ")});
-  if (gw.hours) where.append(el("div", {class: "note", text: `answers ${gw.hours}`, title: "When it answers"}));
-  if (gw.updated) {
-    where.append(el("div", {class: "note", text: `changed ${age(gw.updated)}`,
-      title: "When its operator last changed its record"}));
+  // the gateway in one block: its callsign and distance, who lists it, where it is, and its facts
+  // as one line (answers, changed, listening, heard, seen), each with its own title
+  const name = el("div", {class: "gw-name"}, star, el("span", {class: "gw-call", text: gw.callsign}),
+    el("span", {class: "gw-km", text: gw.km == null ? "" : `${gw.km} km`,
+      title: "From the position in use: a place you saved, or your GPS"}));
+  const place = el("div", {class: "gw-place", text: [gw.place, gw.grid].filter(Boolean).join(", ")});
+  const facts = [];
+  const fact = (text, title, cls = "") => facts.push(el("span", {class: cls, text, title}));
+  if (gw.hours) {
+    const long = gw.hours.length > 40;
+    fact(`answers ${long ? `${gw.hours.slice(0, 38).trimEnd()}…` : gw.hours}`,
+      long ? `When it answers: ${gw.hours}` : "When it answers");
   }
+  if (gw.updated) fact(`changed ${age(gw.updated)}`, "When its operator last changed its record");
   // when it listens, from its windows (RP-5 §4.4); and when its post office last saw it
   const clockAt = (t) => {
     const d = new Date(t * 1000);
@@ -3101,34 +3108,32 @@ function gatewayRow(gw, twice) {
   if (gw.listening) {
     const l = gw.listening;
     const then = gatewaysData && gatewaysData.at ? "then" : "now";
-    where.append(el("div", {class: l.open ? "note" : "note warn",
-      text: l.open ? (l.changes ? `listening ${then}, until ${clockAt(l.changes)}` : `listening ${then}`)
-        : `not listening ${then}: from ${clockAt(l.changes)}`,
-      title: "From the listening times its record gives"}));
+    fact(l.open ? (l.changes ? `listening ${then}, until ${clockAt(l.changes)}` : `listening ${then}`)
+      : `not listening ${then}: from ${clockAt(l.changes)}`,
+    "From the listening times its record gives", l.open ? "" : "warn");
   }
   // when this station's modem last heard it on the air (W59)
   if (gw.heard) {
     const h = gw.heard;
-    where.append(el("div", {class: "note",
-      text: `heard ${age(h.at)}${h.snr_db != null ? ` at ${db(h.snr_db)}` : ""}`
+    fact(`heard ${age(h.at)}${h.snr_db != null ? ` at ${db(h.snr_db)}` : ""}`
         + `${h.dial_hz ? ` on ${mhzOf(h.dial_hz)} MHz` : ""}`,
-      title: "When your modem last heard it on the air: a beacon, an identifier or a frame of a "
-        + "session. One direction only"}));
+    "When your modem last heard it on the air: a beacon, an identifier or a frame of a "
+        + "session. One direction only");
   }
   if (gw.seen) {
-    where.append(el("div", {class: "note", text: `seen ${age(gw.seen)}`,
-      title: "When its post office last saw it: its computer was on, and online"}));
+    fact(`seen ${age(gw.seen)}`, gw.seen_old
+      ? "Its post office has not seen it for days: its computer may be off, or it may be cut off and still serving by radio"
+      : "When its post office last saw it: its computer was on, and online");
   }
-  if (gw.seen_old) {
-    tr.classList.add("old");
-    where.lastChild.title = "Its post office has not seen it for days: its computer may be off, or it may be cut off and still serving by radio";
-  }
+  if (gw.seen_old) tr.classList.add("old");
   if (gw.list_old) {
     tr.classList.add("old");
-    where.append(el("div", {class: "note", text: `its list was fetched ${age(gw.list_fetched)}`,
-      title: "The post office's list could not be fetched since: refresh it over the Internet"}));
+    fact(`its list was fetched ${age(gw.list_fetched)}`,
+      "The post office's list could not be fetched since: refresh it over the Internet");
   }
-  const channels = el("div", {}, ...(gw.channels || []).map((c) => {
+  const about = el("div", {class: "note gw-facts"});
+  facts.forEach((f, i) => about.append(...(i ? [" · ", f] : [f])));
+  const channels = el("div", {class: "chans"}, ...(gw.channels || []).map((c) => {
     const line = el("div", {class: c.blocked ? "chan struck" : "chan"});
     line.append(
       toggle(c.favourite, ["★", "☆"], c.favourite ? "A favourite channel: click to unmark it"
@@ -3144,36 +3149,38 @@ function gatewayRow(gw, twice) {
     if (c.hf && c.hf.state !== "no-engine") parts.push(hfLine(c.hf));
     const t = gw.terrain;
     if (t && t.dial_hz === c.dial_hz) parts.push(terrainLine(gw, t));
-    return parts.length === 1 ? line : el("div", {}, ...parts);
+    return el("div", {class: "ch"}, ...parts);
   }));
-  const last = el("div", {});
-  if (gw.last) last.append(el("div", {text: `${gw.last.words}, ${when(gw.last.at)}`}));
+  const last = el("div", {class: "gw-last"});
+  if (gw.last) last.append(el("div", {}, `${gw.last.words}, `, el("span", {class: "nowrap", text: when(gw.last.at)})));
   if (gw.worked) {
     last.append(el("span", {class: "tag", text: "worked from here",
       title: "A session finished with it from within 50 km of here (2 km at VHF)"}));
   }
-  const acts = el("div", {class: "pair-buttons"});
+  const acts = el("div", {class: "gw-acts"});
+  const more = el("div", {class: "gw-more"});
   const choose = el("button", {type: "button", text: "Choose",
     title: `Call ${gw.callsign}: its channel goes in the call box, and the radio is tuned there at once when the modem can`});
   choose.addEventListener("click", () => chooseGateway(gw));
   choose.disabled = gw.blocked;
-  const block = el("button", {type: "button", class: "quiet", text: gw.blocked ? "Unblock" : "Block",
+  const block = el("button", {type: "button", class: "link", text: gw.blocked ? "Unblock" : "Block",
     title: gw.blocked ? `Put ${gw.callsign} back in the list` : `Leave ${gw.callsign} out of the list`});
   block.addEventListener("click", () =>
     markGateway({op: gw.blocked ? "unblock" : "block", callsign: gw.callsign}));
-  const details = el("button", {type: "button", class: "quiet", text: "Details",
+  const details = el("button", {type: "button", class: "link", text: "Details",
     title: `What the model says of ${gw.callsign}, what your calls have taught and what they measured`});
   details.addEventListener("click", () => openDetails(gw.callsign));
-  acts.append(choose, details, block);
+  more.append(details, block);
   if (gw.own) {
-    const remove = el("button", {type: "button", class: "quiet", text: "Remove",
+    const remove = el("button", {type: "button", class: "link", text: "Remove",
       title: `Forget ${gw.callsign}, a gateway of your own`});
     remove.addEventListener("click", () => markGateway({op: "remove-own", callsign: gw.callsign}));
-    acts.append(remove);
+    more.append(remove);
   }
-  const cells = [[el("div", {}, name, by), "mono nowrap"], [where, ""],
-                 [gw.km == null ? "" : `${gw.km} km`, "n"], [channels, "lines"],
-                 [last, ""], [acts, "acts"]];
+  acts.append(choose, more);
+  const gateway = el("div", {class: "gw"}, name, by, place);
+  if (facts.length) gateway.append(about);
+  const cells = [[gateway, "gw-cell"], [channels, ""], [last, ""], [acts, "acts"]];
   for (const [c, cls] of cells) {
     const td = document.createElement("td");
     if (typeof c === "string") td.textContent = c; else td.append(c);
@@ -8886,7 +8893,7 @@ const GRIPS = [
    least: () => 220,
    // the folder or message keeps 400 px beside it
    most: () => Math.max(200, Math.min(640, innerWidth - 400))},
-  {grip: "log-grip", name: "logHeight", prop: "--log-h", usual: 90, sign: -1, axis: "y",
+  {grip: "log-grip", name: "logHeight", prop: "--log-h", usual: 86, sign: -1, axis: "y",
    keys: {ArrowUp: 1, ArrowDown: -1},
    least: () => 36,
    // the folder or message keeps 160 px above it
