@@ -160,3 +160,57 @@ fn favourites_blocks_own_gateways_and_the_calls_made() {
     assert_eq!(status, 400);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// How long the Gateways page's list takes to work out, on a real list (`RP_TIMING_LIST`, a
+/// client's `state.json`) and the terrain held on this computer: the panel answered one request
+/// at a time, so this is how long a click waited behind it (KK4ODA's switch from FM to HF of
+/// 2026-12-30). Run by hand: `cargo test --release --test gateways -- --ignored --nocapture`.
+#[test]
+#[ignore = "times a real list on this computer"]
+fn the_gateway_list_is_timed_on_a_real_list() {
+    let Some(file) = std::env::var_os("RP_TIMING_LIST") else {
+        return;
+    };
+    let state: Value =
+        serde_json::from_str(&std::fs::read_to_string(file).expect("the list")).expect("JSON");
+    let dir = scratch("gateway-timing");
+    let home = dir.join("facundo");
+    let mut store = store_for(&home, "device:facundo", "facundo");
+    store.set_grid(Some("EM73uu")).expect("a grid square");
+    store.gateway_list = Some(state["gateway_list"].clone());
+    store.save().expect("saved");
+    let at = Panel::new(&home, None)
+        .start("127.0.0.1:0")
+        .expect("a port");
+    // a place typed to the hundredth: the VHF paths are worked out over the terrain held here
+    http(
+        at,
+        "POST",
+        "/api/places",
+        &json!({"op": "add", "name": "Hill", "where": "33.85, -84.21"}),
+    );
+    let (_, chosen) = http(
+        at,
+        "POST",
+        "/api/places",
+        &json!({"op": "choice", "use": "place", "id": "pl-hill"}),
+    );
+    println!("here: {}", chosen["here"]);
+    for n in 0..5 {
+        let t = std::time::Instant::now();
+        let (status, v) = http(at, "GET", "/api/gateways", &Value::Null);
+        let terrain: Vec<String> = v["gateways"]
+            .as_array()
+            .map(|g| {
+                g.iter()
+                    .filter_map(|g| g["terrain"]["state"].as_str().map(str::to_owned))
+                    .collect()
+            })
+            .unwrap_or_default();
+        println!(
+            "GET /api/gateways #{n}: {status} in {:?}, terrain {terrain:?}",
+            t.elapsed()
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

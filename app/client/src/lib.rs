@@ -50,6 +50,7 @@ pub mod eml;
 pub mod grid;
 pub mod held;
 pub mod issue;
+pub mod lanes;
 pub use radiopost::logfile;
 /// The token an Aether on another computer asks for, kept in the first home
 /// ([`radiopost_aether::tokens`]): a program names the home at its start, as it names its log.

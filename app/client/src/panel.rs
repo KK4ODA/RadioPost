@@ -294,9 +294,13 @@ const MODEM_ASK_AGAIN: std::time::Duration = std::time::Duration::from_secs(30);
 /// so it is read often. One request to its control API on this computer, between sessions.
 const AETHER_ASK_AGAIN: std::time::Duration = std::time::Duration::from_secs(5);
 
-/// How long a tune or a tuner tone waits for the modem. The panel answers one request at a time,
-/// so a modem that takes a connection and says nothing held every button for RP-3 §8's 300 s; an
-/// Aether tune takes about 70 ms (KK4ODA-2's of 2026-11-30, refused, in 69 ms).
+/// A request that takes this long or more is named in the log file, with how long it took.
+const SLOW_REQUEST: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// How long a tune or a tuner tone waits for the modem. A modem that takes a connection and says
+/// nothing held the next tune or call for RP-3 §8's 300 s (the panel then answered one request at
+/// a time; the lanes keep what uses the modem in order still); an Aether tune takes about 70 ms
+/// (KK4ODA-2's of 2026-11-30, refused, in 69 ms).
 const TUNE_WAIT: std::time::Duration = std::time::Duration::from_secs(20);
 
 /// When the panel renews the credential: first after `first`, then every `every`, once it has
@@ -1038,9 +1042,18 @@ impl Panel {
                 let _ = signing_out.signed_in();
             }
         });
+        // each request on a thread of its own, those that need it in their lane's order
+        // (`crate::lanes`): one slow request no longer holds every click behind it
+        let lanes = Arc::new(crate::lanes::Lanes::default());
         thread::spawn(move || {
             for request in server.incoming_requests() {
-                self.handle(request);
+                let ticket =
+                    crate::lanes::of(request.method(), request.url()).map(|lane| lanes.take(lane));
+                let (panel, lanes) = (self.clone(), Arc::clone(&lanes));
+                thread::spawn(move || {
+                    let _turn = ticket.as_ref().map(|t| lanes.wait(t));
+                    panel.timed(request);
+                });
             }
         });
         Ok(local)
@@ -1429,6 +1442,24 @@ impl Panel {
         ))
     }
 
+    /// Answers `request`, and says in the log file which request took over [`SLOW_REQUEST`] and
+    /// how long: the next wait in the window names its own cause. The path alone, never the
+    /// query or the body, which can name a message or a callsign.
+    fn timed(&self, request: Request) {
+        let started = std::time::Instant::now();
+        let method = request.method().clone();
+        let url = request.url();
+        let path = url.split_once('?').map_or(url, |(p, _)| p).to_owned();
+        self.handle(request);
+        let took = started.elapsed();
+        if took >= SLOW_REQUEST {
+            radiopost::logfile::line(&format!(
+                "panel: {method} {path} took {:.1} s",
+                took.as_secs_f64()
+            ));
+        }
+    }
+
     fn handle(&self, mut request: Request) {
         let host = request
             .headers()
@@ -1771,6 +1802,15 @@ impl Panel {
                 let a = lock(&self.activity);
                 Ok(json!({"lines": a.log.get(since..).unwrap_or(&[]), "next": a.log.len()}))
             }
+            (Method::Post, "/api/slow") => {
+                // a wait the page saw (app.js `saySlow`): what, in the page's words, and how long
+                let what: String = text("what").chars().take(80).collect();
+                let ms = body["ms"].as_u64().ok_or("ms: a number")?;
+                #[allow(clippy::cast_precision_loss, reason = "milliseconds, far inside 2^52")]
+                let secs = ms as f64 / 1000.0;
+                radiopost::logfile::line(&format!("page: {what} waited {secs:.1} s"));
+                Ok(json!({}))
+            }
             (Method::Post, "/api/callsigns") => self.callsigns(body),
             (Method::Post, "/api/ssids") => self.ssids(body),
             (Method::Post, "/api/compose") => self.compose(body),
@@ -1946,7 +1986,7 @@ impl Panel {
             }
             (Method::Post, "/api/update") => self.update(),
             (Method::Post, "/api/update/check") => {
-                // on a thread of its own: this panel answers one request at a time
+                // on a thread of its own: an update check takes seconds, and its lane would wait for it
                 self.updates.check_now();
                 self.state()
             }

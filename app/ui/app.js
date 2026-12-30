@@ -28,10 +28,42 @@ async function api(path, body) {
     ? {}
     : {method: "POST", headers: {"Content-Type": "application/json", "X-RadioPost": "1"},
        body: JSON.stringify(body)};
-  const response = await fetch(`/api/${path}`, options);
-  const value = await response.json();
-  if (!response.ok) throw new Error(value.error || response.statusText);
-  return value;
+  const asked = performance.now();
+  try {
+    const response = await fetch(`/api/${path}`, options);
+    const value = await response.json();
+    if (!response.ok) throw new Error(value.error || response.statusText);
+    return value;
+  } finally {
+    const took = performance.now() - asked;
+    if (took >= SLOW_MS && path !== "slow") {
+      saySlow(`${body === undefined ? "GET" : "POST"} /api/${path.split("?")[0]}`, took);
+    }
+  }
+}
+
+// A wait the operator sees, put in the log file (radiopost.log): a request answered late, or the
+// page itself too busy to take a click. On 2026-12-30 the window looked dead for 5 to 10 s after a
+// switch from FM to HF, and neither log could say which it was.
+const SLOW_MS = 1500;
+const WATCH_MS = 250;
+
+function saySlow(what, ms) {
+  fetch("/api/slow", {method: "POST",
+    headers: {"Content-Type": "application/json", "X-RadioPost": "1"},
+    body: JSON.stringify({what, ms: Math.round(ms)})}).catch(() => {});
+}
+
+// the page's own work: a timer that fires late says the page was busy for that long
+{
+  let last = performance.now();
+  setInterval(() => {
+    const now = performance.now();
+    const late = now - last - WATCH_MS;
+    last = now;
+    // a hidden window's timers are slowed on purpose: only a page on screen is judged
+    if (late >= SLOW_MS && document.visibilityState === "visible") saySlow("the page's own work", late);
+  }, WATCH_MS);
 }
 
 // a line at the bottom right, and with `action` ({label, run}) a button in it: Undo
@@ -8942,8 +8974,8 @@ async function start() {
   await callBoxFilled;
   if (s.activity.state === "idle") startTuned = tuneAtStart().catch(() => {});
   askListen(s);
-  // one state request at a time: the panel answers one request at a time, and a second each
-  // second behind a slow one piled up, holding back every button's request behind them
+  // one state request at a time: a second each second behind a slow one piled up (the panel
+  // then answered one request at a time, holding back every button's request behind them)
   let polling = false;
   setInterval(async () => {
     if (polling) return;

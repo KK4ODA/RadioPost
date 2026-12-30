@@ -111,6 +111,13 @@ pub fn unix_now() -> u64 {
 
 /// How long after a try that failed, or a connection lost, the modem is tried again.
 pub const RETRY: Duration = Duration::from_secs(5);
+/// How long after a connection that had named this app is lost the modem is tried again, for the
+/// first [`QUICK_FOR`]: Aether restarts in about a second and a half when a profile is loaded, and
+/// at [`RETRY`] the app had come back 4 s after it (KK4ODA's switch from FM to HF of 2026-12-30),
+/// with Call greyed meanwhile.
+const QUICK: Duration = Duration::from_millis(500);
+/// How long after such a loss the modem is tried every [`QUICK`].
+const QUICK_FOR: Duration = Duration::from_secs(10);
 /// How long an Aether without claims is left before it is asked again: it names no programs
 /// until it is updated, which restarts it.
 const NOT_SHARED: Duration = Duration::from_secs(60);
@@ -422,6 +429,8 @@ impl Shared {
 
 fn run(shared: &Shared, retry: Duration) {
     let mut said = Said::Nothing;
+    // when a connection that had named this app was lost: tried again quickly for a while
+    let mut dropped: Option<Instant> = None;
     while !shared.stopping() {
         let Some(modem) = shared.wanted() else {
             shared.set_answers("", None);
@@ -439,17 +448,30 @@ fn run(shared: &Shared, retry: Duration) {
             }
             Ended::Changed => shared.set_answers(&modem, None),
             Ended::Lost { why, wait } => {
+                if said == Said::Named(modem.clone()) {
+                    dropped = Some(Instant::now());
+                }
                 shared.set_answers(&modem, Some(Err(why.clone())));
                 let secs = wait.as_secs().max(1);
+                let quick = wait == retry && dropped.is_some_and(|t| t.elapsed() < QUICK_FOR);
+                let first = if quick {
+                    format!(
+                        "every {:.1} s for {} s, then ",
+                        QUICK.as_secs_f64(),
+                        QUICK_FOR.as_secs()
+                    )
+                } else {
+                    String::new()
+                };
                 say(
                     &mut said,
                     Said::Away(modem.clone()),
                     &format!(
                         "Aether at {modem} does not name this app between calls: {why}; \
-                         trying again every {secs} s"
+                         trying again {first}every {secs} s"
                     ),
                 );
-                shared.pause(wait, Some(&modem));
+                shared.pause(if quick { wait.min(QUICK) } else { wait }, Some(&modem));
             }
         }
     }

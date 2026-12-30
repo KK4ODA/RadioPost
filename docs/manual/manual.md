@@ -5,8 +5,8 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.147.0 |
-| **Updated** | 2026-12-29 |
+| **Version** | 1.148.0 |
+| **Updated** | 2026-12-30 |
 | **Describes** | RadioPost 0.1.0-beta.89 |
 | **Licence** | CC BY 4.0 |
 
@@ -713,7 +713,9 @@ gives you.
    between calls: *Aether HF not answering* in red (point at it for why and since when; **Call**
    is greyed until it answers again), or *Channel busy* in amber (another station on the air, or
    another program's session on this station). RadioPost asks the modem every 30 seconds, so a
-   modem that stops answering is shown within 40 seconds.
+   modem that stops answering is shown within 40 seconds. When Aether restarts, as it does when
+   you load a profile in its window, RadioPost tries again every half second for 10 seconds, so
+   **Call** comes back about a second after Aether does.
 3. **Write**: a new message. In a narrow window it opens in a window of its own
    ([In a narrow window](#71-in-a-narrow-window)).
 4. **The folders**, with how many messages each holds:
@@ -4592,7 +4594,7 @@ Where there is no file, the gateway is in safe mode (step 1 of [section 18](#18-
 | **Call** is greyed, and **Listening for P2P** is in | The station is listening for P2P calls. Click **Listening for P2P** to stop, then call ([section 10](#10-station-to-station)). |
 | RadioPost no longer asks whether to listen for P2P when it starts | **Ask each time RadioPost starts** was unticked. In **Setup**, **When RadioPost starts**, tick **Ask whether to listen for P2P** ([section 12](#12-setup-box-by-box)). It never asks for a callsign with no credential. |
 | **Listening for P2P** is in, its lamp amber; the state reads *Waiting for the modem* | RadioPost cannot reach Aether. Start Aether, or check the **Modem** box. RadioPost tries again every 5 seconds and listens as soon as Aether answers. Point at the state to see why. |
-| *Aether HF not answering* at the top, **Call** greyed | Aether is not running, is restarting, or has stopped answering. Start it, or check the **Radio** box in Setup. Point at the mark to see why and since when. RadioPost tries again every 5 seconds. |
+| *Aether HF not answering* at the top, **Call** greyed | Aether is not running, is restarting, or has stopped answering. Start it, or check the **Radio** box in Setup. Point at the mark to see why and since when. RadioPost tries again every 5 seconds, and every half second for the first 10 seconds after Aether restarts. |
 | *cannot reach the modem's adapter at ws://127.0.0.1:8515/v1* | Start Aether. Check the **Modem** box. |
 | *the modem at ws://barn-pi:8515/v1 cannot be reached: Aether asks for the token in its settings …* | Aether runs on another computer, with a token in its `station.toml`. Type that token in the **Token** box under **Modem** and press Enter ([35](#35-radiopost-and-aether-hf)). |
 | *… Aether refused the token kept here for barn-pi:8515 …* | The token kept is not the one in Aether's `station.toml`. Type it again in **Token** and press Enter. |
@@ -4702,7 +4704,8 @@ yourself, and choose **Bug report** or **Feature request**. Say:
 Attach the log:
 
 - the client's `radiopost.log`, in the `.radiopost` folder (it keeps no addresses or subjects of
-  your mail);
+  your mail). When the window was slow to answer a click, it names what took over a second:
+  *panel: POST /api/tune took 6.2 s*, or *page: the page's own work waited 4.0 s*;
 - for a call that failed, the client's call records, the folder `selection/attempts` in the same
   folder (they say where you were, to about a metre);
 - the gateway's `gateway.log`, in the `.radiopost-gateway` folder.
@@ -5020,3 +5023,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.145.0 | 2026-12-29 | [Section 5](#5-getting-an-account), Getting started's modem step: the air follows the Aether in the **Modem** box until you choose one, so an FM Aether is no longer marked wrong for HF. |
 | 1.146.0 | 2026-12-29 | [Section 6](#6-the-radiopost-window): a mark beside the station's state says when the modem does not answer or the channel is busy, and **Call** is greyed while the modem does not answer; a listening station whose modem stops answering now says *Waiting for the modem* within 40 seconds. A row in the troubleshooting table. |
 | 1.147.0 | 2026-12-29 | [Section 10](#10-station-to-station): the line under **Listening for P2P** follows a bandwidth or profile picked in Aether's own window at once (RP-4 1.13.0). |
+| 1.148.0 | 2026-12-30 | [Section 6](#6-the-radiopost-window) and [section 37](#37-troubleshooting): after Aether restarts (a profile loaded in its window), RadioPost tries it again every half second for 10 seconds, not every 5 seconds. [Section 38](#38-reporting-a-problem): `radiopost.log` names a click that waited over a second, and what it waited for. The window no longer waits for one slow request before answering the next (KK4ODA's switch from FM to HF of 2026-12-30). |

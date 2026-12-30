@@ -2720,3 +2720,64 @@ fn a_station_heard_is_pinned_and_unpinned() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A slow request holds no tune behind it (KK4ODA's switch from FM to HF of 2026-12-30: a
+/// gateway, a channel and Call, clicked over 5 to 10 s, reached Aether 235 ms apart, all three
+/// held behind one request). Here Getting started asks an "Aether" that takes the connection and
+/// never answers (4 s, then the radios on this computer); a tune and the state answer meanwhile.
+#[test]
+fn a_slow_request_holds_no_tune_behind_it() {
+    let dir = scratch("panel-slow");
+    store_for(&dir.join("facundo"), "device:facundo", "facundo");
+    let c = Client {
+        at: Panel::new(&dir.join("facundo"), None)
+            .start("127.0.0.1:0")
+            .expect("a port"),
+    };
+    let silent = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
+    let silent_at = silent.local_addr().expect("an address");
+    let held = thread::spawn(move || {
+        let kept: Vec<_> = silent.incoming().take(1).collect();
+        thread::sleep(Duration::from_secs(8));
+        drop(kept);
+    });
+    let (at, host) = (c.at, c.host());
+    let slow = thread::spawn(move || {
+        let started = Instant::now();
+        let _ = http(
+            at,
+            "POST",
+            "/api/aether",
+            &host,
+            true,
+            &json!({"adapter": format!("ws://{silent_at}/v1"), "air": "hf"}),
+        );
+        started.elapsed()
+    });
+    thread::sleep(Duration::from_millis(300));
+    let (server, at_f, _) = loopback_dialled(Some(7_101_000));
+    let started = Instant::now();
+    let picked = c
+        .post(
+            "/api/tune",
+            &json!({"adapter": at_f.to_string(), "dial_hz": 3_591_500}),
+        )
+        .expect("tuned");
+    let tune_took = started.elapsed();
+    assert_eq!(picked["tuned"], "moved", "{picked}");
+    assert_eq!(server.with_channel(|ch| ch.dial(0)), Some(3_591_500));
+    let started = Instant::now();
+    c.get("/api/state");
+    let state_took = started.elapsed();
+    let slow_took = slow.join().expect("the slow request");
+    assert!(
+        slow_took >= Duration::from_secs(3),
+        "the slow request took {slow_took:?}"
+    );
+    assert!(
+        tune_took < Duration::from_secs(2) && state_took < Duration::from_secs(2),
+        "held behind the slow request: the tune took {tune_took:?}, the state {state_took:?}"
+    );
+    held.join().expect("the silent modem");
+    let _ = std::fs::remove_dir_all(&dir);
+}
