@@ -541,7 +541,9 @@ HF (`KK4ODA/aether-hf`), but RadioPost is modem-independent.
   shells give it an installer (`tauri-plugin-updater`, the key and endpoints set in code). A
   `Watch` asks at start and every six hours (`EVERY`), and `check_now` when the user presses
   **Check for updates** (Setup, **Updates**; `POST /api/update/check` in both panels), on a thread
-  of its own since the client's panel answers one request at a time; `status()` carries
+  of its own, since it takes seconds and the panel's lane for changes would wait for it (the client's
+  panel runs each request on a thread of its own, those that need it in arrival order in a lane:
+  `app/client/src/lanes.rs`; a request over 1 s, and a wait the page sees, go in `radiopost.log`); `status()` carries
   `checking`. Each window shows its version beside its name (`#version`, from `update.current`);
   `screens.mjs` reads the version from `core/Cargo.toml`. Only shots that show the top bar or a
   changed card are retaken: the committed shots render differently on another machine, and a
