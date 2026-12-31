@@ -1850,12 +1850,13 @@ fn a_placement_for_another_gateway_is_not_held() {
 }
 
 /// RP-7 §5, §5.1, `forwarding.json`'s window cases: a window is allowed when its signal lies in
-/// one segment of the country's table, ends included; a country with no table allows none.
+/// one segment of the country's table, 50 Hz or more from each end; a country with no table
+/// allows none.
 #[test]
 fn windows_only_inside_a_countrys_segments() {
     let file = vectors("forwarding.json");
     let cases = file["window_cases"].as_array().expect("cases");
-    assert_eq!(cases.len(), 19);
+    assert_eq!(cases.len(), 22);
     for case in cases {
         let o = &case["occupied_hz"];
         let occupied = (o[0].as_u64().expect("low"), o[1].as_u64().expect("high"));

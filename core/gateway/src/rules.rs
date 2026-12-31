@@ -3,7 +3,7 @@
 //! check them but says where the radio's dial is (RP-4 §4.1): an unattended gateway answers only
 //! with its signal inside a segment where automatic control is allowed (RP-7 §5.1's table).
 
-use radiopost::forwarding::window_allowed;
+use radiopost::forwarding::inside_segment;
 
 /// What a signal on single sideband may occupy at most above the dial, hertz: a transmitter's
 /// audio passband. The band a modem the gateway does not know occupies is somewhere in it.
@@ -15,7 +15,7 @@ pub const USB_AUDIO_HZ: u64 = 3000;
 pub fn may_answer_at(dial_hz: u64, country: &str) -> bool {
     dial_hz
         .checked_add(USB_AUDIO_HZ)
-        .is_some_and(|top| window_allowed((dial_hz, top), country))
+        .is_some_and(|top| inside_segment((dial_hz, top), country, 0))
 }
 
 /// What the gateway says of its dial: `None` when it may answer there, else why it does not.

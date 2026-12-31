@@ -5493,7 +5493,10 @@ def make_forwarding() -> dict[str, Any]:
         ("60 m, 5.357 MHz: no automatic control", usb(5357000), "US"),
         ("6 m, 50.690 MHz", usb(50690000), "US"),
         ("6 m, 50.050 MHz: CW only below 50.1", usb(50050000), "US"),
-        ("exactly 7.100 to 7.105 MHz: the ends count", [7100000, 7105000], "US"),
+        ("exactly 7.100 to 7.105 MHz: no room at the ends", [7100000, 7105000], "US"),
+        ("7.10005 to 7.10495 MHz: 50 Hz from each end", [7100050, 7104950], "US"),
+        ("7.1021 MHz, Aether 2 300 Hz: the highest 40 m dial", usb(7102100), "US"),
+        ("7.1022 MHz, Aether 2 300 Hz: 40 Hz from 7.105", usb(7102200), "US"),
         ("one hertz past 3.600 MHz", [3597600, 3600001], "US"),
         ("7.101 MHz from a country with no table here", WINDOW["channel"]["occupied_hz"], "CA"),
         ("2 m, 145.010 MHz, a 25 kHz FM channel", fm(145_010_000), "US"),
@@ -5514,7 +5517,7 @@ def make_forwarding() -> dict[str, Any]:
         }
         for what, occupied, country in window_in
     ]
-    confirm(  # RP-7 §5, §5.1: inside one segment of the station's own table, ends included
+    confirm(  # RP-7 §5, §5.1: inside one segment of the station's own table, 50 Hz from each end
         window_cases,
         {
             "N1CALL-10's window: 7.101 MHz, Aether 2 300 Hz": True,
@@ -5525,7 +5528,10 @@ def make_forwarding() -> dict[str, Any]:
             "60 m, 5.357 MHz: no automatic control": False,
             "6 m, 50.690 MHz": True,
             "6 m, 50.050 MHz: CW only below 50.1": False,
-            "exactly 7.100 to 7.105 MHz: the ends count": True,
+            "exactly 7.100 to 7.105 MHz: no room at the ends": False,
+            "7.10005 to 7.10495 MHz: 50 Hz from each end": True,
+            "7.1021 MHz, Aether 2 300 Hz: the highest 40 m dial": True,
+            "7.1022 MHz, Aether 2 300 Hz: 40 Hz from 7.105": False,
             "one hertz past 3.600 MHz": False,
             "7.101 MHz from a country with no table here": False,
             "2 m, 145.010 MHz, a 25 kHz FM channel": True,
@@ -13088,7 +13094,7 @@ def check_forwarding(data: dict[str, Any]) -> None:
     for case in data["window_cases"]:
         low, high = case["occupied_hz"]
         table = data["segments"].get(case["country"], [])
-        assert case["expect"] == any(a <= low and high <= b for a, b in table)
+        assert case["expect"] == any(a + 50 <= low and high + 50 <= b for a, b in table)
     for case in data["partner_cases"]:  # RP-7 §5: each is in the window of the partner called
         w = case["partners"][case["calling"]]["window"]
         assert (case["now"] - w["at_s"]) % w["every_s"] < w["length_s"]

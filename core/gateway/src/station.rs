@@ -134,7 +134,8 @@ impl WindowSettings {
         if !radiopost::forwarding::window_allowed(occupied, country) {
             return Some(format!(
                 "its signal, {} to {} Hz, is not inside one segment where {country}'s rules let \
-                 an unattended station start a data transmission (RP-7 §5.1)",
+                 an unattended station start a data transmission, 50 Hz or more from its ends \
+                 (RP-7 §5, §5.1)",
                 occupied.0, occupied.1
             ));
         }

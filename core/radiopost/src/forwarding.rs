@@ -533,16 +533,28 @@ pub fn segments(country: &str) -> Vec<(u64, u64)> {
     crate::rules::Rules::for_country(country).segments
 }
 
+/// RP-7 §5: the room a window's signal keeps from each end of its segment, hertz. Aether HF keeps
+/// as much (its `regulatory.edge_margin_hz`) and refuses the rungs that would cross it, so a window
+/// closer to an end would carry only its narrower, slower rungs.
+pub const EDGE_MARGIN_HZ: u64 = 50;
+
 /// RP-7 §5: whether a signal occupying `occupied` (lowest and highest radio frequency) lies inside
-/// one segment of `country`'s table, ends included: only then may a gateway there publish a window
-/// on it, or call in one, unattended.
+/// one segment of `country`'s table at least [`EDGE_MARGIN_HZ`] from each end: only then may a
+/// gateway there publish a window on it, or call in one, unattended.
 #[must_use]
 pub fn window_allowed(occupied: (u64, u64), country: &str) -> bool {
+    inside_segment(occupied, country, EDGE_MARGIN_HZ)
+}
+
+/// Whether a signal occupying `occupied` lies inside one segment of `country`'s table, `margin_hz`
+/// or more from each end.
+#[must_use]
+pub fn inside_segment(occupied: (u64, u64), country: &str, margin_hz: u64) -> bool {
     let (low, high) = occupied;
     low <= high
-        && segments(country)
-            .iter()
-            .any(|&(a, b)| a <= low && high <= b)
+        && segments(country).iter().any(|&(a, b)| {
+            a.saturating_add(margin_hz) <= low && high.saturating_add(margin_hz) <= b
+        })
 }
 
 /// A partner as a cut-off gateway knows it (RP-7 §6.2): its window, and what its last `WELCOME`

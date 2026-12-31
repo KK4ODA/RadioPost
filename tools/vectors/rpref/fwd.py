@@ -296,10 +296,14 @@ def next_window(window: dict[str, Any], now: int) -> int:
     return start if now < start + window["length_s"] else start + every
 
 
+EDGE_MARGIN_HZ = 50  # RP-7 §5: the room a window's signal keeps from each end of its segment
+
+
 def window_allowed(occupied: list[int], country: str) -> bool:
-    """RP-7 §5: the signal lies inside one segment of the country's table, ends included."""
+    """RP-7 §5: the signal lies inside one segment of the country's table, 50 Hz from each end."""
     low, high = occupied
-    return low <= high and any(a <= low and high <= b for a, b in SEGMENTS.get(country, []))
+    m = EDGE_MARGIN_HZ
+    return low <= high and any(a + m <= low and high + m <= b for a, b in SEGMENTS.get(country, []))
 
 
 def records_to(partner: str, partners: dict[str, dict[str, Any]], now: int) -> bool:

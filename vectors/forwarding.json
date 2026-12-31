@@ -313,13 +313,40 @@
       "expect": false
     },
     {
-      "what": "exactly 7.100 to 7.105 MHz: the ends count",
+      "what": "exactly 7.100 to 7.105 MHz: no room at the ends",
       "occupied_hz": [
         7100000,
         7105000
       ],
       "country": "US",
+      "expect": false
+    },
+    {
+      "what": "7.10005 to 7.10495 MHz: 50 Hz from each end",
+      "occupied_hz": [
+        7100050,
+        7104950
+      ],
+      "country": "US",
       "expect": true
+    },
+    {
+      "what": "7.1021 MHz, Aether 2 300 Hz: the highest 40 m dial",
+      "occupied_hz": [
+        7102340,
+        7104860
+      ],
+      "country": "US",
+      "expect": true
+    },
+    {
+      "what": "7.1022 MHz, Aether 2 300 Hz: 40 Hz from 7.105",
+      "occupied_hz": [
+        7102440,
+        7104960
+      ],
+      "country": "US",
+      "expect": false
     },
     {
       "what": "one hertz past 3.600 MHz",

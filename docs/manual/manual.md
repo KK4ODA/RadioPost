@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.151.0 |
+| **Version** | 1.152.0 |
 | **Updated** | 2026-12-31 |
 | **Describes** | RadioPost 0.1.0-beta.91 |
 | **Licence** | CC BY 4.0 |
@@ -3869,10 +3869,10 @@ comes round every hour or every few hours. To set this gateway's own:
 2. Under **Windows**, type the dial in MHz (upper sideband), choose Aether's bandwidth, how often
    the window opens, when (UTC; for every hour only the minutes count), and for how many minutes.
 3. Click **Add**. A window is refused when Aether's signal on it would not lie inside a segment
-   where the rules let an unattended station start a data transmission; the message says why.
-   On 40 m, choose a dial from 7.0999 to 7.1021 MHz at 2300 Hz, or from 7.0990 to 7.1030 MHz at
-   500 Hz: Aether keeps 50 Hz clear of each edge of the segment and, closer than that, sends only
-   its narrower rungs, which are slower.
+   where the rules let an unattended station start a data transmission, or would come within
+   50 Hz of its edge; the message says why. Aether keeps that 50 Hz clear and, closer, sends only
+   its narrower, slower rungs. On 40 m, dials from 7.0999 to 7.1021 MHz fit at 2300 Hz, and from
+   7.0990 to 7.1030 MHz at 500 Hz.
 4. **Register again** in Setup: partners read your windows from your record at your post office.
 
 While it has no Internet, the gateway calls each partner by itself during that partner's windows. It
@@ -5039,3 +5039,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.149.0 | 2026-12-30 | [Section 6](#6-the-radiopost-window): smaller type, **Setup** kept at the foot of the left column, the log wrapping long lines. [Section 8.1](#81-choose-a-gateway): the gateway list redrawn: each gateway in one block (callsign, distance, post office, place, a line of facts), each channel with its chance under it, **Details** and **Block** as links under **Choose**; the client's screenshots retaken. |
 | 1.150.0 | 2026-12-31 | [Section 2](#2-what-radiopost-is): Winlink's servers refuse RadioPost for Android until Winlink lists it as a client program, and the app says so in plain words; **Use Winlink's test server (cms-z)** sends checks to Winlink's test server. |
 | 1.151.0 | 2026-12-31 | [Section 22](#22-partners-forwarding-by-radio): the 40 m dials for a forwarding window corrected to 7.0999–7.1021 MHz at 2300 Hz (they read 7.0998–7.1022, which leaves Aether no room for its 50 Hz edge margin), and 7.0990–7.1030 MHz at 500 Hz added. |
+| 1.152.0 | 2026-12-31 | [Section 22](#22-partners-forwarding-by-radio): **Add** refuses a window whose signal comes within 50 Hz of its segment's edge (RP-7 0.16.0), so 7.0998 and 7.1022 MHz at 2300 Hz are refused now. |

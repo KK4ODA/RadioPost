@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | **Status** | Draft |
-| **Version** | 0.15.0 |
-| **Updated** | 2026-12-25 |
+| **Version** | 0.16.0 |
+| **Updated** | 2026-12-31 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | **Depends on** | RP-0, RP-1, RP-2, RP-3, RP-5 |
@@ -373,8 +373,12 @@ call a partner at any time.
 
 **The rules.** Both stations start transmissions in a forwarding session, each under its own
 country's rules. So a gateway publishes a window, and a cut-off gateway calls in one, only when the
-window's `occupied_hz` lies inside one segment of its own table (§5.1), ends included. The modem's
-checks, or the gateway's own, enforce it as well (RP-4 §8). An attended station keeps to the rules
+window's `occupied_hz` lies inside one segment of its own table (§5.1) with at least 50 Hz between
+it and each end of the segment: `from + 50 <= occupied_hz[0]` and `occupied_hz[1] + 50 <= to`.
+Aether HF keeps that much room at a segment's edges and sends only its narrower rungs closer, so a
+window nearer an end would run slower than its channel promises. On 40 m in the United States that
+leaves USB dials from 7.0999 to 7.1021 MHz for Aether at 2 300 Hz, and from 7.0990 to 7.1030 MHz at
+500 Hz. The modem's checks, or the gateway's own, enforce the rules as well (RP-4 §8). An attended station keeps to the rules
 for its own control.
 
 ### 5.1 Segments open to unattended forwarding
@@ -576,3 +580,4 @@ online, which declines the message `already-have` because the post office alread
 | 0.13.0 | 2026-11-30 | §4.4: lists (RP-5 1.9.0 §6.9, [lists, for instructions to a group](../docs/design/08-lists.md)). A cut-off gateway keeps the `list` items its post offices place at it, keeps a list sender's message for every local member of the list, and refuses, `not-authorized`, a message from anyone else that names a list it holds. Test vectors: `lists.json`'s `local`. |
 | 0.14.0 | 2026-12-25 | §4.5: a post office link, between two post offices cut off from the Internet that know each other by fingerprint (RP-1 1.6.0 §7.6): `HELLO` `role` 2, each side's keys until the other holds them (RP-3 1.3.0), records outward checked as §3.3 and handed to the partner's own post office (RP-5 §5.10), and mail inward with its sender's record in `MSG` key 7. Test vectors: `session-06.json`, `office-link.json`. |
 | 0.15.0 | 2026-12-25 | §5.1: a gateway reads its segments from its country's rules file, which Aether HF shares ([country rules](../docs/design/14-country-rules.md)); a country with no file is in safe mode, where the text had said its operator would enter segments, which no program asked for. A United Kingdom draft table, Region 1. The US table is unchanged. |
+| 0.16.0 | 2026-12-31 | §5: a window's `occupied_hz` keeps at least 50 Hz from each end of its segment; the ends had counted. Implementers: refuse to publish such a window, and do not call a partner in one (a record from an older gateway may still list one, as 7.1022 MHz with Aether at 2 300 Hz). The United States' 40 m dials for Aether are 7.0999 to 7.1021 MHz at 2 300 Hz and 7.0990 to 7.1030 MHz at 500 Hz. Test vectors: `forwarding.json`'s window cases. |

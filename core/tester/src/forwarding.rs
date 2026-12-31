@@ -1260,11 +1260,11 @@ impl Run<'_> {
             let inside = occ.len() == 2
                 && US_SEGMENTS
                     .iter()
-                    .any(|(lo, hi)| *lo <= occ[0] && occ[1] <= *hi);
+                    .any(|(lo, hi)| lo + 50 <= occ[0] && occ[1] + 50 <= *hi);
             if !inside {
                 return Err(format!(
                     "it published a window whose occupied band {occ:?} is not inside one of the \
-                     US segments for unattended data (RP-7 §5.1)"
+                     US segments for unattended data, 50 Hz from its ends (RP-7 §5, §5.1)"
                 ));
             }
         }

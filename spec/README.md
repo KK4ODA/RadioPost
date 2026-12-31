@@ -21,7 +21,7 @@ adapter from them.
 | [RP-4](rp-0004-modem-interface.md) | Modem interface | Stable | 1.13.0 | Client or gateway ↔ modem adapter |
 | [RP-5](rp-0005-post-office-api.md) | Post office API | Stable | 1.18.0 | Gateway or client ↔ post office over HTTPS |
 | [RP-6](rp-0006-email.md) | Email interoperation | Stable | 1.8.0 | Post office ↔ ordinary email |
-| [RP-7](rp-0007-forwarding.md) | Forwarding | Draft | 0.15.0 | Gateway ↔ gateway by radio |
+| [RP-7](rp-0007-forwarding.md) | Forwarding | Draft | 0.16.0 | Gateway ↔ gateway by radio |
 | [RP-8](rp-0008-alerts.md) | Alerts and reports | Draft | 0.5.0 | Station → station or circle, by broadcast |
 
 ## What to implement
