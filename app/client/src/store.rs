@@ -249,10 +249,11 @@ pub struct Queued {
     pub at: u64,
 }
 
-/// How long a gateway call keeps trying when the kept list cannot say: past the longest `scan_s`
-/// an Aether gateway publishes (57 s, four dials: Aether's ADR-0129 §11), so a gateway that scans
-/// is met; about one try more than Aether's own two at 500 Hz to a gateway that is not there.
-pub const GUESSED_CALL_S: u64 = 60;
+/// How long a gateway call keeps trying when the kept list cannot say: the longest `scan_s` an
+/// Aether gateway publishes (four dials: Aether's ADR-0129 §11), so a gateway that scans is met.
+/// Aether (0.3.0-beta.41) makes it 7 tries over 103 s if nobody answers, as for a listed gateway
+/// publishing 52 s, against its own 2 tries over 44 s; 60 s would have made 8 tries over 116 s.
+pub const GUESSED_CALL_S: u64 = 57;
 
 /// How long a gateway call keeps trying, and where the length comes from ([`Store::gateway_call_s`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
