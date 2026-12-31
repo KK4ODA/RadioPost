@@ -17,6 +17,8 @@ use crate::message::Message;
 
 /// Winlink's servers.
 pub const CMS_ADDRESS: &str = "server.winlink.org:8772";
+/// Winlink's test server, which takes programs that are not yet on Winlink's list.
+pub const CMS_TEST_ADDRESS: &str = "cms-z.winlink.org:8772";
 /// The B2F session's target callsign for Winlink's servers.
 pub const CMS_TARGET: &str = "wl2k";
 /// The fixed password of the connection's own login (not the account's).

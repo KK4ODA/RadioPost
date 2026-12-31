@@ -478,9 +478,23 @@ class MailModel(app: Application) : AndroidViewModel(app) {
         packetPrefs.edit().putString("gateway", packetGateway).putString("via", packetVia).apply()
     }
 
+    /**
+     * Whether Internet checks go to Winlink's test server (cms-z), which takes programs not yet on
+     * Winlink's list. Mail there does not reach the Winlink network.
+     */
+    var winlinkTestServer by mutableStateOf(packetPrefs.getBoolean("test_server", false)); private set
+
+    fun setWinlinkTestServer(on: Boolean) {
+        winlinkTestServer = on
+        packetPrefs.edit().putBoolean("test_server", on).apply()
+    }
+
     /** Sends the Winlink outbox and fetches new Winlink mail over the Internet. */
-    fun checkWinlink(locator: String) = checkWinlinkBy(locator, "Connecting to Winlink") { password ->
-        winlink.check(password, version)
+    fun checkWinlink(locator: String) {
+        val test = winlinkTestServer
+        checkWinlinkBy(locator, if (test) "Connecting to Winlink's test server" else "Connecting to Winlink") { password ->
+            if (test) winlink.checkOnTestServer(password, version) else winlink.check(password, version)
+        }
     }
 
     /**

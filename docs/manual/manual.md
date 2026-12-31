@@ -186,7 +186,9 @@ There is a full [glossary](#39-glossary) at the end.
 Winlink's protocol and do not talk to Winlink's. It is not meant to replace Winlink. You can run
 both on one radio, and RadioPost for Android can also work Winlink, with a separate Winlink
 account, once Winlink adds it to its list of client programs: until then Winlink's servers refuse
-it, and the app says so. RadioPost is a place for amateurs
+it, and the app says so. Its Winlink settings can send Internet checks to Winlink's test server
+instead (**Use Winlink's test server (cms-z)**), which takes programs not yet on the list; mail
+sent there does not reach the Winlink network. RadioPost is a place for amateurs
 to experiment and build: every protocol it uses is published.
 
 ## 3. What you need
@@ -5033,4 +5035,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.147.0 | 2026-12-29 | [Section 10](#10-station-to-station): the line under **Listening for P2P** follows a bandwidth or profile picked in Aether's own window at once (RP-4 1.13.0). |
 | 1.148.0 | 2026-12-30 | [Section 6](#6-the-radiopost-window) and [section 37](#37-troubleshooting): after Aether restarts (a profile loaded in its window), RadioPost tries it again every half second for 10 seconds, not every 5 seconds. [Section 38](#38-reporting-a-problem): `radiopost.log` names a click that waited over a second, and what it waited for. The window no longer waits for one slow request before answering the next (KK4ODA's switch from FM to HF of 2026-12-30). |
 | 1.149.0 | 2026-12-30 | [Section 6](#6-the-radiopost-window): smaller type, **Setup** kept at the foot of the left column, the log wrapping long lines. [Section 8.1](#81-choose-a-gateway): the gateway list redrawn: each gateway in one block (callsign, distance, post office, place, a line of facts), each channel with its chance under it, **Details** and **Block** as links under **Choose**; the client's screenshots retaken. |
-| 1.150.0 | 2026-12-31 | [Section 2](#2-what-radiopost-is): Winlink's servers refuse RadioPost for Android until Winlink lists it as a client program, and the app says so in plain words. |
+| 1.150.0 | 2026-12-31 | [Section 2](#2-what-radiopost-is): Winlink's servers refuse RadioPost for Android until Winlink lists it as a client program, and the app says so in plain words; **Use Winlink's test server (cms-z)** sends checks to Winlink's test server. |
