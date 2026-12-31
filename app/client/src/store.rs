@@ -249,6 +249,34 @@ pub struct Queued {
     pub at: u64,
 }
 
+/// How long a gateway call keeps trying when the kept list cannot say: past the longest `scan_s`
+/// an Aether gateway publishes (57 s, four dials: Aether's ADR-0129 §11), so a gateway that scans
+/// is met; about one try more than Aether's own two at 500 Hz to a gateway that is not there.
+pub const GUESSED_CALL_S: u64 = 60;
+
+/// How long a gateway call keeps trying, and where the length comes from ([`Store::gateway_call_s`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CallLength {
+    /// The kept list holds the gateway on the dial called: its `scan_s` there, `None` when it
+    /// does not scan it (the modem's own tries then).
+    Listed(Option<u64>),
+    /// The kept list holds the gateway, on other dials: the longest it scans, or the guess.
+    OtherDial(u64),
+    /// The kept list does not hold the gateway (none fetched, or it is new): the guess.
+    Unlisted(u64),
+}
+
+impl CallLength {
+    /// The seconds to ask the modem for.
+    #[must_use]
+    pub fn seconds(self) -> Option<u64> {
+        match self {
+            Self::Listed(s) => s,
+            Self::OtherDial(s) | Self::Unlisted(s) => Some(s),
+        }
+    }
+}
+
 /// RP-7 §3.6: after this long queued and unconfirmed, a message may have been dropped unsent.
 pub const QUEUED_DOUBTFUL_S: u64 = 30 * 86_400;
 
@@ -1254,6 +1282,27 @@ impl Store {
         }
     }
 
+    /// How long a call to `gateway` keeps trying, and what the kept list says of it to ground
+    /// that: [`Store::scan_s_of`] when the list holds the gateway on `dial_hz` (or no dial is
+    /// named), else a length guessed so that a gateway that scans is still met. On 2026-12-31
+    /// ND1J's client held no record of `KK4ODA-1`, asked the modem for no length, and Aether's
+    /// own two tries (43 s) ended while the gateway's three-dial scan (52 s) was elsewhere.
+    #[must_use]
+    pub fn gateway_call_s(&self, gateway: &str, dial_hz: Option<u64>) -> CallLength {
+        let Some(channels) = self.listed_channels(gateway) else {
+            return CallLength::Unlisted(GUESSED_CALL_S);
+        };
+        let on_dial =
+            dial_hz.is_none_or(|hz| channels.iter().any(|c| c["dial_hz"].as_u64() == Some(hz)));
+        if on_dial {
+            return CallLength::Listed(self.scan_s_of(gateway, dial_hz));
+        }
+        // the record is older than the gateway's channels, or the radio was tuned by hand: the
+        // longest it scans, or the guess when it lists no scan at all
+        let longest = channels.iter().filter_map(|c| c["scan_s"].as_u64()).max();
+        CallLength::OtherDial(longest.unwrap_or(GUESSED_CALL_S))
+    }
+
     /// The bandwidth of `gateway`'s channel at `dial_hz`, from the kept list (RP-5 §4.4,
     /// `bandwidth_hz`): what a call there asks the modem for. On 2026-11-24 a call picked on
     /// "7.101 MHz, 2300 Hz" went at 500 Hz, the bandwidth the caller's Aether was set to, since a
@@ -1642,11 +1691,12 @@ pub fn too_large_for_radio(name: &str, size: u64) -> String {
 mod tests {
     use serde_json::json;
 
-    use super::Store;
+    use super::{CallLength, GUESSED_CALL_S, Store};
 
     /// The gateways nearest first from the operator's grid square; those with no grid after, in
     /// the post office's order; and the grid kept in its usual form.
     #[test]
+    #[allow(clippy::too_many_lines)]
     fn gateways_nearest_first() {
         let home = std::env::temp_dir().join(format!("radiopost-store-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
@@ -1697,6 +1747,37 @@ mod tests {
         assert_eq!(store.scan_s_of("KK4ODA-1", None), Some(20));
         assert_eq!(store.scan_s_of("W4MID-1", None), None);
         assert_eq!(store.scan_s_of("N0NE-1", None), None);
+        // a call the kept list cannot ground keeps trying long enough for a gateway that scans
+        // (ND1J, 2026-12-31): not listed, or listed on other dials
+        assert_eq!(
+            store.gateway_call_s("KK4ODA-1", Some(7_101_000)),
+            CallLength::Listed(Some(20))
+        );
+        assert_eq!(
+            store.gateway_call_s("KK4ODA-1", Some(14_105_000)),
+            CallLength::Listed(None)
+        );
+        assert_eq!(
+            store.gateway_call_s("KK4ODA-1", Some(7_102_100)),
+            CallLength::OtherDial(20)
+        );
+        assert_eq!(
+            store.gateway_call_s("W4MID-1", Some(3_590_000)),
+            CallLength::OtherDial(GUESSED_CALL_S)
+        );
+        assert_eq!(
+            store.gateway_call_s("N0NE-1", Some(3_590_000)),
+            CallLength::Unlisted(GUESSED_CALL_S)
+        );
+        assert_eq!(CallLength::Listed(None).seconds(), None);
+        assert_eq!(CallLength::Unlisted(60).seconds(), Some(60));
+        // the panel fetches a list missing or six hours old by itself
+        let six = crate::online::GATEWAYS_EVERY_S;
+        assert!(!crate::online::gateways_due(&store, six));
+        assert!(crate::online::gateways_due(&store, six + 1));
+        let kept = store.gateway_list.take();
+        assert!(crate::online::gateways_due(&store, 2));
+        store.gateway_list = kept;
         // a P2P call to a listed gateway's own callsign is refused, the station's base offered;
         // the station itself, or another SSID, is called as asked
         assert_eq!(

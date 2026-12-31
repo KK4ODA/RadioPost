@@ -5,9 +5,9 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.152.0 |
+| **Version** | 1.153.0 |
 | **Updated** | 2026-12-31 |
-| **Describes** | RadioPost 0.1.0-beta.91 |
+| **Describes** | RadioPost 0.1.0-beta.92 |
 | **Licence** | CC BY 4.0 |
 
 This manual shows you how to send and receive email by radio with RadioPost, how to run a
@@ -930,7 +930,9 @@ A call to a gateway sends your outbox and fetches what waits for you, in one ses
 
 1. Under **Station**, choose **A gateway**, then click **Choose a gateway**.
 2. Click **Refresh over the Internet**. The list comes from your post office, and from the post
-   offices it knows. RadioPost keeps it for when there is no Internet.
+   offices it knows. RadioPost keeps it for when there is no Internet. While the window is open
+   it also fetches the list by itself when it has none, and when the one it keeps is six hours
+   old; the log says *fetched the gateway list: 7 gateways*.
 3. The nearest gateways are at the top. Each gateway's block on the left gives its callsign
    with its distance from where you are, the post office that lists it, its place and grid
    square, and a grey line of facts about it. The distance is measured to where the
@@ -943,7 +945,8 @@ A call to a gateway sends your outbox and fetches what waits for you, in one ses
    channel's width, such as *145.050 MHz, Aether FM, FM, 12.5 kHz*) and its **Hours**. A gateway
    with two modems can list one dial twice, once for each, such as *7.1035 MHz, Aether HF, 500 Hz*
    and *7.1035 MHz, Mercury, 2300 Hz*. A channel marked *scanned* is one of several the gateway
-   listens on in turn with one radio. Under each channel, a smaller line in colour says how likely a
+   listens on in turn with one radio. A call there keeps trying as long as the gateway's scan,
+   so it meets the gateway when the scan comes back. Under each channel, a smaller line in colour says how likely a
    call there is to work now. Click **Choose** beside the one you want. Its callsign goes
    in **Call**, and the radio is tuned at once ([8.2](#82-tune-and-call)) to the first of its
    channels in **Channel**.
@@ -1204,6 +1207,15 @@ called it on.
    **Bandwidth** (its Setup step 4) says. Aether moves to it for the call and goes back after.
    The log says it: *calling KK4ODA-1 at 2300 Hz*. Before RadioPost 0.1.0-beta.38 a gateway call
    went at Aether's own **Bandwidth**, and a gateway on 2300 Hz answered a 500 Hz call at 500 Hz.
+
+   A gateway the kept list does not hold (you typed its callsign, and no list came yet) is
+   called on the dial the radio is on, at Aether's own bandwidth, and the call keeps trying 60
+   seconds in case the gateway scans its channels. The log says so: *KK4ODA-1 is not in the
+   gateway list kept here: the call keeps trying 60 s, in case it scans its channels* and *the
+   bandwidth of KK4ODA-1's channel is not known here: the call goes at the bandwidth the modem
+   runs*. The same holds when the list holds the gateway on other channels only. Choosing the
+   gateway from a list fetched over the Internet gives the call its channel's own length and
+   bandwidth.
 2. If your antenna needs a tuner for this channel, click **Tuner tone**. Aether keys ten seconds of
    steady carrier at its transmit level. Set the tuner while it sounds. Click **Stop tone** to stop
    it sooner. Aether keys no tone while it hears the channel in use.
@@ -5040,3 +5052,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.150.0 | 2026-12-31 | [Section 2](#2-what-radiopost-is): Winlink's servers refuse RadioPost for Android until Winlink lists it as a client program, and the app says so in plain words; **Use Winlink's test server (cms-z)** sends checks to Winlink's test server. |
 | 1.151.0 | 2026-12-31 | [Section 22](#22-partners-forwarding-by-radio): the 40 m dials for a forwarding window corrected to 7.0999–7.1021 MHz at 2300 Hz (they read 7.0998–7.1022, which leaves Aether no room for its 50 Hz edge margin), and 7.0990–7.1030 MHz at 500 Hz added. |
 | 1.152.0 | 2026-12-31 | [Section 22](#22-partners-forwarding-by-radio): **Add** refuses a window whose signal comes within 50 Hz of its segment's edge (RP-7 0.16.0), so 7.0998 and 7.1022 MHz at 2300 Hz are refused now. |
+| 1.153.0 | 2026-12-31 | [Section 8.1](#81-choose-a-gateway): the window fetches the gateway list by itself when it has none, and every six hours. A call to a gateway the kept list does not hold, or holds on other channels, keeps trying 60 seconds, in case it scans, and says so; with no bandwidth known it goes at the modem's own and says so. ND1J's calls to a scanning gateway had stopped after Aether's own two tries (43 s), with no list kept. |

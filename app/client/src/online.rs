@@ -682,6 +682,33 @@ fn other_lists(
 ///
 /// No identity or post office, no answer, or a list the post office's keys did not sign.
 pub fn gateways(store: &mut Store) -> Result<usize, Error> {
+    let list = gateway_list(store)?;
+    let count = list["gateways"].as_array().map_or(0, Vec::len);
+    store.gateway_list = Some(list);
+    store.save()?;
+    Ok(count)
+}
+
+/// How often the panel fetches the gateway list by itself (RP-5 §4.4), when the Internet answers:
+/// a gateway's channels and `scan_s` change with its operator's settings.
+pub const GATEWAYS_EVERY_S: u64 = 6 * 3600;
+
+/// Whether the kept gateway list is missing or older than [`GATEWAYS_EVERY_S`] at `now`.
+#[must_use]
+pub fn gateways_due(store: &Store, now: u64) -> bool {
+    store
+        .gateway_list
+        .as_ref()
+        .and_then(|l| l["fetched"].as_u64())
+        .is_none_or(|at| now.saturating_sub(at) >= GATEWAYS_EVERY_S)
+}
+
+/// [`gateways`]' fetch and checks, writing nothing: the list to keep as the store's
+/// `gateway_list`. The panel fetches it with no lock held and keeps it between sessions.
+///
+/// # Errors
+/// As [`gateways`]: no post office, no trusted key, or a list that did not come or is not signed.
+pub fn gateway_list(store: &Store) -> Result<Value, Error> {
     let domain = domain_of(&store.me()?.address);
     let base = post_office(store, &domain)?;
     let _ = trust_post_office(store, &domain);
@@ -745,14 +772,11 @@ pub fn gateways(store: &mut Store) -> Result<usize, Error> {
         })
         .collect();
     let merged = gateway_list::merge(&domain, &home_gateways, &others);
-    let count = merged.gateways.len();
-    store.gateway_list = Some(json!({
+    Ok(json!({
         "domain": domain, "fetched": at, "issued": document["issued"],
         "gateways": merged.gateways, "ambiguous": merged.ambiguous,
         "lists": lists, "errors": errors,
-    }));
-    store.save()?;
-    Ok(count)
+    }))
 }
 
 /// RP-5 §6.3: the settings, after `change`'s members are set (a member set to `null` is

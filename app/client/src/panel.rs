@@ -1240,6 +1240,7 @@ impl Panel {
     /// ([`trust_own_post_office`]).
     fn keep_renewed(&self) {
         let mut said: HashMap<u32, String> = HashMap::new();
+        let mut list_said: HashMap<u32, String> = HashMap::new();
         thread::sleep(self.renewal.first);
         loop {
             for c in callsigns::list(&self.base) {
@@ -1257,10 +1258,52 @@ impl Panel {
                     radiopost::logfile::line(&line);
                     lock(&self.activity).log.push(line);
                 }
+                if let Some(line) = self.list_gateways(&c.home, list_said.entry(c.id).or_default())
+                {
+                    radiopost::logfile::line(&line);
+                    lock(&self.activity).log.push(line);
+                }
             }
             self.hand_in_templates();
             thread::sleep(self.renewal.every);
         }
+    }
+
+    /// Fetches the gateway list for the home at `home` when the kept one is missing or older than
+    /// [`online::GATEWAYS_EVERY_S`]: what to say of it, if anything (`said` is what was said of
+    /// the last failure). A gateway call reads the list for how long to keep trying and at what
+    /// bandwidth (RP-5 §4.4); until 2026-12-31 only the Gateways view's Refresh fetched it, and
+    /// ND1J's calls to the scanning `KK4ODA-1` ended after Aether's own two tries. The list is
+    /// fetched with no lock held, and kept, under the activity's lock, only while no call or
+    /// session holds the home; otherwise it waits for the next hour.
+    fn list_gateways(&self, home: &Path, said: &mut String) -> Option<String> {
+        let store = Store::open(home).ok()?;
+        if store.me().is_err() || !online::gateways_due(&store, now()) {
+            return None;
+        }
+        let list = match online::gateway_list(&store) {
+            Ok(list) => list,
+            Err(why) if *said == why => return None,
+            Err(why) => {
+                let line = format!(
+                    "could not fetch the gateway list: {why}; trying again every hour while this \
+                     window is open"
+                );
+                *said = why;
+                return Some(line);
+            }
+        };
+        said.clear();
+        let count = list["gateways"].as_array().map_or(0, Vec::len);
+        let a = lock(&self.activity);
+        if matches!(a.state, "calling" | "session") {
+            return None;
+        }
+        let mut store = Store::open(home).ok()?;
+        store.gateway_list = Some(list);
+        store.save().ok()?;
+        drop(a);
+        Some(format!("fetched the gateway list: {count} gateways"))
     }
 
     /// Fetches the post office's new backups onto this computer whenever it is turned on, for as

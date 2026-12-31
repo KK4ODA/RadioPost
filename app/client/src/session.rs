@@ -26,7 +26,7 @@ use rpmi::wire::{Caps as ModemCaps, Message as Line};
 use serde_json::{Value, json};
 
 use crate::selection::attempts::{self, Recorder, SessionNotes, Trace};
-use crate::store::{Error, Store};
+use crate::store::{CallLength, Error, Store};
 
 /// RP-3 §8: nothing heard for this long ends the session.
 pub const QUIET: Duration = Duration::from_secs(300);
@@ -1912,7 +1912,7 @@ fn attempt(store: &Store, remote: &str, kind: Kind, opts: &Options) -> attempts:
         }),
         call_s: opts.call_s.or_else(|| {
             (kind == Kind::Gateway)
-                .then(|| store.scan_s_of(remote, opts.dial_hz))
+                .then(|| store.gateway_call_s(remote, opts.dial_hz).seconds())
                 .flatten()
         }),
         place: opts.place.clone().or_else(|| saved_place(store)),
@@ -1954,7 +1954,13 @@ fn call_lasting(
     say: &mut dyn FnMut(&str),
 ) -> Option<u64> {
     let wanted = opts.call_s.or_else(|| match kind {
-        Kind::Gateway => store.scan_s_of(remote, opts.dial_hz),
+        Kind::Gateway => {
+            let length = store.gateway_call_s(remote, opts.dial_hz);
+            if let Some(line) = guessed_length(remote, opts.dial_hz, length) {
+                tell(say, &line);
+            }
+            length.seconds()
+        }
         Kind::Station => {
             let dial = opts.dial_hz.or_else(|| modem.dial_now());
             let s = station_call_s(store, remote, dial)?;
@@ -1984,6 +1990,24 @@ fn call_lasting(
         );
     }
     lasting
+}
+
+/// What to say of a gateway call's length when the kept list did not give it: the guess, and how
+/// to make it sure. `None` when the list gave it.
+fn guessed_length(remote: &str, dial_hz: Option<u64>, length: CallLength) -> Option<String> {
+    match length {
+        CallLength::Listed(_) => None,
+        CallLength::Unlisted(s) => Some(format!(
+            "{remote} is not in the gateway list kept here: the call keeps trying {s} s, in case \
+             it scans its channels (Choose a gateway, Refresh over the Internet, fetches the list)"
+        )),
+        CallLength::OtherDial(s) => Some(format!(
+            "the gateway list kept here has no channel of {remote} on {} MHz: the call keeps \
+             trying {s} s, in case it scans its channels (Choose a gateway, Refresh over the \
+             Internet, fetches the list)",
+            dial_hz.map_or_else(String::new, mhz)
+        )),
+    }
 }
 
 /// What the call asks the modem for (RP-4 §4, `connect`): its bandwidth, and how long its tries
@@ -2026,8 +2050,24 @@ fn call_bandwidth(
     let wanted = if kind == Kind::Station {
         opts.bandwidth?
     } else {
-        opts.bandwidth
-            .or_else(|| store.bandwidth_of(remote, opts.dial_hz?))?
+        let known = opts
+            .bandwidth
+            .or_else(|| store.bandwidth_of(remote, opts.dial_hz?));
+        if known.is_none()
+            && !matches!(
+                store.gateway_call_s(remote, opts.dial_hz),
+                CallLength::Listed(_)
+            )
+        {
+            tell(
+                say,
+                &format!(
+                    "the bandwidth of {remote}'s channel is not known here: the call goes at the \
+                     bandwidth the modem runs"
+                ),
+            );
+        }
+        known?
     };
     let offered = &modem.caps.bandwidths;
     if offered.contains(&wanted) {
