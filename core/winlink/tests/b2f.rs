@@ -195,6 +195,24 @@ fn a_refused_login_says_so() {
 }
 
 #[test]
+fn a_program_not_on_winlinks_list_is_said_plainly() {
+    let mut s = Session::new(config(vec![]));
+    s.feed(BANNER).unwrap();
+    s.take_output();
+    let err = s
+        .feed(b"*** Unknown client types are not allowed on production servers\r")
+        .unwrap_err();
+    assert!(matches!(err, Error::ClientNotListed(_)));
+    let said = err.to_string();
+    assert!(
+        said.starts_with("Winlink does not accept RadioPost yet."),
+        "{said}"
+    );
+    assert!(said.contains("Unknown client types"), "{said}");
+    assert!(s.is_done());
+}
+
+#[test]
 fn a_challenge_without_a_password_is_refused_before_anything_goes() {
     let mut c = config(vec![]);
     c.password = None;
