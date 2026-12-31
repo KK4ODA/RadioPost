@@ -262,7 +262,7 @@ internal fun WinlinkPanel(model: MailModel) {
         )
         Line("Password", if (model.hasWinlinkPassword) "kept, encrypted" else "none")
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Switch(model.winlinkTestServer, { model.setWinlinkTestServer(it) })
+            Switch(model.winlinkTestServer, { model.useWinlinkTestServer(it) })
             Text("Use Winlink's test server (cms-z)", style = MaterialTheme.typography.bodyMedium)
         }
         if (model.winlinkTestServer) Text(

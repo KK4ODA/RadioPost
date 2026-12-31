@@ -484,7 +484,7 @@ class MailModel(app: Application) : AndroidViewModel(app) {
      */
     var winlinkTestServer by mutableStateOf(packetPrefs.getBoolean("test_server", false)); private set
 
-    fun setWinlinkTestServer(on: Boolean) {
+    fun useWinlinkTestServer(on: Boolean) {
         winlinkTestServer = on
         packetPrefs.edit().putBoolean("test_server", on).apply()
     }
