@@ -369,6 +369,16 @@ impl Winlink {
         self.check_at(exchange::CMS_ADDRESS.to_string(), password, app_version)
     }
 
+    /// As [`Winlink::check`], on Winlink's test server, which takes programs not yet on
+    /// Winlink's list. Mail there does not reach the Winlink network.
+    pub fn check_on_test_server(
+        &self,
+        password: Option<String>,
+        app_version: String,
+    ) -> Result<WinlinkReport, WinlinkError> {
+        self.check_at(exchange::CMS_TEST_ADDRESS.to_string(), password, app_version)
+    }
+
     /// As [`Winlink::check`], at another address (tests and stand-ins).
     pub fn check_at(
         &self,

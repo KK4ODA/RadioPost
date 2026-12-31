@@ -34,6 +34,7 @@ import androidx.compose.material3.MaterialTheme
 import org.radiopost.ui.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.Switch
 import org.radiopost.ui.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -260,6 +261,15 @@ internal fun WinlinkPanel(model: MailModel) {
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
         )
         Line("Password", if (model.hasWinlinkPassword) "kept, encrypted" else "none")
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Switch(model.winlinkTestServer, { model.setWinlinkTestServer(it) })
+            Text("Use Winlink's test server (cms-z)", style = MaterialTheme.typography.bodyMedium)
+        }
+        if (model.winlinkTestServer) Text(
+            "Internet checks go to Winlink's test server, which takes programs not yet on Winlink's list. " +
+                "Mail sent there does not reach the Winlink network. Turn it off for real mail.",
+            style = MaterialTheme.typography.bodySmall, color = Ink.second,
+        )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = {
                 model.setWinlink(callsign, locator, password.ifEmpty { null })
