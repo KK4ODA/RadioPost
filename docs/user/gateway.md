@@ -337,7 +337,11 @@ here.
   the rules let an unattended station start a data transmission (RP-7 §5.1; in the United States
   §97.221(b): 80 m 3.585–3.600 MHz, 40 m 7.100–7.105, 30 m 10.140–10.150, 20 m 14.0950–14.0995 and
   14.1005–14.1120, 17 m 18.105–18.110, 15 m 21.090–21.100, 12 m 24.925–24.930, 10 m 28.120–28.189,
-  and 6 m and up). On 40 m that leaves dials from 7.0998 to 7.1022 MHz for the 2 300 Hz signal.
+  and 6 m and up). Aether also keeps 50 Hz clear of each segment's edge (its `edge_margin_hz`), and
+  refuses the rungs that would cross it. On 40 m that leaves dials from 7.0999 to 7.1021 MHz for the
+  2 300 Hz signal (240 to 2 760 Hz of audio) and from 7.0990 to 7.1030 MHz for the 500 Hz signal
+  (1 143 to 1 857 Hz). The gateway accepts a window 100 Hz further out at each end, where Aether
+  then sends only its narrower rungs.
   Partners read your windows from your record at your post office: **register again** in Setup
   after a change. During a window, leave the radio on its channel.
 * **Calling by itself.** While the gateway answers and cannot reach its own post office, it calls
