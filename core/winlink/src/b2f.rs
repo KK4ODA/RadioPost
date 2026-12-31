@@ -150,6 +150,10 @@ pub enum Error {
     PasswordNeeded,
     /// The other station reported an error (`***` line).
     Remote(String),
+    /// Winlink's server refused the program itself: it lets in only the client programs on
+    /// its list, and this one is not on it (its words: "Unknown client types are not allowed
+    /// on production servers").
+    ClientNotListed(String),
     /// The other station does not speak B2F.
     NotB2f(String),
     /// Something the protocol does not allow at this point.
@@ -164,6 +168,12 @@ impl fmt::Display for Error {
                 write!(f, "the Winlink server asks for this account's password")
             }
             Error::Remote(s) => write!(f, "the other station says: {s}"),
+            Error::ClientNotListed(s) => write!(
+                f,
+                "Winlink does not accept RadioPost yet. Winlink's servers let in only the \
+                 programs on Winlink's own list, and RadioPost is not on it. Until it is, use \
+                 Winlink Express or Pat for Winlink mail. (The server said: {s})"
+            ),
             Error::NotB2f(s) => write!(f, "the other station does not speak B2F ({s})"),
             Error::Protocol(s) => write!(f, "protocol error: {s}"),
         }
@@ -739,8 +749,11 @@ fn pending(rest: &str) -> Option<Event> {
 
 fn remote_error(line: &str) -> Error {
     let text = line.trim_start_matches('*').trim().to_string();
-    if text.to_ascii_lowercase().contains("secure login failed") {
+    let lower = text.to_ascii_lowercase();
+    if lower.contains("secure login failed") {
         Error::LoginFailed(text)
+    } else if lower.contains("unknown client type") {
+        Error::ClientNotListed(text)
     } else {
         Error::Remote(text)
     }
