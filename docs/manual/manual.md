@@ -1209,9 +1209,11 @@ called it on.
    went at Aether's own **Bandwidth**, and a gateway on 2300 Hz answered a 500 Hz call at 500 Hz.
 
    A gateway the kept list does not hold (you typed its callsign, and no list came yet) is
-   called on the dial the radio is on, at Aether's own bandwidth, and the call keeps trying 60
-   seconds in case the gateway scans its channels. The log says so: *KK4ODA-1 is not in the
-   gateway list kept here: the call keeps trying 60 s, in case it scans its channels* and *the
+   called on the dial the radio is on, at Aether's own bandwidth, and the call keeps trying 57
+   seconds in case the gateway scans its channels: Aether makes seven tries, and gives up after
+   about 103 seconds if nobody answers, where it would make two in 44 seconds. The log says so:
+   *KK4ODA-1 is not in the gateway list kept here: the call keeps trying 57 s, in case it scans
+   its channels* and *the
    bandwidth of KK4ODA-1's channel is not known here: the call goes at the bandwidth the modem
    runs*. The same holds when the list holds the gateway on other channels only. Choosing the
    gateway from a list fetched over the Internet gives the call its channel's own length and
@@ -5052,4 +5054,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.150.0 | 2026-12-31 | [Section 2](#2-what-radiopost-is): Winlink's servers refuse RadioPost for Android until Winlink lists it as a client program, and the app says so in plain words; **Use Winlink's test server (cms-z)** sends checks to Winlink's test server. |
 | 1.151.0 | 2026-12-31 | [Section 22](#22-partners-forwarding-by-radio): the 40 m dials for a forwarding window corrected to 7.0999–7.1021 MHz at 2300 Hz (they read 7.0998–7.1022, which leaves Aether no room for its 50 Hz edge margin), and 7.0990–7.1030 MHz at 500 Hz added. |
 | 1.152.0 | 2026-12-31 | [Section 22](#22-partners-forwarding-by-radio): **Add** refuses a window whose signal comes within 50 Hz of its segment's edge (RP-7 0.16.0), so 7.0998 and 7.1022 MHz at 2300 Hz are refused now. |
-| 1.153.0 | 2026-12-31 | [Section 8.1](#81-choose-a-gateway): the window fetches the gateway list by itself when it has none, and every six hours. A call to a gateway the kept list does not hold, or holds on other channels, keeps trying 60 seconds, in case it scans, and says so; with no bandwidth known it goes at the modem's own and says so. ND1J's calls to a scanning gateway had stopped after Aether's own two tries (43 s), with no list kept. |
+| 1.153.0 | 2026-12-31 | [Section 8.1](#81-choose-a-gateway): the window fetches the gateway list by itself when it has none, and every six hours. A call to a gateway the kept list does not hold, or holds on other channels, keeps trying 57 seconds (seven tries, about 103 seconds if nobody answers), in case it scans, and says so; with no bandwidth known it goes at the modem's own and says so. ND1J's calls to a scanning gateway had stopped after Aether's own two tries (43 s), with no list kept. |
