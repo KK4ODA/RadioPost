@@ -66,6 +66,11 @@ button.danger { color: var(--bad); }
 .state[data-state="outside"] { color: var(--busy); border-color: var(--busy); }
 .state[data-state="session"] { color: var(--session); border-color: var(--session); }
 .state[data-state="problem"] { color: var(--bad); border-color: var(--bad); }
+.state[data-state="txoff"] { color: #fff; background: var(--bad); border-color: var(--bad);
+                             font-weight: 600; }
+.note.txoff { color: var(--text); font-weight: 500; padding: 6px 10px; border-radius: 4px;
+              border-left: 4px solid var(--bad);
+              background: color-mix(in srgb, var(--bad) 14%, transparent); }
 
 main { padding: 16px 24px; overflow: auto; min-width: 0; }
 .cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }

@@ -220,6 +220,20 @@ function render(s) {
       : st.state === "stopped" ? "Not answering." : "");
   $("scan-line").hidden = !st.scan;
   $("scan-line").textContent = scanLine(st.scan);
+  $("scan-line").classList.toggle("txoff", Boolean(st.scan?.rules));
+  // the rules keep the gateway off the air: on its own dial ("outside") or on a channel it was
+  // set to scan. Said in red in the header as well as beside the channel
+  const off = st.state === "outside" || Boolean(st.scan?.rules);
+  $("modem-state").classList.toggle("txoff", st.state === "outside");
+  if (st.state === "outside") {
+    $("modem-state").textContent = `Modem TX disabled by the rules check: ${sentence(st.problem || "the radio is outside the segments where an unattended station may answer")}.`;
+  }
+  if (off) {
+    $("state").textContent = "TX disabled";
+    $("state").dataset.state = "txoff";
+    $("state").title = st.scan?.rules ? scanLine(st.scan)
+      : `Modem TX disabled by the rules check: ${st.problem || ""}`;
+  }
 
   $("checks").replaceChildren(...(st.checks.length ? st.checks : []).map((c) => {
     const li = document.createElement("li");
@@ -292,6 +306,12 @@ function render(s) {
 // is not scanning though set to
 function scanLine(scan) {
   if (!scan) return "";
+  if (scan.rules) {
+    // the refusal's words without what the line already says (the modem, the channel)
+    const why = (scan.not || "").replace(/^the modem refused: \w+ /, "").replace(/^not scanning: /, "")
+      .replace(/^Cannot scan [\d.]+ MHz: /, "").replace(/^TX BLOCKED: /, "");
+    return `Modem TX disabled by the rules check on ${(scan.rules / 1e6).toFixed(4).replace(/0+$/, "")} MHz: ${why || "outside the segments where an unattended station may answer"}`;
+  }
   if (!scan.dials.length) return scan.not ? `${sentence(scan.not)}.` : "Not scanning.";
   const mhz = (hz) => (hz / 1e6).toFixed(3);
   const at = scan.at_hz ? `, now on ${mhz(scan.at_hz)} MHz` : "";

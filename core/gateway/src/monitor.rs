@@ -287,6 +287,9 @@ pub struct Scanning {
     /// Why it is not scanning though it is set to: the modem cannot, or ended the scan (the
     /// operator moved the radio), in words.
     pub not: Option<String>,
+    /// The channel the rules keep the gateway off, when that is why it does not scan: the
+    /// panel then says in red that the modem does not transmit.
+    pub rules: Option<u64>,
 }
 
 /// Where the first modem's radio is, and how the other modems are (W26), as the answering loop

@@ -2099,8 +2099,15 @@ fn scan_at_start(
         Ok((dials, scan_s)) => scanning(station, dials, scan_s, monitor, tell),
         Err(e) => {
             tell(&e);
+            // the rules' word on each channel, whoever refused: the modem judges with the same
+            // segments (Aether's rules check), and its refusal's words are its own
+            let rules = dials
+                .iter()
+                .copied()
+                .find(|&hz| crate::rules::verdict(hz, &station.settings.country).is_some());
             monitor.set_scan(Some(crate::monitor::Scanning {
                 not: Some(e),
+                rules,
                 ..crate::monitor::Scanning::default()
             }));
         }
@@ -2127,6 +2134,7 @@ fn scanning(
         scan_s,
         at_hz: None,
         not: None,
+        rules: None,
     }));
     keep_scan(station, (dials, scan_s), None, tell);
 }
