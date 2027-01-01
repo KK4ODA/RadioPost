@@ -342,6 +342,17 @@ fn run(dir: &Path, monitor: &Monitor, alive: &AtomicBool, finishing: &AtomicBool
                         (Send::Report(r), Outcome::Taken) => r["state"].as_str().map(str::to_owned),
                         _ => None,
                     },
+                    problems: match (&send, &outcome) {
+                        (Send::Report(r), Outcome::Taken) => r["problems"]
+                            .as_array()
+                            .map(|p| {
+                                p.iter()
+                                    .filter_map(|n| n.as_str().map(str::to_owned))
+                                    .collect()
+                            })
+                            .unwrap_or_default(),
+                        _ => Vec::new(),
+                    },
                     at: (outcome == Outcome::Taken).then(now),
                     error,
                 });

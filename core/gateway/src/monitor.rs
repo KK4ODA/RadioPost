@@ -288,7 +288,8 @@ pub struct Scanning {
     /// operator moved the radio), in words.
     pub not: Option<String>,
     /// The channel the rules keep the gateway off, when that is why it does not scan: the
-    /// panel then says in red that the modem does not transmit.
+    /// panel then says in red that the scan was refused (the gateway still answers where the
+    /// radio is).
     pub rules: Option<u64>,
 }
 
@@ -316,6 +317,8 @@ pub struct Reported {
     pub to: Option<String>,
     /// The state last reported, and when, Unix seconds.
     pub state: Option<String>,
+    /// The problems that report named (RP-0 §9.7), such as `outside-segment`.
+    pub problems: Vec<String>,
     /// When it last reached the post office, Unix seconds.
     pub at: Option<u64>,
     /// Why the last try failed, in words.
