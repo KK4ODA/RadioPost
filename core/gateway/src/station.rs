@@ -1044,6 +1044,9 @@ struct Modem {
     /// A scan ended and the dial was asked, with this request `id`: the answer, or the dial's
     /// next change, says where the radio stays (RP-4 §4.2: the end is said before the dial).
     stay_asked: Option<serde_json::Value>,
+    /// Each scanned dial's bandwidth, from the channels registered on it ([`scan_widths`]): asked
+    /// for with the scan when the modem takes one a dial (`caps.scan_bandwidths`, RP-4 §4.2).
+    widths: std::collections::HashMap<u64, u64>,
 }
 
 impl Modem {
@@ -1213,7 +1216,10 @@ impl Modem {
             // nothing of the dial until its first move
             self.at_hz = self.read_dial().ok();
         }
-        let scan = self.host.scan(dials);
+        let scan = match self.bandwidths_for(dials) {
+            Some(bandwidths) => self.host.scan_with(dials, &bandwidths),
+            None => self.host.scan(dials),
+        };
         let Event::Scan { dials, scan_s, .. } = self.ask(&scan)? else {
             return Err("the modem did not answer the scan".into());
         };
@@ -1224,6 +1230,51 @@ impl Modem {
             self.outside = None;
         }
         Ok((dials, scan_s))
+    }
+
+    /// Each dial's bandwidth for the scan (RP-4 §4.2): the widest the modem runs that fits in the
+    /// channel registered on the dial, else its narrowest. `None` when the modem takes no
+    /// bandwidth a dial, or a dial has no channel's: every dial then runs the modem's own.
+    fn bandwidths_for(&self, dials: &[u64]) -> Option<Vec<u64>> {
+        if !self.caps.scan_bandwidths {
+            return None;
+        }
+        let runs: Vec<u64> = self
+            .caps
+            .bandwidths
+            .iter()
+            .filter_map(|&b| u64::try_from(b).ok())
+            .collect();
+        dials
+            .iter()
+            .map(|hz| {
+                let channel = *self.widths.get(hz)?;
+                Some(
+                    runs.iter()
+                        .copied()
+                        .filter(|&b| b <= channel)
+                        .max()
+                        .or_else(|| runs.iter().copied().min())
+                        .unwrap_or(channel),
+                )
+            })
+            .collect()
+    }
+
+    /// What the scan of `dials` will not do for want of the modem: a channel registered narrower
+    /// than another one scanned, which an older modem scans at its own bandwidth.
+    fn widths_unheeded(&self, dials: &[u64]) -> Option<String> {
+        let widths: Vec<u64> = dials
+            .iter()
+            .filter_map(|hz| self.widths.get(hz))
+            .copied()
+            .collect();
+        let differ = widths.iter().min() != widths.iter().max();
+        (differ && !self.caps.scan_bandwidths).then(|| {
+            "the channels scanned are registered at different bandwidths, and this modem scans \
+             every one at its own (Aether 0.3.0-beta.47 or later runs each at its channel's)"
+                .to_owned()
+        })
     }
 
     /// Stops the scan (RP-4 §4.2): the dials it scanned, for starting it again; none when it was
@@ -1342,6 +1393,7 @@ fn open(station: &Station, address: &str) -> Result<Modem, Unopened> {
         at_hz: None,
         moved: None,
         stay_asked: None,
+        widths: std::collections::HashMap::new(),
     };
     let hello = modem
         .host
@@ -2084,6 +2136,12 @@ fn scan_at_start(
     tell: &mut dyn FnMut(&str),
 ) {
     let dials = station.settings.scan.clone();
+    modem.widths = crate::operator::last_record(&station.dir)
+        .map(|record| scan_widths(&record))
+        .unwrap_or_default();
+    if let Some(note) = modem.widths_unheeded(&dials) {
+        tell(&note);
+    }
     if dials.is_empty() {
         monitor.set_scan(None);
         // set not to scan: the record's channels lose their `scan_s` (RP-5 §4.4)
@@ -2112,6 +2170,30 @@ fn scan_at_start(
             }));
         }
     }
+}
+
+/// Each dial's bandwidth from a record's channels (RP-5 §4.4), as the panel picks the dials to
+/// scan: Aether's channels on single sideband, or any on single sideband when none is Aether's;
+/// the widest where several share a dial.
+fn scan_widths(record: &serde_json::Value) -> std::collections::HashMap<u64, u64> {
+    let hf: Vec<&serde_json::Value> = record["channels"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|c| c["mode"].as_str() != Some("FM"))
+        .collect();
+    let aether = hf.iter().any(|c| c["modem"].as_str() == Some("aether"));
+    let mut widths = std::collections::HashMap::new();
+    for c in hf {
+        if aether && c["modem"].as_str() != Some("aether") {
+            continue;
+        }
+        if let (Some(hz), Some(bw)) = (c["dial_hz"].as_u64(), c["bandwidth_hz"].as_u64()) {
+            let w = widths.entry(hz).or_insert(bw);
+            *w = (*w).max(bw);
+        }
+    }
+    widths
 }
 
 /// The modem's scan as it now runs (RP-4 §4.2): said, shown, its `scan_s` kept, and the gateway
@@ -3219,6 +3301,27 @@ pub fn forward_once(dir: &Path, partner: &str, say: &mut dyn FnMut(&str)) -> Res
 #[cfg(test)]
 mod course {
     use super::*;
+
+    /// Each scanned dial's bandwidth is its Aether channel's, the widest where two share it;
+    /// another modem's channel counts only where no channel is Aether's (the panel's scan list).
+    #[test]
+    fn a_scanned_dials_bandwidth_is_its_channels() {
+        let record = serde_json::json!({"channels": [
+            {"dial_hz": 7_099_000, "mode": "USB", "modem": "aether", "bandwidth_hz": 500},
+            {"dial_hz": 7_099_000, "mode": "USB", "modem": "mercury", "bandwidth_hz": 2300},
+            {"dial_hz": 3_590_000, "mode": "USB", "modem": "aether", "bandwidth_hz": 500},
+            {"dial_hz": 3_590_000, "mode": "USB", "modem": "aether", "bandwidth_hz": 2750},
+            {"dial_hz": 145_530_000, "mode": "FM", "modem": "aether", "bandwidth_hz": 12_500},
+        ]});
+        let widths = scan_widths(&record);
+        assert_eq!(widths.get(&7_099_000), Some(&500));
+        assert_eq!(widths.get(&3_590_000), Some(&2750));
+        assert_eq!(widths.get(&145_530_000), None);
+        let mercury = serde_json::json!({"channels": [
+            {"dial_hz": 7_099_000, "mode": "USB", "modem": "mercury", "bandwidth_hz": 2300},
+        ]});
+        assert_eq!(scan_widths(&mercury).get(&7_099_000), Some(&2300));
+    }
 
     fn gone(reason: &str, text: Option<&str>) -> Event {
         Event::Disconnected {

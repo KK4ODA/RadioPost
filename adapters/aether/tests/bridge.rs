@@ -29,6 +29,8 @@ struct Aether {
     scans: bool,
     /// `scan.start` refused with this code.
     scan_refused: Option<&'static str>,
+    /// `capabilities.scan_bandwidths` (0.3.0-beta.47, its ADR-0129 §22): each dial its own.
+    scan_bandwidths: bool,
     /// The bandwidth the station runs, and what a host program asked of it (`host_hz`).
     bandwidth_hz: u64,
     host_hz: Value,
@@ -66,6 +68,7 @@ impl Aether {
             tune_refused: false,
             scans: false,
             scan_refused: None,
+            scan_bandwidths: false,
             bandwidth_hz: 2300,
             host_hz: Value::Null,
             bandwidth_refused: false,
@@ -128,6 +131,8 @@ impl Aether {
                           {"index": 1, "name": "tone-36", "width_hz": 400.0},
                           {"index": 2, "name": "tone50-51", "width_hz": 800.0}],
                 "beacon": {"program": true, "answers": true, "position": true}})),
+            "capabilities" if self.scan_bandwidths => ok(json!({
+                "bandwidth_hz": 2300, "bandwidths_hz": [2300, 500], "scan_bandwidths": true})),
             "capabilities" => ok(json!({"bandwidth_hz": 2300, "bandwidths_hz": [2300, 500]})),
             "beacon" => match self.beacon_refused {
                 Some(code) => refused(code),
@@ -1945,4 +1950,44 @@ fn a_call_goes_through_one_digipeater_on_the_fm_air() {
     );
     assert_eq!(lines(&said)[0]["code"], "unsupported");
     assert!(a.asked.is_empty(), "{:?}", a.asked);
+}
+
+/// Each dial of a scan runs the bandwidth the host names (RP-4 1.14.0 §4.2) when Aether takes one
+/// a dial (its ADR-0129 §22, 0.3.0-beta.47): `bandwidths` goes on to `scan.start`. An Aether
+/// without it is never sent them: the host sees no `caps.scan_bandwidths`, and an adapter that
+/// is asked anyway leaves them out.
+#[test]
+fn a_scans_bandwidths_go_to_an_aether_that_takes_them() {
+    for takes in [true, false] {
+        let mut b = Bridge::new();
+        let mut a = Aether::new(true);
+        a.dial = Some(7_099_000);
+        a.scans = true;
+        a.scan_bandwidths = takes;
+        let said = line(
+            &mut b,
+            &mut a,
+            r#"{"op":"hello","id":1,"version":[1,1],"app":"RadioPost gateway 0.1.0"}"#,
+        );
+        let caps = &lines(&said)[0]["caps"];
+        assert_eq!(caps["scan_bandwidths"].as_bool().unwrap_or(false), takes);
+        line(
+            &mut b,
+            &mut a,
+            r#"{"op":"callsigns","id":2,"callsigns":["N1CALL-10"]}"#,
+        );
+        a.asked.clear();
+        line(
+            &mut b,
+            &mut a,
+            r#"{"op":"scan","id":3,"dials":[7099000,3590000],"bandwidths":[500,2300]}"#,
+        );
+        assert_eq!(a.asked[0]["method"], "scan.start");
+        let params = if takes {
+            json!({"dials": [7_099_000, 3_590_000], "bandwidths": [500, 2300]})
+        } else {
+            json!({"dials": [7_099_000, 3_590_000]})
+        };
+        assert_eq!(a.asked[0]["params"], params);
+    }
 }

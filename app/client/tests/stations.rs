@@ -82,6 +82,7 @@ fn stations_heard_before_and_after_the_panel_connects_reach_its_list() {
         position: true,
         arriving: false,
         via: 0,
+        scan_bandwidths: false,
     };
     let station = |name: &str, prefix: &str| StationConfig {
         name: name.into(),

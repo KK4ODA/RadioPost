@@ -337,7 +337,7 @@ impl Channel {
             Request::Status => self.on_status(station, h, id),
             Request::Dial => self.on_dial(station, host, None, id),
             Request::Tune(hz) => self.on_dial(station, host, Some(hz), id),
-            Request::Scan { dials, stay } => self.on_scan(station, host, &dials, stay, id),
+            Request::Scan { dials, stay, .. } => self.on_scan(station, host, &dials, stay, id),
             Request::Tone(seconds) => self.on_tone(station, host, seconds, id),
             Request::Stations => self.on_stations(station, host, id),
             Request::Beacon {
@@ -1189,6 +1189,7 @@ mod tests {
                 position: false,
                 arriving: false,
                 via: 0,
+                scan_bandwidths: false,
             },
             prefix: "c".into(),
             frame_bytes: 128,

@@ -2671,8 +2671,9 @@ def rpmi_scan() -> list[dict[str, Any]]:
     """Scanning (RP-4 §1.1, §4.2): a gateway's host scans two dials of a shared station; another
     program may not scan it too; a list with a zero is malformed; another program's `tune` ends
     the scan and the radio stays; the host scans again, stops, and scans once more from a dial
-    off its list; it stops with `stay` and the radio stays; its connection closes and the radio
-    goes home. A modem that does not scan says so, and a client calls asking for `call_s`."""
+    off its list; it stops with `stay` and the radio stays; a scan naming a bandwidth for each
+    dial is taken by a modem of one bandwidth as one naming none, and one that misses a dial's is
+    malformed; its connection closes and the radio goes home. A modem that does not scan says so, and a client calls asking for `call_s`."""
     w = rpmi.World()
     gateway = rpmi_adapter(w, "N1CALL", "g", shared=True, dial_hz=RPMI_DIAL, scans=True)
     client = rpmi_adapter(w, "KK4ODA", "c", shared=False, dial_hz=RPMI_DIAL, scans=True)
@@ -2726,6 +2727,19 @@ def rpmi_scan() -> list[dict[str, Any]]:
     gateway.request("radiopost", {"op": "scan", "id": 12, "dials": [], "stay": True})
     gateway.request("radiopost", {"op": "scan", "id": 13, "dials": [7_101_000, 10_145_000]})
     gateway.request("radiopost", {"op": "scan", "id": 14, "dials": [], "stay": 1})
+    w.note(
+        "Each dial's bandwidth (RP-4 1.14.0 §4.2): one for each dial, or the scan is malformed. "
+        "This modem runs one bandwidth and has no `caps.scan_bandwidths`: it scans as if none "
+        "were named."
+    )
+    gateway.request(
+        "radiopost",
+        {"op": "scan", "id": 15, "dials": [7_101_000, 10_145_000], "bandwidths": [500]},
+    )
+    gateway.request(
+        "radiopost",
+        {"op": "scan", "id": 16, "dials": [7_101_000, 10_145_000], "bandwidths": [500, 2300]},
+    )
     w.note("The gateway's connection closes: its scan goes with it, and the radio goes home.")
     gateway.close("radiopost")
     rpmi_start(plain, "client", "RadioPost client 0.1.0", ["N3CALL"], listen=False)
@@ -2980,6 +2994,8 @@ def make_rpmi_conversations() -> dict[str, Any]:
                 "N1CALL radiopost scan 12": "scan",  # stopped, the radio left (§4.2)
                 "N1CALL radiopost scan 13": "scan",
                 "N1CALL radiopost scan 14": "malformed",  # `stay` is true or false (§4)
+                "N1CALL radiopost scan 15": "malformed",  # a bandwidth for each dial (§4.2)
+                "N1CALL radiopost scan 16": "scan",  # no `caps.scan_bandwidths`: ignored
             },
         ),
         (
@@ -3106,6 +3122,9 @@ def make_rpmi_conversations() -> dict[str, Any]:
         ("radiopost", {"op": "scan", "id": 12, "dials": []}),
         # scanned again from 10.145 MHz, one of its dials: no move
         ("radiopost", {"op": "scan", "id": 13, "dials": [7_101_000, 10_145_000], "scan_s": 10}),
+        # a bandwidth for each dial, which a modem of one bandwidth does not heed (RP-4 1.14.0
+        # §4.2): the same scan, the radio where it is
+        ("radiopost", {"op": "scan", "id": 16, "dials": [7_101_000, 10_145_000], "scan_s": 10}),
         # the host leaves, and its scan with it: the radio goes home, told to who is left
         ("other", {"op": "dial", "dial_hz": 7_101_000}),
     ], said

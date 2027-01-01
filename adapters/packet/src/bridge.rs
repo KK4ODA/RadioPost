@@ -307,6 +307,7 @@ impl Bridge {
             position: false,
             arriving: false,
             via: 0,
+            scan_bandwidths: false,
         };
         out.push(Out::Host(answer_with(
             "hello",

@@ -347,6 +347,7 @@ impl Bridge {
             // ARDOP's PENDING and CANCELPENDING bracket a call it is answering
             arriving: true,
             via: 0,
+            scan_bandwidths: false,
         };
         out.push(Out::Host(answer_with(
             "hello",

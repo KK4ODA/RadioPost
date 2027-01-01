@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.154.0 |
+| **Version** | 1.155.0 |
 | **Updated** | 2027-01-01 |
 | **Describes** | RadioPost 0.1.0-beta.94 |
 | **Licence** | CC BY 4.0 |
@@ -2816,7 +2816,14 @@ that account's address. A gateway is registered with one post office at a time.
    the same radio may list the same dials
    ([Scanning with more than one modem](#scanning-with-more-than-one-modem)). The gateway's
    record then says how long a caller's call must keep trying to find it; the gateway adds that,
-   registering again from this computer, the first time it scans.
+   registering again from this computer, the first time it scans. Each channel runs at the
+   **Bandwidth** listed with it, so a busy 40 m channel can be *7.0990 MHz, Aether HF, 500 Hz*
+   beside 2300 Hz channels on 80 and 20 m. Nothing wider than a channel's bandwidth goes out on it,
+   answers to 2300 Hz callers included. When the scan ends, Aether goes back to its own bandwidth.
+   This needs Aether 0.3.0-beta.47 and RadioPost Gateway 0.1.0-beta.95 or later. An older Aether
+   runs every channel at its own bandwidth, and the log says *the channels scanned are registered
+   at different bandwidths, and this modem scans every one at its own*. Aether then refuses a
+   channel where its own bandwidth breaks the rules, such as 7.0990 MHz at 2300 Hz.
 5. **Grid** and **Place** help callers choose a gateway near them. **Hours** says when it answers:
    `always`, or in words such as `1800-0200 UTC`. It is the whole gateway's, every channel and
    modem alike: a gateway cannot keep its FM channel open at other hours than its HF ones. **Listening times, UTC** says the same for
@@ -5058,3 +5065,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.152.0 | 2026-12-31 | [Section 22](#22-partners-forwarding-by-radio): **Add** refuses a window whose signal comes within 50 Hz of its segment's edge (RP-7 0.16.0), so 7.0998 and 7.1022 MHz at 2300 Hz are refused now. |
 | 1.153.0 | 2026-12-31 | [Section 8.1](#81-choose-a-gateway): the window fetches the gateway list by itself when it has none, and every six hours. A call to a gateway the kept list does not hold, or holds on other channels, keeps trying 57 seconds (seven tries, about 103 seconds if nobody answers), in case it scans, and says so; with no bandwidth known it goes at the modem's own and says so. ND1J's calls to a scanning gateway had stopped after Aether's own two tries (43 s), with no list kept. |
 | 1.154.0 | 2027-01-01 | [Section 19](#19-running-the-gateway): the badges **TX disabled** (the radio outside the segments: the gateway only receives, and **Modem** says so in red) and **Scan refused** (Aether's rules check refused a channel of the scan: a red line under **Modem** names it). The **Registration** card's last status names a problem sent with it, such as *Listening (not answering: outside the segments)*. |
+| 1.155.0 | 2027-01-01 | [Section 18](#18-setting-up-the-gateway): a scan runs each channel at the **Bandwidth** listed with it (Aether 0.3.0-beta.47 and RadioPost Gateway 0.1.0-beta.95), the log's line for an older Aether. |

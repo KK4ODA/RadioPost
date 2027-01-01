@@ -3,8 +3,8 @@
 | | |
 |---|---|
 | **Status** | Stable |
-| **Version** | 1.13.0 |
-| **Updated** | 2026-12-29 |
+| **Version** | 1.14.0 |
+| **Updated** | 2027-01-01 |
 | **Editor** | KK4ODA |
 | **Licence** | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | **Depends on** | RP-0 |
@@ -164,6 +164,7 @@ The adapter answers:
 | `shared` | Other programs may use the modem at the same time, under §1.1's rules. Absent means false: this host has the modem to itself. |
 | `dial` | The adapter reads and sets the radio's dial (§4.1). Absent means false. |
 | `scan` | The adapter scans the radio over a list of dials (§4.2). Absent means false. Only with `dial`. |
+| `scan_bandwidths` | Each dial of a scan may run a bandwidth of its own (§4.2). Absent means false. Only with `scan`. |
 | `call_s` | The adapter keeps a call going as long as `connect`'s `call_s` asks (§4). Absent means false. |
 | `via` | The most digipeaters a `connect` may go through (§4), an integer, 1 or above. Absent means 0: calls go direct only. |
 | `arriving` | The adapter says when a call to this host may be arriving, before the modem has answered it (`arriving`, §5). Absent means false. |
@@ -297,6 +298,20 @@ and is answered with the scan as it runs:
 ```json
 {"op": "scan", "id": 9, "dials": [3590000, 7101000, 10145000], "scan_s": 27}
 ```
+
+A host MAY name each dial's bandwidth, in hertz and in the dials' order, when the adapter has
+`caps.scan_bandwidths`:
+
+```json
+{"op": "scan", "id": 9, "dials": [7099000, 3590000], "bandwidths": [500, 2300]}
+```
+
+The modem then runs each dial at its own bandwidth, and sends nothing wider there: its calls'
+answers, its control frames and its identification included. A host names a bandwidth the modem
+runs (`caps.bandwidths`) that fits in the channel it lists on that dial (RP-5 §4.4). A `scan`
+whose `bandwidths` has not one integer above 0 for each dial is `malformed`. An adapter without
+`caps.scan_bandwidths` runs every dial at the modem's own bandwidth and ignores the member, so a
+host sends it only with the cap. The answer and the `scan` events may carry `bandwidths` too.
 
 The first dial is the **home** dial. `scan_s` is how long, in whole seconds, a call's tries must
 keep starting for one of them to be heard, whichever of these dials it is on. A gateway publishes
@@ -586,7 +601,7 @@ Internet.
 | `broadcast` | `datagram.send` with `frame_type` 2, Aether's unformatted datagram, and `dial_hz` as given; the `datagram` event (its `dial_hz`, when Aether reads the dial) and `datagram-sent`. Aether takes its scan to the dial a datagram names (its ADR-0129 §15). |
 | `dial` | `status.frequency_hz`, the dial Aether reads from the radio over CAT, `rigctld` or FLRig; `refused` while it is null. `caps.dial` is `status.can_tune` at `hello`. Aether's `dial` event (`frequency_hz`) is RPMI's `dial` event. |
 | `tune` | `busy` at once while the host has a call or link, or another program's session is up (its `state` events); otherwise `status`, `busy` unless `state` is `idle` (another program's call is no event of Aether's), then `frequency.set {hz}`. Aether's refusals of it (a probe or a Test under way, something queued for this dial, a radio that did not answer) are `refused`, with Aether's message. |
-| `scan` | `scan.start {dials}`, or `scan.stop` for no dials (`scan.stop {stay: true}` with `stay`), on the host's own connection to Aether, which the scan belongs to (its ADR-0129). An Aether of 0.2.0-beta.190 or older reads no `stay` and sends the radio home. From the next, its scan also keeps the radio still while the radio says it transmits for another program, and for 10 s after (its ADR-0129 §18). Aether scans two to four dials (its ADR-0129 §11): about 4 s on a dial where it hears nothing, and a caller's gap between tries where it hears a call under way. `scan_s` is the answer's, rounded up to whole seconds. `caps.call_s` is true when `status` has `scan` (Aether 0.2.0-beta.162 and later), and `caps.scan` when it also has `can_tune`. Aether's `claimed` is `busy`; its `regulatory` and `bad_params` are `refused`, its `unsupported` `unsupported`. With no scan of its own the host's empty `scan` is answered without asking Aether: a `scan.stop` from a connection that holds no claim stops another program's scan as the operator's. |
+| `scan` | `scan.start {dials}` (`scan.start {dials, bandwidths}` with `bandwidths`, to an Aether whose `capabilities` has `scan_bandwidths`, 0.3.0-beta.47 and later: its ADR-0129 §22; `caps.scan_bandwidths` is that flag), or `scan.stop` for no dials (`scan.stop {stay: true}` with `stay`), on the host's own connection to Aether, which the scan belongs to (its ADR-0129). An Aether of 0.2.0-beta.190 or older reads no `stay` and sends the radio home. From the next, its scan also keeps the radio still while the radio says it transmits for another program, and for 10 s after (its ADR-0129 §18). Aether scans two to four dials (its ADR-0129 §11): about 4 s on a dial where it hears nothing, and a caller's gap between tries where it hears a call under way. `scan_s` is the answer's, rounded up to whole seconds. `caps.call_s` is true when `status` has `scan` (Aether 0.2.0-beta.162 and later), and `caps.scan` when it also has `can_tune`. Aether's `claimed` is `busy`; its `regulatory` and `bad_params` are `refused`, its `unsupported` `unsupported`. With no scan of its own the host's empty `scan` is answered without asking Aether: a `scan.stop` from a connection that holds no claim stops another program's scan as the operator's. |
 | `scan` event | Aether's `scan` event, with its `why`: `connection closed` is `left`, `tuned by another program` is `tuned`, and `asked`, `knob`, `operator` and `radio` are themselves. |
 | `call_s` (in `connect`) | `connect {…, call_s}` with `caps.call_s`; Aether makes the fewest tries that keep starting that long, and answers how many. Without it, the call is Aether's own length. |
 | `via` (in `connect`) | `connect {…, via}`, Aether's call through a digipeater (its ADR-0152): `caps.via` is 1 on its FM air (`capabilities.phy` `aether-fm`) and absent on HF, where Aether relays nothing. Aether's `bad_params` for a digipeater it cannot use is `refused`. |
@@ -957,3 +972,4 @@ Data2G's broadcast groups and its KISS port are not carried by the adapter.
 | 1.11.4 | 2026-12-16 | §9.1: Aether as its own adapter (its ADR-0153, 0.3.0-beta.6): an RPMI port on loopback at its control port plus 85, named in `status.rpmi`, which a program on the same computer reaches with no adapter between. The adapter stays for older Aethers and for Aether on another computer. PATCH: a modem may be its own adapter (§1); nothing for an implementation to do. |
 | 1.12.0 | 2026-12-19 | A call through a digipeater (§3, §4): `connect`'s `via` and `caps.via`, the most digipeaters a call may name. §9.1: Aether's FM air relays through one (its ADR-0152), its HF air through none. Asked for by RadioPost for Android, whose FM calls from a handheld reach farther through a digipeater on a hill. Every other adapter in §9 answers a `via` `unsupported`; AX.25's own digipeaters (§9.4) are not mapped yet. MINOR, announced (RP-0 §8.4): nothing for an implementation to do; a host that sends no `via` calls as before. |
 | 1.13.0 | 2026-12-29 | §4: a `status` told without an `id` when the station changes outside the hosts' requests, and only when `dial_hz`, `answers`, `scanning` or `beaconing` moved. §9.1: Aether's `bandwidth` and `profile` events bring it. Found in a review of what the RadioPost client knows of its modem: a bandwidth or profile picked in Aether's own window reached the client only at its next ask, every 30 s while listening. MINOR, announced (RP-0 §8.4): nothing for an implementation to do; a host that matches answers by `id` ignores the line, and an adapter that does not send it is answered as before. |
+| 1.14.0 | 2027-01-01 | §3, §4.2: a scan's dials may each run a bandwidth of their own, `scan`'s `bandwidths` and `caps.scan_bandwidths`. §9.1: Aether's `scan.start {bandwidths}` (its ADR-0129 §22). Asked for by a gateway operator whose 40 m channel is busy with 500 Hz stations: a scan ran every dial at Aether's one bandwidth, so a 500 Hz channel on 7.0990 MHz beside 2300 Hz channels on 80 m and 20 m was refused by the rules check (at 2300 Hz the signal reaches under 7.100 MHz). MINOR, announced (RP-0 §8.4): an adapter without the cap ignores the member, and a host that does not send it scans as before. |

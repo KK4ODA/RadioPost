@@ -143,6 +143,7 @@ fn channel_scanning(user: &str, scans: bool) -> (Server, SocketAddr, SocketAddr)
         position: false,
         arriving: false,
         via: 0,
+        scan_bandwidths: false,
     };
     let station = |name: &str, prefix: &str, scans: bool| StationConfig {
         name: name.into(),

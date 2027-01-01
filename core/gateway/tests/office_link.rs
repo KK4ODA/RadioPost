@@ -97,6 +97,7 @@ fn channel() -> (Server, [SocketAddr; 4]) {
         position: false,
         arriving: false,
         via: 0,
+        scan_bandwidths: false,
     };
     let mut ch = Channel::new();
     let ids: Vec<usize> = ["N0CALL-10", "N1CALL-10", "WD5EMA", "KG9NI"]

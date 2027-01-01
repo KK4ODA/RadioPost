@@ -54,6 +54,7 @@ fn air() -> (Server, SocketAddr, SocketAddr, SocketAddr) {
         position: false,
         arriving: false,
         via: 0,
+        scan_bandwidths: false,
     };
     let station = |name: &str, prefix: &str| StationConfig {
         name: name.into(),

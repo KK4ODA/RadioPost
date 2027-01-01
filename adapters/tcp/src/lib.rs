@@ -82,6 +82,7 @@ pub fn caps() -> Caps {
         position: false,
         arriving: false,
         via: 0,
+        scan_bandwidths: false,
     }
 }
 

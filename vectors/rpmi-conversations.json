@@ -3716,6 +3716,67 @@
           }
         },
         {
+          "note": "Each dial's bandwidth (RP-4 1.14.0 §4.2): one for each dial, or the scan is malformed. This modem runs one bandwidth and has no `caps.scan_bandwidths`: it scans as if none were named."
+        },
+        {
+          "station": "N1CALL",
+          "host": "radiopost",
+          "to": "adapter",
+          "message": {
+            "op": "scan",
+            "id": 15,
+            "dials": [
+              7101000,
+              10145000
+            ],
+            "bandwidths": [
+              500
+            ]
+          }
+        },
+        {
+          "station": "N1CALL",
+          "host": "radiopost",
+          "to": "host",
+          "message": {
+            "op": "error",
+            "id": 15,
+            "code": "malformed",
+            "text": "`bandwidths` has not one for each dial"
+          }
+        },
+        {
+          "station": "N1CALL",
+          "host": "radiopost",
+          "to": "adapter",
+          "message": {
+            "op": "scan",
+            "id": 16,
+            "dials": [
+              7101000,
+              10145000
+            ],
+            "bandwidths": [
+              500,
+              2300
+            ]
+          }
+        },
+        {
+          "station": "N1CALL",
+          "host": "radiopost",
+          "to": "host",
+          "message": {
+            "op": "scan",
+            "id": 16,
+            "dials": [
+              7101000,
+              10145000
+            ],
+            "scan_s": 10
+          }
+        },
+        {
           "note": "The gateway's connection closes: its scan goes with it, and the radio goes home."
         },
         {

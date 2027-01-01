@@ -264,6 +264,7 @@ fn loopback_with(dial_hz: Option<u64>, scans: bool) -> (Server, SocketAddr, Sock
         position: false,
         arriving: false,
         via: 0,
+        scan_bandwidths: false,
     };
     let station = |name: &str, prefix: &str| StationConfig {
         name: name.into(),

@@ -167,6 +167,7 @@ fn loopback_sharing(
         position: beacons,
         arriving: false,
         via: 0,
+        scan_bandwidths: false,
     };
     let station = |name: &str, prefix: &str| StationConfig {
         name: name.into(),

@@ -513,6 +513,7 @@ impl TestAdapter {
             position: false,
             arriving: false,
             via: 0,
+            scan_bandwidths: false,
         };
         let station = |name: &str, prefix: &str, frame| StationConfig {
             name: name.into(),

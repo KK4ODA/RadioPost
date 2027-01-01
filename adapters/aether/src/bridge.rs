@@ -208,6 +208,8 @@ pub struct Bridge {
     dial: bool,
     /// Aether scans (`caps.scan`) and keeps a call going as long as asked (`caps.call_s`).
     scans: bool,
+    /// Each of a scan's dials may run a bandwidth of its own (`capabilities.scan_bandwidths`).
+    scan_bandwidths: bool,
     lasts: bool,
     /// The digipeaters a call may go through (`caps.via`): one on Aether's FM air (its ADR-0152),
     /// none on HF.
@@ -663,7 +665,11 @@ impl Bridge {
     fn on_radio(&mut self, request: Request, rid: Option<Value>, out: &mut Vec<Out>) {
         let rid_ref = rid.as_ref();
         match request {
-            Request::Scan { dials, stay } => self.on_scan_request(&dials, stay, rid, out),
+            Request::Scan {
+                dials,
+                stay,
+                bandwidths,
+            } => self.on_scan_request(&dials, stay, &bandwidths, rid, out),
             Request::Dial | Request::Tune(_) if !self.dial => {
                 let text = "this Aether has no way to ask the radio";
                 out.push(Out::Host(error(rid_ref, "unsupported", text)));
@@ -734,6 +740,7 @@ impl Bridge {
         &mut self,
         dials: &[u64],
         stay: bool,
+        bandwidths: &[u64],
         rid: Option<Value>,
         out: &mut Vec<Out>,
     ) {
@@ -743,7 +750,14 @@ impl Bridge {
             out.push(Out::Host(error(rid.as_ref(), "unsupported", text)));
         } else if !dials.is_empty() {
             self.scan_asking += 1;
-            out.push(self.ask("scan.start", json!({"dials": dials}), Waiting::Scan { rid }));
+            // each dial's bandwidth, from Aether 0.3.0-beta.47 (its ADR-0129 §22); to an older
+            // one the host sends none, since it has no `caps.scan_bandwidths`
+            let params = if bandwidths.is_empty() || !self.scan_bandwidths {
+                json!({"dials": dials})
+            } else {
+                json!({"dials": dials, "bandwidths": bandwidths})
+            };
+            out.push(self.ask("scan.start", params, Waiting::Scan { rid }));
         } else if self.scan.take().is_some() {
             self.scan_asking += 1;
             // `stay` leaves the radio where it is (Aether's ADR-0129 §18); an Aether older than
@@ -1169,6 +1183,8 @@ impl Bridge {
                 // `status.scan` is there, null or not, from 0.2.0-beta.162 (its ADR-0129)
                 self.lasts = status.as_object().is_some_and(|s| s.contains_key("scan"));
                 self.scans = self.lasts && self.dial;
+                self.scan_bandwidths =
+                    self.scans && result["scan_bandwidths"].as_bool() == Some(true);
                 // the air Aether runs: `capabilities.phy` names it (`aether-fm` on its FM air)
                 let air = if result["phy"] == "aether-fm" {
                     "FM"
@@ -1198,6 +1214,7 @@ impl Bridge {
                     position: self.positions,
                     arriving: false,
                     via: self.relays,
+                    scan_bandwidths: self.scan_bandwidths,
                 };
                 let modem = format!(
                     "Aether {air} {}",

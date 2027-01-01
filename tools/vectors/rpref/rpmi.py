@@ -227,6 +227,7 @@ MEMBERS: dict[str, list[tuple[str, bool, Any]]] = {
         ("id", True, is_id),
         ("dials", True, is_dial_list),
         ("stay", False, lambda v: isinstance(v, bool)),
+        ("bandwidths", False, is_dial_list),
     ],
     "tone": [
         (
@@ -255,6 +256,13 @@ def member_problem(message: Message) -> str | None:
                 return f"no `{name}`"
         elif not good(message[name]):
             return f"`{name}` is not of its type"
+    if (
+        message["op"] == "scan"
+        and "bandwidths" in message
+        and len(message["bandwidths"]) != len(message["dials"])
+    ):
+        # RP-4 1.14.0 §4.2: one bandwidth for each dial, in the dials' order
+        return "`bandwidths` has not one for each dial"
     return None
 
 
@@ -692,7 +700,8 @@ class Adapter:
         dials stops the host's own scan and sends the radio home, or leaves it where it is with
         `stay` (RP-4 1.11.0); a new list replaces it. The simulated modem has no clock: it says
         how long a call must keep trying, and puts the radio on the first dial when it is on none
-        of them."""
+        of them. It runs one bandwidth and has no `caps.scan_bandwidths`, so a scan's
+        `bandwidths` changes nothing (RP-4 1.14.0 §4.2)."""
         if not self.caps.get("scan"):
             self.emit(h.name, error(rid, "unsupported", "this modem does not scan"))
             return

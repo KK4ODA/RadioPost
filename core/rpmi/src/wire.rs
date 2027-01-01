@@ -244,6 +244,9 @@ pub enum Request {
         dials: Vec<u64>,
         /// With no dials: the radio stays where it is instead of going home.
         stay: bool,
+        /// Each dial's bandwidth in hertz, in the dials' order; empty when the host named none
+        /// and every dial runs the modem's own (§4.2, with `caps.scan_bandwidths`).
+        bandwidths: Vec<u64>,
     },
     /// Key a steady tone for an antenna tuner for this many seconds, 1 to [`TONE_MAX_S`]; 0 stops
     /// one (§4.3).
@@ -376,7 +379,23 @@ fn radio(m: &Message) -> Result<Request, String> {
                 Some(Value::Bool(b)) => *b,
                 Some(_) => return Err("`stay` is not true or false".into()),
             };
-            Request::Scan { dials, stay }
+            let bandwidths = match m.get("bandwidths") {
+                None => Vec::new(),
+                Some(v) => v
+                    .as_array()
+                    .and_then(|a| {
+                        a.iter()
+                            .map(|v| natural(v).filter(|&hz| hz > 0))
+                            .collect::<Option<Vec<_>>>()
+                    })
+                    .filter(|b| b.len() == dials.len())
+                    .ok_or("`bandwidths` is not one integer above 0 for each dial")?,
+            };
+            Request::Scan {
+                dials,
+                stay,
+                bandwidths,
+            }
         }
         "tone" => Request::Tone(
             m.get("seconds")
@@ -538,6 +557,8 @@ pub struct Caps {
     pub dial: bool,
     /// The adapter scans the radio over a list of dials (§4.2).
     pub scan: bool,
+    /// A scan's dials may each run a bandwidth of their own (§4.2).
+    pub scan_bandwidths: bool,
     /// The adapter keeps a call going as long as `connect`'s `call_s` asks (§4).
     pub call_s: bool,
     /// The adapter keys a tuner tone (§4.3).
@@ -573,6 +594,7 @@ impl Caps {
         for (key, set) in [
             ("dial", self.dial),
             ("scan", self.scan),
+            ("scan_bandwidths", self.scan_bandwidths),
             ("call_s", self.call_s),
             ("tone", self.tone),
             ("heard", self.heard),
@@ -615,6 +637,7 @@ impl Caps {
             shared: flag("shared"),
             dial: flag("dial"),
             scan: flag("scan"),
+            scan_bandwidths: flag("scan_bandwidths"),
             call_s: flag("call_s"),
             tone: flag("tone"),
             heard: flag("heard"),
@@ -671,21 +694,16 @@ mod tests {
             read(r#"{"op":"scan","id":4,"dials":[3590000,7101000]}"#),
             Ok(Some(Request::Scan {
                 dials: vec![3_590_000, 7_101_000],
-                stay: false
+                stay: false,
+                bandwidths: Vec::new(),
             }))
         );
         assert_eq!(
             read(r#"{"op":"scan","id":7,"dials":[]}"#),
             Ok(Some(Request::Scan {
                 dials: Vec::new(),
-                stay: false
-            }))
-        );
-        assert_eq!(
-            read(r#"{"op":"scan","id":7,"dials":[],"stay":true}"#),
-            Ok(Some(Request::Scan {
-                dials: Vec::new(),
-                stay: true
+                stay: false,
+                bandwidths: Vec::new(),
             }))
         );
         assert_eq!(
@@ -733,6 +751,33 @@ mod tests {
             r#"{"op":"tone","id":1,"seconds":-1}"#,
             r#"{"op":"tone","id":1,"seconds":2.5}"#,
             r#"{"op":"tone","id":1,"seconds":"10"}"#,
+        ] {
+            assert!(read(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_scan_names_one_bandwidth_for_each_dial_or_none() {
+        assert_eq!(
+            read(r#"{"op":"scan","id":7,"dials":[],"stay":true}"#),
+            Ok(Some(Request::Scan {
+                dials: Vec::new(),
+                stay: true,
+                bandwidths: Vec::new(),
+            }))
+        );
+        assert_eq!(
+            read(r#"{"op":"scan","id":4,"dials":[7099000,3590000],"bandwidths":[500,2300]}"#),
+            Ok(Some(Request::Scan {
+                dials: vec![7_099_000, 3_590_000],
+                stay: false,
+                bandwidths: vec![500, 2300],
+            }))
+        );
+        for bad in [
+            r#"{"op":"scan","id":1,"dials":[3590000,7099000],"bandwidths":[2300]}"#,
+            r#"{"op":"scan","id":1,"dials":[3590000,7099000],"bandwidths":[2300,0]}"#,
+            r#"{"op":"scan","id":1,"dials":[3590000],"bandwidths":2300}"#,
         ] {
             assert!(read(bad).is_err(), "{bad}");
         }

@@ -182,6 +182,18 @@ impl Host {
         self.with_id("scan", &[("dials", dials.to_vec().into())])
     }
 
+    /// `scan` with each dial's bandwidth, in the dials' order (§4.2); only to an adapter with
+    /// `caps.scan_bandwidths`, since another ignores them and scans at the modem's own.
+    pub fn scan_with(&mut self, dials: &[u64], bandwidths: &[u64]) -> Message {
+        self.with_id(
+            "scan",
+            &[
+                ("dials", dials.to_vec().into()),
+                ("bandwidths", bandwidths.to_vec().into()),
+            ],
+        )
+    }
+
     /// `scan` with no dials and `stay`: the scan stops and the radio stays where it is (§4.2).
     pub fn scan_stop_staying(&mut self) -> Message {
         let none: Vec<Value> = Vec::new();
