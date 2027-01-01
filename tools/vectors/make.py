@@ -2673,7 +2673,8 @@ def rpmi_scan() -> list[dict[str, Any]]:
     the scan and the radio stays; the host scans again, stops, and scans once more from a dial
     off its list; it stops with `stay` and the radio stays; a scan naming a bandwidth for each
     dial is taken by a modem of one bandwidth as one naming none, and one that misses a dial's is
-    malformed; its connection closes and the radio goes home. A modem that does not scan says so, and a client calls asking for `call_s`."""
+    malformed; its connection closes and the radio goes home. A modem that does not scan says
+    so, and a client calls asking for `call_s`."""
     w = rpmi.World()
     gateway = rpmi_adapter(w, "N1CALL", "g", shared=True, dial_hz=RPMI_DIAL, scans=True)
     client = rpmi_adapter(w, "KK4ODA", "c", shared=False, dial_hz=RPMI_DIAL, scans=True)
