@@ -2058,7 +2058,8 @@ async function unionClip(page, selectors, width = 0) {
 }
 
 // what tools/manual/look.mjs (the panels at several sizes, for a design review) takes from here
-export {CLIENT_UI, GATEWAY_UI, T, clientApi, clientWorld, open, spreadLog};
+export {CLIENT_UI, GATEWAY_UI, GW_SESSIONS, T, clientApi, clientWorld, gatewayApi, gatewayState, open,
+        spreadLog};
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const wanted = process.argv.slice(2);

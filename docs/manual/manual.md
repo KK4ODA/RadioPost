@@ -5,8 +5,8 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.153.0 |
-| **Updated** | 2026-12-31 |
+| **Version** | 1.154.0 |
+| **Updated** | 2027-01-01 |
 | **Describes** | RadioPost 0.1.0-beta.93 |
 | **Licence** | CC BY 4.0 |
 
@@ -3520,6 +3520,8 @@ Click **Start**, at the top. The gateway claims its callsign at Aether and liste
 | Waiting for the modem | Aether is not running, is restarting (saving Aether's Setup restarts it), or cannot be reached. The gateway tries every five seconds. |
 | Listening | It holds its callsign at Aether and answers calls. |
 | Not answering here | The modem does not check the band rules, and the radio is outside the segments where an unattended station may answer. The gateway answers again once the radio is back inside one. With Aether's rules on, you do not see this. |
+| TX disabled | In white on red. The radio is outside the segments where an unattended station may answer, so the gateway only receives. **Modem** says *Only receiving: the rules check keeps the modem from transmitting here: …*. Turn the radio to the gateway's channel. |
+| Scan refused | In red. Aether's rules check refused a channel of the scan, such as 7.1022 MHz outside the segments. The red line under **Modem** names the channel and why. The gateway still answers where the radio is now. Correct the channel in **Registration** and click **Stop** and **Start**. |
 | Session | A user's session is under way. |
 
 **Result** is green for a session that was done, amber for one cut short, red for one that
@@ -4677,7 +4679,7 @@ Where there is no file, the gateway is in safe mode (step 1 of [section 18](#18-
 | *mercury://… : RadioPost runs no adapter for …*, or *give the modem's port as host:port* | **Modem** or **More modems** names a modem RadioPost runs no adapter for, or no port. Write it as [The modems' addresses](#the-modems-addresses) says. |
 | Explorer says `radiopost-tools-windows-x64.zip` is empty | 0.1.0-beta.40's tools archive is a tar archive. Open it with Windows' own `tar` ([section 4](#4-installing-radiopost)). |
 | Aether's waterfall stops when Mercury starts | Mercury took the radio's sound card for itself. Stop Mercury; Aether hears again. |
-| *The radio is at … MHz, outside the segments …*, badge **Not answering here** | Aether's rules are off, so the gateway judges the dial itself. Turn the radio to the gateway's channel. |
+| *The radio is at … MHz, outside the segments …*, badge **Not answering here** or **TX disabled** | Aether's rules are off, so the gateway judges the dial itself. Turn the radio to the gateway's channel. |
 | *could not tune the radio back* | The radio stayed on the partner's or gateway's channel after a call. Tune it back in Aether. |
 | The radio stays in transmit after a session | RF in the CAT cable can garble the release. Aether 0.2.0-beta.185 and later send it again until the radio receives, and say so in Aether's Fault banner ([Aether's manual, step 2](https://github.com/KK4ODA/aether-hf/blob/master/docs/manual/manual.md#step-2-radio-interface)). Turn the power down and put ferrites on the cables. |
 | *listening on … MHz only, until the scan runs again* | The scan ended ([When a scan stops](#when-a-scan-stops)); the gateway's registration now lists that channel alone. Click **Stop** and **Start** to scan again. |
@@ -5055,3 +5057,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.151.0 | 2026-12-31 | [Section 22](#22-partners-forwarding-by-radio): the 40 m dials for a forwarding window corrected to 7.0999–7.1021 MHz at 2300 Hz (they read 7.0998–7.1022, which leaves Aether no room for its 50 Hz edge margin), and 7.0990–7.1030 MHz at 500 Hz added. |
 | 1.152.0 | 2026-12-31 | [Section 22](#22-partners-forwarding-by-radio): **Add** refuses a window whose signal comes within 50 Hz of its segment's edge (RP-7 0.16.0), so 7.0998 and 7.1022 MHz at 2300 Hz are refused now. |
 | 1.153.0 | 2026-12-31 | [Section 8.1](#81-choose-a-gateway): the window fetches the gateway list by itself when it has none, and every six hours. A call to a gateway the kept list does not hold, or holds on other channels, keeps trying 57 seconds (seven tries, about 103 seconds if nobody answers), in case it scans, and says so; with no bandwidth known it goes at the modem's own and says so. ND1J's calls to a scanning gateway had stopped after Aether's own two tries (43 s), with no list kept. |
+| 1.154.0 | 2027-01-01 | [Section 19](#19-running-the-gateway): the badges **TX disabled** (the radio outside the segments: the gateway only receives, and **Modem** says so in red) and **Scan refused** (Aether's rules check refused a channel of the scan: a red line under **Modem** names it). The **Registration** card's last status names a problem sent with it, such as *Listening (not answering: outside the segments)*. |
