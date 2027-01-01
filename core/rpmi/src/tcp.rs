@@ -314,8 +314,8 @@ fn serve(inner: &Arc<Mutex<Inner>>, station: usize, stream: TcpStream) {
 
 /// A host's connection to an adapter.
 pub struct Connection {
+    /// Written to through its socket ([`PolledStream::socket`]): one socket, never a clone.
     reader: BufReader<PolledStream>,
-    writer: TcpStream,
     /// A line read in part when a wait ran out: the rest follows it.
     partial: Vec<u8>,
     /// The trace of its lines, when `RADIOPOST_RPMI_TRACE` names a directory.
@@ -332,8 +332,7 @@ impl Connection {
         let stream = TcpStream::connect(addr)?;
         stream.set_nodelay(true)?;
         Ok(Connection {
-            writer: stream.try_clone()?,
-            reader: BufReader::new(PolledStream::new(&stream, None, "rpmi-host-reader")?),
+            reader: BufReader::new(PolledStream::new(stream, None, "rpmi-host-reader")?),
             partial: Vec::new(),
             trace: Trace::from_env(),
         })
@@ -361,7 +360,7 @@ impl Connection {
         if let Some(t) = self.trace.as_mut() {
             t.note(true, m);
         }
-        self.writer.write_all(line.as_bytes())
+        self.reader.get_ref().socket().write_all(line.as_bytes())
     }
 
     /// Writes one line as it is, JSON or not, and its LF: how a test sends what a host should not.
@@ -370,8 +369,8 @@ impl Connection {
     ///
     /// The connection failed.
     pub fn send_line(&mut self, line: &str) -> io::Result<()> {
-        self.writer.write_all(line.as_bytes())?;
-        self.writer.write_all(b"\n")
+        self.reader.get_ref().socket().write_all(line.as_bytes())?;
+        self.reader.get_ref().socket().write_all(b"\n")
     }
 
     /// The adapter's next message; `None` when it has closed the connection. A wait that runs

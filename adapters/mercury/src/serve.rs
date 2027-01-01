@@ -201,15 +201,15 @@ impl Modem {
             .map_err(|e| format!("its control port: {e}"))?;
         let data = TcpStream::connect_timeout(&data_addr, REACH)
             .map_err(|e| format!("its data port: {e}"))?;
-        let polled = |s: &TcpStream, wait: Duration, name: &str| -> io::Result<PolledStream> {
+        let polled = |s: TcpStream, wait: Duration, name: &str| -> io::Result<PolledStream> {
             s.set_nodelay(true)?;
             s.set_write_timeout(Some(REACH))?;
             PolledStream::new(s, Some(wait), name)
         };
         Ok(Modem {
             name,
-            control: polled(&control, POLL, "modem-control").map_err(|e| e.to_string())?,
-            data: polled(&data, DATA_POLL, "modem-data").map_err(|e| e.to_string())?,
+            control: polled(control, POLL, "modem-control").map_err(|e| e.to_string())?,
+            data: polled(data, DATA_POLL, "modem-data").map_err(|e| e.to_string())?,
             partial: Vec::new(),
         })
     }

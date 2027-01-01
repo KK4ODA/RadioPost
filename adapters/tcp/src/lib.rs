@@ -305,7 +305,7 @@ impl Adapter {
         thread::spawn(move || {
             for stream in listener.incoming().flatten() {
                 let me = me.clone();
-                thread::spawn(move || me.answer(&stream));
+                thread::spawn(move || me.answer(stream));
             }
         });
     }
@@ -654,7 +654,7 @@ impl Adapter {
         // the other adapter's line comes whole within 30 seconds of the connection (RP-4 §9.5)
         let deadline = Instant::now() + ANSWER_WAIT;
         let _ = tcp.set_nodelay(true);
-        let tcp = PolledStream::new(&tcp, Some(ANSWER_WAIT), "rptcp-link")
+        let tcp = PolledStream::new(tcp, Some(ANSWER_WAIT), "rptcp-link")
             .map_err(|e| ("refused", format!("{addr}: {e}")))?;
         let mut s = match &self.cfg.security {
             Security::Plain => Stream::Plain(tcp),
@@ -739,7 +739,7 @@ impl Adapter {
 
     // -- calls in -------------------------------------------------------------------------------
 
-    fn answer(&self, tcp: &TcpStream) {
+    fn answer(&self, tcp: TcpStream) {
         let deadline = Instant::now() + ANSWER_WAIT;
         let _ = tcp.set_nodelay(true);
         let Ok(tcp) = PolledStream::new(tcp, Some(ANSWER_WAIT), "rptcp-link") else {

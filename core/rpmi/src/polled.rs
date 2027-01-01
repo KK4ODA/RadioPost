@@ -25,6 +25,14 @@
 //! sees within its wait, and shuts the socket down so the other end sees it close. Dropped, a
 //! `PolledStream` closes itself the same way. Its reading thread ends when its read does: at once
 //! on Linux, on Windows when the other end, told by the shutdown, closes.
+//!
+//! **The socket is never cloned.** The reading thread, the writes and the [`Closer`] share the one
+//! socket. On Windows `TcpStream::try_clone` makes a socket a child process inherits, and Rust
+//! starts every child with inheritance on. A program the client started while connected (ssh in a
+//! console opened by `cmd /c start`, terminal.rs's way where `wt.exe` is missing) kept the
+//! connection to Aether open after the client crashed or quit, so Aether kept its callsigns until
+//! that program ended (a probe on a Windows runner, 2027-01-01: 6 of 6 trials, none cleared in
+//! 15 s). The socket `TcpStream::connect` and `accept` make is not inherited.
 
 use std::cell::Cell;
 use std::io::{self, Read, Write};
@@ -72,8 +80,8 @@ impl Closer {
 
 /// A TCP connection whose reads wait at most a set time, read by a thread of its own.
 pub struct PolledStream {
-    /// The socket, for writes.
-    stream: TcpStream,
+    /// The socket, for writes; the reading thread and the closer hold the same one.
+    stream: Arc<TcpStream>,
     closer: Closer,
     input: Receiver<Input>,
     /// Bytes handed over and not read yet, from `at`.
@@ -90,23 +98,23 @@ impl PolledStream {
     ///
     /// # Errors
     ///
-    /// The socket cannot be cloned or its read timeout cleared, or the thread cannot start.
-    pub fn new(stream: &TcpStream, wait: Option<Duration>, name: &str) -> io::Result<PolledStream> {
-        let mut reading = stream.try_clone()?;
+    /// The socket's read timeout cannot be cleared, or the thread cannot start.
+    pub fn new(stream: TcpStream, wait: Option<Duration>, name: &str) -> io::Result<PolledStream> {
         // the reading thread waits for as long as the connection is quiet; a timeout left on the
-        // socket (it is the clones' too) would bring back what this is here to remove
-        reading.set_read_timeout(None)?;
-        let writing = stream.try_clone()?;
+        // socket would bring back what this is here to remove
+        stream.set_read_timeout(None)?;
+        let stream = Arc::new(stream);
+        let reading = Arc::clone(&stream);
         let closer = Closer {
             closed: Arc::new(AtomicBool::new(false)),
-            stream: Arc::new(stream.try_clone()?),
+            stream: Arc::clone(&stream),
         };
         let (hand, input) = mpsc::sync_channel(READ_AHEAD);
         std::thread::Builder::new()
             .name(name.to_owned())
-            .spawn(move || read_into(&mut reading, &hand))?;
+            .spawn(move || read_into(&reading, &hand))?;
         Ok(PolledStream {
-            stream: writing,
+            stream,
             closer,
             input,
             held: Vec::new(),
@@ -119,6 +127,12 @@ impl PolledStream {
     /// How long each read waits from now on; `None`, for as long as it takes.
     pub fn set_wait(&self, wait: Option<Duration>) {
         self.wait.set(wait);
+    }
+
+    /// The socket, to write to or ask about; reads go through the `PolledStream`.
+    #[must_use]
+    pub fn socket(&self) -> &TcpStream {
+        &self.stream
     }
 
     /// What ends this connection from another thread.
@@ -155,8 +169,9 @@ impl PolledStream {
 
 /// The reading thread: the socket's bytes into the channel until the connection ends, or the
 /// serving side has gone.
-fn read_into(stream: &mut TcpStream, hand: &SyncSender<Input>) {
+fn read_into(stream: &TcpStream, hand: &SyncSender<Input>) {
     let mut buffer = vec![0u8; CHUNK];
+    let mut stream = stream;
     loop {
         match stream.read(&mut buffer) {
             Ok(0) => {
@@ -228,11 +243,11 @@ impl Read for PolledStream {
 
 impl Write for PolledStream {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.stream.write(buf)
+        (&*self.stream).write(buf)
     }
 
     fn flush(&mut self) -> io::Result<()> {
-        self.stream.flush()
+        (&*self.stream).flush()
     }
 }
 
@@ -255,7 +270,7 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
         let client = TcpStream::connect(listener.local_addr().expect("address")).expect("connect");
         let (served, _) = listener.accept().expect("accept");
-        let polled = PolledStream::new(&served, wait, "test-polled").expect("polled");
+        let polled = PolledStream::new(served, wait, "test-polled").expect("polled");
         (polled, client)
     }
 
