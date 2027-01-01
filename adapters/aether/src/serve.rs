@@ -188,7 +188,7 @@ fn open_aether(url: &str) -> Result<WebSocket<PolledStream>, Unreached> {
         .map_err(|e| Unreached::Nobody(format!("cannot connect to {host}:{port}: {e}")))?;
     tcp.set_nodelay(true)
         .map_err(|e| Unreached::Other(e.to_string()))?;
-    let stream = PolledStream::new(&tcp, Some(HANDSHAKE), "aether-ws-reader")
+    let stream = PolledStream::new(tcp, Some(HANDSHAKE), "aether-ws-reader")
         .map_err(|e| Unreached::Other(e.to_string()))?;
     let (ws, _) = tungstenite::client(request, stream).map_err(|e| match e {
         HandshakeError::Failure(tungstenite::Error::Http(answer))

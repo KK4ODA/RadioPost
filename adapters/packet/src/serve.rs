@@ -74,7 +74,7 @@ impl Tnc {
         s.set_write_timeout(Some(REACH))
             .map_err(|e| e.to_string())?;
         Ok(Tnc {
-            stream: PolledStream::new(&s, Some(POLL), "tnc").map_err(|e| e.to_string())?,
+            stream: PolledStream::new(s, Some(POLL), "tnc").map_err(|e| e.to_string())?,
             reader: Reader::new(),
         })
     }
