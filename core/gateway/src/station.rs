@@ -2226,7 +2226,7 @@ fn unchecked(settings: &Settings, caps: &rpmi::wire::Caps, dials: &[u64]) -> Vec
     }
     if caps.regulatory {
         return not_checked_for(
-            "this modem cannot be asked before the scan starts (Aether 0.3.0-beta.49 or \
+            "this modem cannot be asked before the scan starts (Aether 0.3.0-beta.50 or \
              later can)",
         );
     }

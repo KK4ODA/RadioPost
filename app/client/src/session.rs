@@ -826,6 +826,9 @@ impl Modem {
         let Some(hz) = dial_hz else {
             return Ok(None);
         };
+        if let Some(why) = dial_outside(&self.said_name, hz) {
+            return Err(why);
+        }
         if !self.caps.dial {
             tell(say, &by_hand(hz, self.on_fm()));
             return Ok(None);
@@ -1003,6 +1006,47 @@ pub fn modem_said(store: &Store, opts: &Options) -> Result<String, Error> {
     Ok(modem.said_name)
 }
 
+/// The highest dial an HF modem's radio works, hertz: the top of the 6 m band.
+const HF_TOP_HZ: u64 = 54_000_000;
+
+/// The lowest dial an FM modem's radio works, hertz: the 10 m band's FM segment.
+const FM_BOTTOM_HZ: u64 = 28_000_000;
+
+/// Why `hz` is no dial for the modem that named itself `said`, in words for the operator, or
+/// `None` when it may be (a modem of either air, or one not known, is not judged). On
+/// 2027-01-01 the client tuned for a 145.530 MHz Aether FM channel through the Aether HF radio,
+/// whose FTDX10 refused it twice: the channel's radio had not been found on this computer.
+#[must_use]
+pub fn dial_outside(said: &str, hz: u64) -> Option<String> {
+    let name = modem_kind(said)?;
+    let fm = matches!(name, "aether-fm" | "vara-fm");
+    let hf = matches!(name, "aether" | "vara-hf" | "mercury" | "ardop" | "data2g");
+    let label = match name {
+        "aether" => "Aether HF",
+        "aether-fm" => "Aether FM",
+        "vara-hf" => "VARA HF",
+        "vara-fm" => "VARA FM",
+        "mercury" => "Mercury",
+        "ardop" => "ARDOP",
+        _ => "Data2G",
+    };
+    if hf && hz > HF_TOP_HZ {
+        Some(format!(
+            "{} MHz is not an HF dial, and the modem is {label}: an FM channel needs an FM \
+             modem, such as the Aether FM radio",
+            mhz(hz)
+        ))
+    } else if fm && hz < FM_BOTTOM_HZ {
+        Some(format!(
+            "{} MHz is an HF dial, and the modem is {label}: an HF channel needs an HF modem, \
+             such as the Aether HF radio",
+            mhz(hz)
+        ))
+    } else {
+        None
+    }
+}
+
 /// The RP-0 §9.4 name of the modem whose `hello` says `said`: the one place the client turns an
 /// adapter's words into the name a gateway's channel gives its modem (RP-5 §4.4). RP-4 §3 leaves
 /// `hello`'s `modem` free text, so each adapter's own words are matched here, with whatever
@@ -1058,6 +1102,13 @@ impl Modem {
         let Some(hz) = dial_hz else {
             return;
         };
+        if let Some(why) = dial_outside(&self.said_name, hz) {
+            tell(
+                say,
+                &format!("the radio stays where it is to listen: {why}"),
+            );
+            return;
+        }
         if !self.caps.dial {
             tell(say, &by_hand(hz, self.on_fm()));
             return;
@@ -1096,6 +1147,12 @@ impl Modem {
     }
 
     fn tune_to(&mut self, hz: u64, keep_scan: bool) -> Result<Picked, Error> {
+        if let Some(why) = dial_outside(&self.said_name, hz) {
+            return Err(format!(
+                "could not tune the radio to {} MHz: {why}",
+                mhz(hz)
+            ));
+        }
         let keys_tone = self.caps.tone;
         if !self.caps.dial {
             return Ok(Picked {
@@ -3123,7 +3180,7 @@ mod tests {
     use rpmi::host::Event;
     use serde_json::json;
 
-    use super::{Live, Store, by_hand, left_behind, modem_kind, station_call_s};
+    use super::{Live, Store, by_hand, dial_outside, left_behind, modem_kind, station_call_s};
 
     /// What a station-to-station session leaves in the outbox is said in plain words: in the
     /// window each message's subject and address and the station's own address, in the file
@@ -3179,6 +3236,27 @@ mod tests {
             ),
             "{line}"
         );
+    }
+
+    /// A dial of the other air is refused for a modem whose words name its air, and nothing is
+    /// judged for one that does not (packet runs on either, an unknown modem on anything).
+    #[test]
+    fn a_dial_of_the_other_air_is_refused() {
+        let hf = dial_outside("Aether HF 0.3.0-beta.48", 145_530_000).expect("refused");
+        assert_eq!(
+            hf,
+            "145.530 MHz is not an HF dial, and the modem is Aether HF: an FM channel needs an FM \
+             modem, such as the Aether FM radio"
+        );
+        assert_eq!(dial_outside("Aether HF 0.3.0-beta.48", 50_690_000), None);
+        assert_eq!(dial_outside("Aether FM 0.3.0-beta.48", 145_530_000), None);
+        assert!(
+            dial_outside("VARA FM", 7_101_000)
+                .is_some_and(|why| why.starts_with("7.101 MHz is an HF dial"))
+        );
+        assert!(dial_outside("Mercury 1.9.27", 145_530_000).is_some());
+        assert_eq!(dial_outside("AX.25 packet", 145_050_000), None);
+        assert_eq!(dial_outside("RadioPost loopback", 145_530_000), None);
     }
 
     /// Each adapter's words in `hello` (RP-4 §9) give the RP-0 §9.4 name its channels carry, with

@@ -49,7 +49,7 @@ fn adapter(caps: Value) -> (String, std::sync::mpsc::Receiver<Value>) {
             let m: Value = serde_json::from_str(&line).expect("JSON");
             let answer = match m["op"].as_str() {
                 Some("hello") => json!({"op": "hello", "id": m["id"], "version": 1,
-                                        "modem": "Aether HF 0.3.0-beta.49", "caps": caps}),
+                                        "modem": "Aether HF 0.3.0-beta.50", "caps": caps}),
                 Some("check") => {
                     let _ = tx.send(m.clone());
                     let wide = m["bandwidth"] == 2300;
