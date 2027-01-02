@@ -311,6 +311,10 @@ impl Bridge {
                 let text = "ARDOP's host commands have no dial";
                 out.push(Out::Host(error(rid_ref, "unsupported", text)));
             }
+            Request::Check { .. } => {
+                let text = "ARDOP checks no band rules";
+                out.push(Out::Host(error(rid_ref, "unsupported", text)));
+            }
             Request::Tone(_) => {
                 let text = "ARDOP's host commands have no tuner tone";
                 out.push(Out::Host(error(rid_ref, "unsupported", text)));
@@ -348,6 +352,7 @@ impl Bridge {
             arriving: true,
             via: 0,
             scan_bandwidths: false,
+            check: false,
         };
         out.push(Out::Host(answer_with(
             "hello",

@@ -1362,8 +1362,20 @@ $("register-form").addEventListener("submit", (e) => {
                    hours: f.hours.value, listens: f.listens.value, channels,
                    site: {lat: f.site_lat.value, lon: f.site_lon.value, agl_m: f.site_agl.value},
                    scan: f.scan.checked ? scanDials(channels) : []},
-      (a) => { render(a.state); toast(a.said); });
+      (a) => { render(a.state); scanWarnings(a.warnings); toast(a.said); });
 });
+
+// what the first modem's rules said of the channels to scan (RP-4 1.15.0 §4.5): saved all the
+// same, so the operator can fix a channel and register again
+function scanWarnings(warnings) {
+  const list = $("scan-warning-list");
+  list.replaceChildren(...(warnings || []).map((w) => {
+    const li = document.createElement("li");
+    li.textContent = w;
+    return li;
+  }));
+  $("scan-warnings").hidden = !(warnings && warnings.length);
+}
 
 // the dials the first modem scans (W50): its channels' dials, once each; Mercury's and Data2G's
 // channels on the same radio share them, and a channel on another radio is not scanned. An FM

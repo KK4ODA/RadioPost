@@ -2741,6 +2741,12 @@ def rpmi_scan() -> list[dict[str, Any]]:
         "radiopost",
         {"op": "scan", "id": 16, "dials": [7_101_000, 10_145_000], "bandwidths": [500, 2300]},
     )
+    w.note(
+        "A check of a dial (RP-4 1.15.0 §4.5): this modem has no `caps.check`, so it is "
+        "unsupported; one with no dial is malformed."
+    )
+    gateway.request("radiopost", {"op": "check", "id": 17, "dial_hz": 7_099_000, "bandwidth": 2300})
+    gateway.request("radiopost", {"op": "check", "id": 18, "bandwidth": 2300})
     w.note("The gateway's connection closes: its scan goes with it, and the radio goes home.")
     gateway.close("radiopost")
     rpmi_start(plain, "client", "RadioPost client 0.1.0", ["N3CALL"], listen=False)
@@ -2997,6 +3003,8 @@ def make_rpmi_conversations() -> dict[str, Any]:
                 "N1CALL radiopost scan 14": "malformed",  # `stay` is true or false (§4)
                 "N1CALL radiopost scan 15": "malformed",  # a bandwidth for each dial (§4.2)
                 "N1CALL radiopost scan 16": "scan",  # no `caps.scan_bandwidths`: ignored
+                "N1CALL radiopost check 17": "unsupported",  # no `caps.check` (§4.5)
+                "N1CALL radiopost check 18": "malformed",  # a dial above 0 (§4.5)
             },
         ),
         (

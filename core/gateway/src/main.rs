@@ -507,6 +507,11 @@ fn scan(dir: &Path, a: &Args) -> Result<(), String> {
     s.scan = dials;
     s.save(dir)?;
     println!("the first modem scans these channels from the gateway's next start");
+    // RP-4 1.15.0 §4.5: what the modem's rules say of each, at its registered channel's width
+    let record = radiopost_gateway::operator::last_record(dir).unwrap_or_default();
+    for warning in radiopost_gateway::station::check_scan(&s, &s.scan, &record) {
+        println!("warning: {warning}");
+    }
     Ok(())
 }
 

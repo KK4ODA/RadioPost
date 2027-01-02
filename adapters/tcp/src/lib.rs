@@ -83,6 +83,7 @@ pub fn caps() -> Caps {
         arriving: false,
         via: 0,
         scan_bandwidths: false,
+        check: false,
     }
 }
 
@@ -429,6 +430,7 @@ impl Adapter {
         }
     }
 
+    #[allow(clippy::too_many_lines, reason = "one arm for each RPMI request")]
     fn request(&self, g: &mut Shared, c: u64, request: Request, id: Option<&Value>) {
         if let Request::Hello { low, high, .. } = request {
             self.hello(g, c, low, high, id);
@@ -521,6 +523,7 @@ impl Adapter {
             | Request::Tune(_)
             | Request::Scan { .. }
             | Request::Tone(_)
+            | Request::Check { .. }
             | Request::Stations
             | Request::Beacon { .. } => {
                 conn.emit(error(id, "unsupported", "no radio over TCP"));

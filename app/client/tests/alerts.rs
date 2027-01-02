@@ -52,6 +52,7 @@ fn shared_loopback() -> (Server, String, String) {
         arriving: false,
         via: 0,
         scan_bandwidths: false,
+        check: false,
     };
     let station = |name: &str, prefix: &str| StationConfig {
         name: name.into(),

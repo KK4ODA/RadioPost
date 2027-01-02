@@ -248,6 +248,14 @@ pub enum Request {
         /// and every dial runs the modem's own (§4.2, with `caps.scan_bandwidths`).
         bandwidths: Vec<u64>,
     },
+    /// Whether the modem's rules would let the station answer a call with the radio at a dial, at
+    /// a bandwidth, without tuning the radio or starting anything (§4.5).
+    Check {
+        /// The dial, in hertz.
+        dial_hz: u64,
+        /// The bandwidth in hertz; absent, the modem's own.
+        bandwidth: Option<u64>,
+    },
     /// Key a steady tone for an antenna tuner for this many seconds, 1 to [`TONE_MAX_S`]; 0 stops
     /// one (§4.3).
     Tone(u64),
@@ -349,7 +357,8 @@ fn reference(m: &Message) -> Result<Option<Value>, String> {
     }
 }
 
-/// The radio's requests of RP-4 §4.1 to §4.3, read member by member: the dial, a scan, the tone.
+/// The radio's requests of RP-4 §4.1 to §4.5, read member by member: the dial, a scan, the tone,
+/// a dial's check.
 fn radio(m: &Message) -> Result<Request, String> {
     Ok(match op_of(m) {
         "dial" => Request::Dial,
@@ -396,6 +405,21 @@ fn radio(m: &Message) -> Result<Request, String> {
                 stay,
                 bandwidths,
             }
+        }
+        "check" => {
+            if !m.contains_key("id") {
+                return Err("a `check` needs an `id`".into());
+            }
+            let dial_hz = optional_dial(m)?.ok_or("no `dial_hz`")?;
+            let bandwidth = match m.get("bandwidth") {
+                None => None,
+                Some(v) => Some(
+                    natural(v)
+                        .filter(|&hz| hz > 0)
+                        .ok_or("`bandwidth` is not an integer above 0")?,
+                ),
+            };
+            Request::Check { dial_hz, bandwidth }
         }
         "tone" => Request::Tone(
             m.get("seconds")
@@ -496,7 +520,7 @@ impl Request {
                 dial_hz: optional_dial(m)?,
             },
             "status" => Request::Status,
-            "dial" | "tune" | "scan" | "tone" => radio(m)?,
+            "dial" | "tune" | "scan" | "tone" | "check" => radio(m)?,
             "stations" => Request::Stations,
             "beacon" => beacon(m)?,
             _ => return Ok(None),
@@ -559,6 +583,9 @@ pub struct Caps {
     pub scan: bool,
     /// A scan's dials may each run a bandwidth of their own (§4.2).
     pub scan_bandwidths: bool,
+    /// The adapter answers `check`: whether the modem's rules would let the station answer at a
+    /// dial and a bandwidth (§4.5).
+    pub check: bool,
     /// The adapter keeps a call going as long as `connect`'s `call_s` asks (§4).
     pub call_s: bool,
     /// The adapter keys a tuner tone (§4.3).
@@ -576,7 +603,7 @@ pub struct Caps {
 }
 
 impl Caps {
-    /// The `caps` member of `hello`; `dial`, `scan`, `call_s`, `tone`, `heard`, `beacon`,
+    /// The `caps` member of `hello`; `dial`, `scan`, `scan_bandwidths`, `check`, `call_s`, `tone`, `heard`, `beacon`,
     /// `position` and `arriving` only when the adapter has them, as §3 lets them be absent.
     #[must_use]
     pub fn to_json(&self) -> Value {
@@ -595,6 +622,7 @@ impl Caps {
             ("dial", self.dial),
             ("scan", self.scan),
             ("scan_bandwidths", self.scan_bandwidths),
+            ("check", self.check),
             ("call_s", self.call_s),
             ("tone", self.tone),
             ("heard", self.heard),
@@ -638,6 +666,7 @@ impl Caps {
             dial: flag("dial"),
             scan: flag("scan"),
             scan_bandwidths: flag("scan_bandwidths"),
+            check: flag("check"),
             call_s: flag("call_s"),
             tone: flag("tone"),
             heard: flag("heard"),
@@ -751,6 +780,33 @@ mod tests {
             r#"{"op":"tone","id":1,"seconds":-1}"#,
             r#"{"op":"tone","id":1,"seconds":2.5}"#,
             r#"{"op":"tone","id":1,"seconds":"10"}"#,
+        ] {
+            assert!(read(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_check_names_a_dial_and_may_name_a_bandwidth() {
+        assert_eq!(
+            read(r#"{"op":"check","id":5,"dial_hz":7099000,"bandwidth":2300}"#),
+            Ok(Some(Request::Check {
+                dial_hz: 7_099_000,
+                bandwidth: Some(2300),
+            }))
+        );
+        assert_eq!(
+            read(r#"{"op":"check","id":5,"dial_hz":7099000}"#),
+            Ok(Some(Request::Check {
+                dial_hz: 7_099_000,
+                bandwidth: None,
+            }))
+        );
+        for bad in [
+            r#"{"op":"check","dial_hz":7099000}"#,
+            r#"{"op":"check","id":1}"#,
+            r#"{"op":"check","id":1,"dial_hz":0}"#,
+            r#"{"op":"check","id":1,"dial_hz":7099000,"bandwidth":0}"#,
+            r#"{"op":"check","id":1,"dial_hz":7099000,"bandwidth":"500"}"#,
         ] {
             assert!(read(bad).is_err(), "{bad}");
         }

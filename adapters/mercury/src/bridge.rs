@@ -686,6 +686,7 @@ impl Bridge {
             arriving: true,
             via: 0,
             scan_bandwidths: false,
+            check: false,
         };
         out.push(Out::Host(answer_with(
             "hello",
@@ -751,6 +752,7 @@ impl Bridge {
     }
 
     /// A line the host wrote, without its LF.
+    #[allow(clippy::too_many_lines, reason = "one arm for each RPMI request")]
     pub fn from_host(&mut self, line: &str) -> Vec<Out> {
         let mut out = Vec::new();
         let m = match parse_line(line) {
@@ -826,8 +828,13 @@ impl Bridge {
                 let text = format!("{}'s TNC commands have no dial", self.name());
                 out.push(Out::Host(error(rid_ref, "unsupported", &text)));
             }
-            Request::Tone(_) => {
-                let text = format!("{}'s TNC commands have no tuner tone", self.name());
+            r @ (Request::Check { .. } | Request::Tone(_)) => {
+                let lacks = if matches!(r, Request::Tone(_)) {
+                    "have no tuner tone"
+                } else {
+                    "check no band rules"
+                };
+                let text = format!("{}'s TNC commands {lacks}", self.name());
                 out.push(Out::Host(error(rid_ref, "unsupported", &text)));
             }
             Request::Status => out.push(Out::Host(self.status(rid_ref))),

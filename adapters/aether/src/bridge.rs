@@ -96,6 +96,12 @@ enum Waiting {
     Tune {
         rid: Option<Value>,
     },
+    /// RP-4 §4.5 `check`: Aether's `regulatory.check` for an answer at the dial and bandwidth.
+    Check {
+        rid: Option<Value>,
+        dial_hz: u64,
+        bandwidth: i64,
+    },
     Scan {
         rid: Option<Value>,
     },
@@ -210,6 +216,9 @@ pub struct Bridge {
     scans: bool,
     /// Each of a scan's dials may run a bandwidth of its own (`capabilities.scan_bandwidths`).
     scan_bandwidths: bool,
+    /// Aether judges a dial at any bandwidth it runs (`regulatory.check`'s `bandwidth_hz`, read
+    /// from 0.3.0-beta.47, which says `capabilities.scan_bandwidths`): RP-4 §4.5 `check`.
+    checks: bool,
     lasts: bool,
     /// The digipeaters a call may go through (`caps.via`): one on Aether's FM air (its ADR-0152),
     /// none on HF.
@@ -345,6 +354,41 @@ fn station_part(m: &Message) -> Value {
     ])
 }
 
+/// RP-4 §4.5: the `check` answer from Aether's `regulatory.check`: allowed unless it blocks, its
+/// summary as the text, and the dial ranges in the dial's band where the same bandwidth fits,
+/// each end rounded inward to the hertz.
+fn check_answer(rid: Option<&Value>, dial_hz: u64, bandwidth: i64, result: &Value) -> Message {
+    let decision = &result["decision"];
+    let band = &decision["band"];
+    let fits: Vec<Value> = result["safe_dials"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|d| band.is_string() && d["band"] == *band)
+        .filter_map(|d| {
+            let low = d["dial_low_hz"].as_f64()?.ceil();
+            let high = d["dial_high_hz"].as_f64()?.floor();
+            #[allow(
+                clippy::cast_possible_truncation,
+                clippy::cast_sign_loss,
+                reason = "a dial in hertz, checked above 0 and far under 2^53"
+            )]
+            let (low, high) = (low as u64, high as u64);
+            (low > 0 && low <= high).then(|| json!([low, high]))
+        })
+        .collect();
+    let mut members: Vec<(&str, Value)> = vec![
+        ("dial_hz", dial_hz.into()),
+        ("bandwidth", bandwidth.into()),
+        ("allowed", (decision["verdict"] != "blocked").into()),
+        ("fits", fits.into()),
+    ];
+    if let Some(summary) = decision["summary"].as_str() {
+        members.push(("text", summary.into()));
+    }
+    answer_with("check", rid, &members)
+}
+
 fn dials_of(scan: &Value) -> Vec<u64> {
     scan["dials"]
         .as_array()
@@ -468,6 +512,7 @@ impl Bridge {
     }
 
     /// A line the host wrote, without its LF.
+    #[allow(clippy::too_many_lines, reason = "one arm for each RPMI request")]
     pub fn from_host(&mut self, line: &str) -> Vec<Out> {
         let mut out = Vec::new();
         let m = match parse_line(line) {
@@ -561,6 +606,9 @@ impl Bridge {
             Request::Status => out.push(self.ask("status", json!({}), Waiting::Status { rid })),
             radio @ (Request::Dial | Request::Tune(_) | Request::Scan { .. }) => {
                 self.on_radio(radio, rid, &mut out);
+            }
+            Request::Check { dial_hz, bandwidth } => {
+                self.on_check(dial_hz, bandwidth, rid, &mut out);
             }
             Request::Tone(seconds) => self.on_tone(seconds, rid, &mut out),
             heard @ (Request::Stations | Request::Beacon { .. }) => {
@@ -686,6 +734,52 @@ impl Bridge {
             }
             _ => {}
         }
+    }
+
+    /// RP-4 §4.5: a dial's check is Aether's `regulatory.check` for an answer (`direction`
+    /// `respond`) at that dial and bandwidth, which tunes nothing. A bandwidth Aether does not run
+    /// is refused here: Aether has nothing measured for it.
+    fn on_check(
+        &mut self,
+        dial_hz: u64,
+        bandwidth: Option<u64>,
+        rid: Option<Value>,
+        out: &mut Vec<Out>,
+    ) {
+        if !self.checks {
+            let text = "this Aether is older than 0.3.0-beta.47: it judges a dial at its own \
+                        bandwidth only, as it transmits";
+            out.push(Out::Host(error(rid.as_ref(), "unsupported", text)));
+            return;
+        }
+        let bandwidth = match bandwidth.and_then(|b| i64::try_from(b).ok()) {
+            // 2 750 Hz, which VARA's hosts ask for, is Aether's 2 300 Hz air
+            Some(2750) if self.bandwidths.contains(&2300) => 2300,
+            Some(b) if self.bandwidths.contains(&b) => b,
+            Some(b) => {
+                let text = format!("Aether runs no {b} Hz bandwidth");
+                out.push(Out::Host(error(rid.as_ref(), "unsupported", &text)));
+                return;
+            }
+            None => {
+                let Some(b) = self.bandwidth_hz else {
+                    let text = "Aether did not say its bandwidth";
+                    out.push(Out::Host(error(rid.as_ref(), "refused", text)));
+                    return;
+                };
+                b
+            }
+        };
+        let params = json!({"dial_hz": dial_hz, "bandwidth_hz": bandwidth, "direction": "respond"});
+        out.push(self.ask(
+            "regulatory.check",
+            params,
+            Waiting::Check {
+                rid,
+                dial_hz,
+                bandwidth,
+            },
+        ));
     }
 
     /// RP-4 §4.3: a tuner tone is Aether's `tune`, `duration_s` the seconds, 0 to stop it. It is
@@ -1183,8 +1277,8 @@ impl Bridge {
                 // `status.scan` is there, null or not, from 0.2.0-beta.162 (its ADR-0129)
                 self.lasts = status.as_object().is_some_and(|s| s.contains_key("scan"));
                 self.scans = self.lasts && self.dial;
-                self.scan_bandwidths =
-                    self.scans && result["scan_bandwidths"].as_bool() == Some(true);
+                self.checks = result["scan_bandwidths"].as_bool() == Some(true);
+                self.scan_bandwidths = self.scans && self.checks;
                 // the air Aether runs: `capabilities.phy` names it (`aether-fm` on its FM air)
                 let air = if result["phy"] == "aether-fm" {
                     "FM"
@@ -1215,6 +1309,7 @@ impl Bridge {
                     arriving: false,
                     via: self.relays,
                     scan_bandwidths: self.scan_bandwidths,
+                    check: self.checks,
                 };
                 let modem = format!(
                     "Aether {air} {}",
@@ -1427,6 +1522,19 @@ impl Bridge {
                     out.push(Out::Host(m));
                 } else {
                     out.push(Out::Host(error(rid.as_ref(), "refused", &message)));
+                }
+            }
+            Waiting::Check {
+                rid,
+                dial_hz,
+                bandwidth,
+            } => {
+                if ok && result["decision"]["verdict"].is_string() {
+                    let answer = check_answer(rid.as_ref(), dial_hz, bandwidth, result);
+                    out.push(Out::Host(answer));
+                } else {
+                    let text = result["error"].as_str().unwrap_or(&message);
+                    out.push(Out::Host(error(rid.as_ref(), "refused", text)));
                 }
             }
             Waiting::Tune { rid } | Waiting::Tone { rid } => {
@@ -1884,7 +1992,8 @@ impl Bridge {
                 | Waiting::Tone { rid }
                 | Waiting::Status { rid }
                 | Waiting::Stations { rid }
-                | Waiting::Beacon { rid, .. } => rid,
+                | Waiting::Beacon { rid, .. }
+                | Waiting::Check { rid, .. } => rid,
                 Waiting::Changed | Waiting::Nothing => None,
             };
             if rid.is_some() {

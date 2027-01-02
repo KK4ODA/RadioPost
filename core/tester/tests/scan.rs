@@ -34,6 +34,7 @@ fn scanning(shared: bool) -> (Server, String) {
             arriving: false,
             via: 0,
             scan_bandwidths: false,
+            check: false,
         },
         prefix: "g".into(),
         frame_bytes: 128,

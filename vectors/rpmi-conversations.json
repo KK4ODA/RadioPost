@@ -3777,6 +3777,52 @@
           }
         },
         {
+          "note": "A check of a dial (RP-4 1.15.0 §4.5): this modem has no `caps.check`, so it is unsupported; one with no dial is malformed."
+        },
+        {
+          "station": "N1CALL",
+          "host": "radiopost",
+          "to": "adapter",
+          "message": {
+            "op": "check",
+            "id": 17,
+            "dial_hz": 7099000,
+            "bandwidth": 2300
+          }
+        },
+        {
+          "station": "N1CALL",
+          "host": "radiopost",
+          "to": "host",
+          "message": {
+            "op": "error",
+            "id": 17,
+            "code": "unsupported",
+            "text": "this modem checks no band rules"
+          }
+        },
+        {
+          "station": "N1CALL",
+          "host": "radiopost",
+          "to": "adapter",
+          "message": {
+            "op": "check",
+            "id": 18,
+            "bandwidth": 2300
+          }
+        },
+        {
+          "station": "N1CALL",
+          "host": "radiopost",
+          "to": "host",
+          "message": {
+            "op": "error",
+            "id": 18,
+            "code": "malformed",
+            "text": "no `dial_hz`"
+          }
+        },
+        {
           "note": "The gateway's connection closes: its scan goes with it, and the radio goes home."
         },
         {

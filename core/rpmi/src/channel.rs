@@ -339,6 +339,11 @@ impl Channel {
             Request::Tune(hz) => self.on_dial(station, host, Some(hz), id),
             Request::Scan { dials, stay, .. } => self.on_scan(station, host, &dials, stay, id),
             Request::Tone(seconds) => self.on_tone(station, host, seconds, id),
+            // the simulated channel checks no rules (§8)
+            Request::Check { .. } => {
+                let m = error(id, "unsupported", "this modem checks no band rules");
+                self.emit(station, host, m);
+            }
             Request::Stations => self.on_stations(station, host, id),
             Request::Beacon {
                 as_call,
@@ -1190,6 +1195,7 @@ mod tests {
                 arriving: false,
                 via: 0,
                 scan_bandwidths: false,
+                check: false,
             },
             prefix: "c".into(),
             frame_bytes: 128,

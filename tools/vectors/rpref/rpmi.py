@@ -229,6 +229,11 @@ MEMBERS: dict[str, list[tuple[str, bool, Any]]] = {
         ("stay", False, lambda v: isinstance(v, bool)),
         ("bandwidths", False, is_dial_list),
     ],
+    "check": [
+        ("id", True, is_id),
+        ("dial_hz", True, lambda v: is_int(v) and v > 0),
+        ("bandwidth", False, lambda v: is_int(v) and v > 0),
+    ],
     "tone": [
         (
             "seconds",
@@ -476,6 +481,7 @@ class Adapter:
             "dial": self._dial,
             "tune": self._dial,
             "scan": self._scan,
+            "check": self._check,
             "tone": self._tone,
             "stations": self._stations,
             "beacon": self._beacon,
@@ -667,6 +673,10 @@ class Adapter:
             why = "asked" if owner == h.name else "tuned"
             self.emit(owner, answer("scan", None, dials=[], why=why))
         self._tell_dial()
+
+    def _check(self, h: Host, message: Message, rid: Any) -> None:
+        """RP-4 1.15.0 §4.5: the simulated channel checks no band rules (no `caps.check`)."""
+        self.emit(h.name, error(rid, "unsupported", "this modem checks no band rules"))
 
     def _tone(self, h: Host, m: Message, rid: Any) -> None:
         """RP-4 §1.1, §4.3: a steady tone for an antenna tuner. It keys the station's transmitter,

@@ -1131,6 +1131,7 @@ impl Modem {
                     return Ok(e);
                 }
                 Some(e @ Event::Scan { id: Some(_), .. }) if e_scan_id(&e) == id => return Ok(e),
+                Some(e @ Event::Check { id: Some(_), .. }) if e_check_id(&e) == id => return Ok(e),
                 // the radio moved meanwhile: a scan's move, or another program's tune
                 Some(Event::Dial { id: None, dial_hz }) => self.dial_is(dial_hz),
                 _ => {}
@@ -1247,17 +1248,7 @@ impl Modem {
             .collect();
         dials
             .iter()
-            .map(|hz| {
-                let channel = *self.widths.get(hz)?;
-                Some(
-                    runs.iter()
-                        .copied()
-                        .filter(|&b| b <= channel)
-                        .max()
-                        .or_else(|| runs.iter().copied().min())
-                        .unwrap_or(channel),
-                )
-            })
+            .map(|hz| Some(width_in(&runs, *self.widths.get(hz)?)))
             .collect()
     }
 
@@ -1342,6 +1333,13 @@ fn e_dial_id(e: &Event) -> Option<serde_json::Value> {
 fn e_scan_id(e: &Event) -> Option<serde_json::Value> {
     match e {
         Event::Scan { id, .. } => id.clone(),
+        _ => None,
+    }
+}
+
+fn e_check_id(e: &Event) -> Option<serde_json::Value> {
+    match e {
+        Event::Check { id, .. } => id.clone(),
         _ => None,
     }
 }
@@ -2194,6 +2192,183 @@ fn scan_widths(record: &serde_json::Value) -> std::collections::HashMap<u64, u64
         }
     }
     widths
+}
+
+/// The bandwidth a dial is scanned at: the widest of `runs` (the modem's) that fits in the
+/// `channel` registered there, else the narrowest it runs.
+fn width_in(runs: &[u64], channel: u64) -> u64 {
+    runs.iter()
+        .copied()
+        .filter(|&b| b <= channel)
+        .max()
+        .or_else(|| runs.iter().copied().min())
+        .unwrap_or(channel)
+}
+
+/// What a modem that answers no `check` leaves said of the dials (RP-4 §4.5): the gateway's own
+/// judgement when the modem checks no rules (§8), or that they are checked when the scan starts.
+fn unchecked(settings: &Settings, caps: &rpmi::wire::Caps, dials: &[u64]) -> Vec<String> {
+    if !caps.regulatory && !settings.operator_checks_rules {
+        // RP-4 §8: a modem with no rules leaves them to the gateway, which judges each dial
+        return dials
+            .iter()
+            .filter(|&&hz| !crate::rules::may_answer_at(hz, &settings.country))
+            .map(|&hz| {
+                format!(
+                    "{} MHz is outside the segments where an unattended station may answer \
+                     in {} (its signal reaches 3 kHz above the dial): the gateway will not \
+                     answer there.",
+                    crate::rules::mhz(hz),
+                    settings.country
+                )
+            })
+            .collect();
+    }
+    if caps.regulatory {
+        return not_checked_for(
+            "this modem cannot be asked before the scan starts (Aether 0.3.0-beta.49 or \
+             later can)",
+        );
+    }
+    Vec::new()
+}
+
+/// The line said when the channels to scan could not be checked, and why.
+fn not_checked_for(why: &str) -> Vec<String> {
+    vec![format!(
+        "The channels to scan were not checked: {why}. The modem checks them when the scan \
+         starts."
+    )]
+}
+
+/// What the first modem's rules say of the dials the gateway will scan, asked while its operator
+/// saves them (RP-4 1.15.0 §4.5): a line for each dial they refuse, with where that band takes the
+/// bandwidth and which other bandwidth would go there, or a line saying why the dials were not
+/// checked. Empty when every dial is allowed. It warns and stops nothing: the settings are saved
+/// as the operator typed them, and the scan is judged again when it starts (RP-4 §4.2).
+#[must_use]
+pub fn check_scan(settings: &Settings, dials: &[u64], record: &serde_json::Value) -> Vec<String> {
+    if dials.is_empty() {
+        return Vec::new();
+    }
+
+    let opened = adapter_for(&settings.modem).and_then(|at| {
+        Connection::open(at).map_err(|e| format!("the modem at {at} does not answer ({e})"))
+    });
+    let conn = match opened {
+        Ok(c) => c,
+        Err(e) => return not_checked_for(&e),
+    };
+    if let Err(e) = conn.set_timeout(Some(Duration::from_millis(250))) {
+        return not_checked_for(&e.to_string());
+    }
+    let mut modem = Modem {
+        conn,
+        host: Host::new(),
+        name: String::new(),
+        caps: rpmi::wire::Caps::default(),
+        judges: false,
+        outside: None,
+        scanning: Vec::new(),
+        at_hz: None,
+        moved: None,
+        stay_asked: None,
+        widths: scan_widths(record),
+    };
+    let hello = modem
+        .host
+        .hello(concat!("radiopost-gateway ", env!("CARGO_PKG_VERSION")));
+    let caps = match modem.ask(&hello) {
+        Ok(Event::Hello { caps, .. }) => caps,
+        Ok(_) => return not_checked_for("the modem did not say hello"),
+        Err(e) => return not_checked_for(&e),
+    };
+    if !caps.check {
+        return unchecked(settings, &caps, dials);
+    }
+    let runs: Vec<u64> = caps
+        .bandwidths
+        .iter()
+        .filter_map(|&b| u64::try_from(b).ok())
+        .collect();
+    let mut said = Vec::new();
+    for &hz in dials {
+        let width = caps
+            .scan_bandwidths
+            .then(|| modem.widths.get(&hz).map(|&c| width_in(&runs, c)))
+            .flatten();
+        let asked = modem.host.check(hz, width);
+        let (bandwidth, fits, text) = match modem.ask(&asked) {
+            Ok(Event::Check { allowed: true, .. }) => continue,
+            Ok(Event::Check {
+                bandwidth,
+                fits,
+                text,
+                ..
+            }) => (bandwidth.or(width), fits, text),
+            Ok(_) => continue,
+            Err(e) => {
+                said.push(format!(
+                    "{} MHz was not checked: {e}.",
+                    crate::rules::mhz(hz)
+                ));
+                continue;
+            }
+        };
+        let mut line = refusal(hz, bandwidth, fits, text);
+        // another bandwidth at the same dial, when the scan can run it there
+        if caps.scan_bandwidths {
+            for &other in runs.iter().filter(|&&b| Some(b) != bandwidth) {
+                let asked = modem.host.check(hz, Some(other));
+                if let Ok(Event::Check { allowed: true, .. }) = modem.ask(&asked) {
+                    line = format!(
+                        "{line} At {other} Hz this dial is allowed: register its channel at \
+                         {other} Hz to scan it that way."
+                    );
+                    break;
+                }
+            }
+        }
+        said.push(line);
+    }
+    said
+}
+
+/// What the gateway says of a dial the modem's rules refuse at `bandwidth` (RP-4 §4.5): the
+/// modem's reason, and the dials of the band that take that bandwidth, in whole hundreds of hertz.
+fn refusal(
+    hz: u64,
+    bandwidth: Option<u64>,
+    fits: Option<Vec<(u64, u64)>>,
+    text: Option<String>,
+) -> String {
+    let at = bandwidth.map_or_else(String::new, |b| format!(" at {b} Hz"));
+    let mhz = crate::rules::mhz;
+    let why = text
+        .filter(|t| !t.is_empty())
+        .map_or_else(String::new, |t| format!(" ({t})"));
+    let mut sentences = vec![format!(
+        "{} MHz{at}: the modem's rules refuse it{why}.",
+        mhz(hz)
+    )];
+    if let Some(fits) = fits {
+        let ranges: Vec<String> = fits
+            .iter()
+            .map(|&(lo, hi)| {
+                let (lo, hi) = (lo.div_ceil(100) * 100, hi / 100 * 100);
+                format!("{} to {} MHz", mhz(lo), mhz(hi))
+            })
+            .collect();
+        sentences.push(if ranges.is_empty() {
+            format!("No dial of this band takes it{at}.")
+        } else {
+            format!(
+                "On this band it{at} goes with the dial from {}.",
+                ranges.join(" or from ")
+            )
+        });
+    }
+    sentences.join(" ")
 }
 
 /// The modem's scan as it now runs (RP-4 §4.2): said, shown, its `scan_s` kept, and the gateway

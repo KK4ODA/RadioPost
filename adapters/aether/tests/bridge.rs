@@ -182,6 +182,35 @@ impl Aether {
                 }
             }
             "scan.stop" => ok(json!({"stopped": true})),
+            // As Aether 0.3.0-beta.47 answers under the US rules, automatic control, Extra:
+            // 7.099 MHz holds a 500 Hz signal inside 7100 to 7105 kHz and not a 2300 Hz one.
+            "regulatory.check" => {
+                let wide = params["bandwidth_hz"] == 2300;
+                let (verdict, summary, low, high) = if wide {
+                    (
+                        "blocked",
+                        "TX BLOCKED: automatic station using a 2520 Hz emission outside the \
+                      §97.221(b) segments",
+                        7_099_809.766,
+                        7_102_190.234,
+                    )
+                } else {
+                    (
+                        "legal",
+                        "FCC: automatic control — permitted inside the §97.221(b) segment \
+                      7100–7105 kHz",
+                        7_098_907.422,
+                        7_103_092.578,
+                    )
+                };
+                ok(json!({"decision": {"verdict": verdict, "code": "segment",
+                                       "summary": summary, "band": "40m"},
+                          "safe_dials": [
+                              {"band": "40m", "segment": "7100-7105", "rule": "97.221(b)",
+                               "dial_low_hz": low, "dial_high_hz": high},
+                              {"band": "20m", "segment": "14100-14112", "rule": "97.221(b)",
+                               "dial_low_hz": 14_100_309.766, "dial_high_hz": 14_109_190.234}]}))
+            }
             "bandwidth.set" if self.bandwidth_refused && !params["hz"].is_null() => {
                 refused("refused")
             }
@@ -1989,5 +2018,64 @@ fn a_scans_bandwidths_go_to_an_aether_that_takes_them() {
             json!({"dials": [7_099_000, 3_590_000]})
         };
         assert_eq!(a.asked[0]["params"], params);
+    }
+}
+
+/// A `check` (RP-4 1.15.0 §4.5) is Aether's `regulatory.check` for a station answering at that
+/// dial and bandwidth, said back as `allowed` with the dials of the same band that fit. An
+/// Aether older than 0.3.0-beta.47, which reads no bandwidth there, gets no `caps.check` and a
+/// `check` is answered `unsupported`.
+#[test]
+fn a_check_asks_aether_whether_a_dial_is_allowed() {
+    for takes in [true, false] {
+        let mut b = Bridge::new();
+        let mut a = Aether::new(true);
+        a.scan_bandwidths = takes;
+        let said = line(
+            &mut b,
+            &mut a,
+            r#"{"op":"hello","id":1,"version":[1,1],"app":"RadioPost gateway 0.1.0"}"#,
+        );
+        assert_eq!(
+            lines(&said)[0]["caps"]["check"].as_bool().unwrap_or(false),
+            takes
+        );
+        a.asked.clear();
+        let said = line(
+            &mut b,
+            &mut a,
+            r#"{"op":"check","id":2,"dial_hz":7099000,"bandwidth":2300}"#,
+        );
+        let said = lines(&said);
+        if !takes {
+            assert!(a.asked.is_empty(), "{:?}", a.asked);
+            assert_eq!(said[0]["op"], "error");
+            assert_eq!(said[0]["code"], "unsupported");
+            continue;
+        }
+        assert_eq!(a.asked[0]["method"], "regulatory.check");
+        assert_eq!(
+            a.asked[0]["params"],
+            json!({"dial_hz": 7_099_000, "bandwidth_hz": 2300, "direction": "respond"})
+        );
+        assert_eq!(
+            said[0],
+            json!({"op": "check", "id": 2, "dial_hz": 7_099_000, "bandwidth": 2300,
+                   "allowed": false, "fits": [[7_099_810, 7_102_190]]})
+        );
+        let said = line(
+            &mut b,
+            &mut a,
+            r#"{"op":"check","id":3,"dial_hz":7099000,"bandwidth":500}"#,
+        );
+        let said = lines(&said);
+        assert_eq!(said[0]["allowed"], true);
+        assert_eq!(said[0]["fits"], json!([[7_098_908, 7_103_092]]));
+        let said = line(
+            &mut b,
+            &mut a,
+            r#"{"op":"check","id":4,"dial_hz":7099000,"bandwidth":1000}"#,
+        );
+        assert_eq!(lines(&said)[0]["code"], "unsupported");
     }
 }

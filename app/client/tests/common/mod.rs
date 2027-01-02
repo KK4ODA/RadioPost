@@ -168,6 +168,7 @@ fn loopback_sharing(
         arriving: false,
         via: 0,
         scan_bandwidths: false,
+        check: false,
     };
     let station = |name: &str, prefix: &str| StationConfig {
         name: name.into(),

@@ -5,8 +5,8 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.155.0 |
-| **Updated** | 2027-01-01 |
+| **Version** | 1.156.0 |
+| **Updated** | 2027-01-02 |
 | **Describes** | RadioPost 0.1.0-beta.95 |
 | **Licence** | CC BY 4.0 |
 
@@ -2824,6 +2824,23 @@ that account's address. A gateway is registered with one post office at a time.
    runs every channel at its own bandwidth, and the log says *the channels scanned are registered
    at different bandwidths, and this modem scans every one at its own*. Aether then refuses a
    channel where its own bandwidth breaks the rules, such as 7.0990 MHz at 2300 Hz.
+
+   When you register, the gateway asks Aether's rules about each channel to scan, at the
+   bandwidth it will run there, and lists under **Scan these channels**, in a box titled
+   **Check these channels**, each one they refuse. A line names the channel and Aether's reason,
+   the dials of that band where the bandwidth is allowed, and another bandwidth Aether runs that
+   would be allowed on the same dial, such as *7.099 MHz at 2300 Hz: the modem's rules refuse
+   it (TX BLOCKED: automatic station using a 2520 Hz emission outside the §97.221(b) segments).
+   On this band it at 2300 Hz goes with the dial from 7.0999 to 7.1021 MHz. At 500 Hz this dial
+   is allowed: register its channel at 500 Hz to scan it that way.* The channels are saved and
+   registered all the same: correct the channel and register again, or Aether refuses the scan
+   when the gateway starts. The gateway must be stopped to register, so it opens a short
+   connection to Aether of its own; with Aether not running, the box says the channels were not
+   checked. The check needs Aether 0.3.0-beta.49 or later (an older Aether is checked only when
+   the scan starts, and the box says so). A modem that checks no rules, such as Mercury alone
+   with **The modem does not check the band rules: I do** clear, is judged by the gateway itself: the box names a
+   channel outside the segments where an unattended station may answer. The command line's
+   `radiopost-gateway scan` prints the same lines as warnings.
 5. **Grid** and **Place** help callers choose a gateway near them. **Hours** says when it answers:
    `always`, or in words such as `1800-0200 UTC`. It is the whole gateway's, every channel and
    modem alike: a gateway cannot keep its FM channel open at other hours than its HF ones. **Listening times, UTC** says the same for
@@ -5066,3 +5083,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.153.0 | 2026-12-31 | [Section 8.1](#81-choose-a-gateway): the window fetches the gateway list by itself when it has none, and every six hours. A call to a gateway the kept list does not hold, or holds on other channels, keeps trying 57 seconds (seven tries, about 103 seconds if nobody answers), in case it scans, and says so; with no bandwidth known it goes at the modem's own and says so. ND1J's calls to a scanning gateway had stopped after Aether's own two tries (43 s), with no list kept. |
 | 1.154.0 | 2027-01-01 | [Section 19](#19-running-the-gateway): the badges **TX disabled** (the radio outside the segments: the gateway only receives, and **Modem** says so in red) and **Scan refused** (Aether's rules check refused a channel of the scan: a red line under **Modem** names it). The **Registration** card's last status names a problem sent with it, such as *Listening (not answering: outside the segments)*. |
 | 1.155.0 | 2027-01-01 | [Section 18](#18-setting-up-the-gateway): a scan runs each channel at the **Bandwidth** listed with it (Aether 0.3.0-beta.47 and RadioPost Gateway 0.1.0-beta.95), the log's line for an older Aether. |
+| 1.156.0 | 2027-01-02 | [Section 18](#18-setting-up-the-gateway): registering checks each channel to scan with Aether's rules at its bandwidth (RP-4 1.15.0 §4.5, Aether 0.3.0-beta.49 and later), and the **Check these channels** box lists each one refused, with the dials of its band that take it and another bandwidth that would go; the channels are saved all the same. A gateway operator's channels at 7.1022 and 7.099 MHz, 2300 Hz, had been refused only when the scan started, and the gateway went minutes without scanning. |

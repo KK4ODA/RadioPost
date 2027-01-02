@@ -41,6 +41,7 @@ fn caps(shared: bool) -> Caps {
         arriving: false,
         via: 0,
         scan_bandwidths: false,
+        check: false,
     }
 }
 

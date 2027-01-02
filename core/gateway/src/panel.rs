@@ -430,8 +430,8 @@ impl Panel {
             }
             (Method::Post, "/api/register") => {
                 self.stopped()?;
-                let said = self.register(body)?;
-                Ok(json!({"said": said, "state": self.state()}))
+                let (said, warnings) = self.register(body)?;
+                Ok(json!({"said": said, "warnings": warnings, "state": self.state()}))
             }
             (Method::Post, "/api/accounts" | "/api/unregister") => {
                 self.registration_api(path, body)
@@ -597,7 +597,9 @@ impl Panel {
 
     /// RP-5 §6.4: the gateway registered with its operator's post office, logged in as the
     /// operator with the RadioPost app's enrollment on this computer.
-    fn register(&self, body: &Value) -> Result<String, String> {
+    /// With it, what the first modem's rules say of the channels to scan (RP-4 1.15.0 §4.5): a
+    /// warning for each one they refuse. The scan is saved all the same.
+    fn register(&self, body: &Value) -> Result<(String, Vec<String>), String> {
         let base = match text(body, "home") {
             "" => operator::client_home(),
             h => PathBuf::from(h),
@@ -702,7 +704,11 @@ impl Panel {
             crate::site::agrees(text(body, "grid"), &site)?;
             record["site"] = site;
         }
-        operator::register(self.runner.dir(), &home, record)
+        let dir = self.runner.dir();
+        let settings = Settings::load(dir)?;
+        let warnings = station::check_scan(&settings, &settings.scan, &record);
+        let said = operator::register(dir, &home, record)?;
+        Ok((said, warnings))
     }
 
     /// What the page shows.

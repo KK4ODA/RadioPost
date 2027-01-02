@@ -194,6 +194,16 @@ impl Host {
         )
     }
 
+    /// `check`: whether the modem's rules would let the station answer at `dial_hz`, at
+    /// `bandwidth` or the modem's own (§4.5); only to an adapter with `caps.check`.
+    pub fn check(&mut self, dial_hz: u64, bandwidth: Option<u64>) -> Message {
+        let mut members = vec![("dial_hz", Value::from(dial_hz))];
+        if let Some(b) = bandwidth {
+            members.push(("bandwidth", b.into()));
+        }
+        self.with_id("check", &members)
+    }
+
     /// `scan` with no dials and `stay`: the scan stops and the radio stays where it is (§4.2).
     pub fn scan_stop_staying(&mut self) -> Message {
         let none: Vec<Value> = Vec::new();
@@ -589,6 +599,22 @@ pub enum Event {
         /// Why it ended: `asked`, `left`, `tuned`, `knob`, `operator` or `radio`.
         why: Option<String>,
     },
+    /// The answer to `check` (§4.5).
+    Check {
+        /// The request's `id`.
+        id: Option<Value>,
+        /// The dial checked, in hertz.
+        dial_hz: u64,
+        /// The bandwidth checked, in hertz, when the answer names it.
+        bandwidth: Option<u64>,
+        /// Whether the modem would answer there.
+        allowed: bool,
+        /// The dial ranges of the same band, lowest and highest, where that bandwidth is
+        /// allowed; `None` when the modem cannot say.
+        fits: Option<Vec<(u64, u64)>>,
+        /// The modem's own reason.
+        text: Option<String>,
+    },
     /// The radio's dial (§4.1): the answer to `dial`, or, with no `id`, a change of it.
     Dial {
         /// The request's `id`; none when the dial changed.
@@ -831,9 +857,29 @@ impl Event {
                 scan_s: m.get("scan_s").and_then(Value::as_u64),
                 why: optional_text(m, "why"),
             },
+            "check" => check(id, m)?,
             other => Event::Unknown(other.into()),
         })
     }
+}
+
+/// The answer to `check` (§4.5).
+fn check(id: Option<Value>, m: &Message) -> Result<Event, String> {
+    Ok(Event::Check {
+        id,
+        dial_hz: m
+            .get("dial_hz")
+            .and_then(Value::as_u64)
+            .ok_or("no `dial_hz`")?,
+        bandwidth: m.get("bandwidth").and_then(Value::as_u64),
+        allowed: flag(m, "allowed")?,
+        fits: m.get("fits").and_then(Value::as_array).map(|a| {
+            a.iter()
+                .filter_map(|r| Some((r.get(0)?.as_u64()?, r.get(1)?.as_u64()?)))
+                .collect()
+        }),
+        text: optional_text(m, "text"),
+    })
 }
 
 /// RP-3 §8's silence on a session's link: the time since bytes last arrived, stopped while the
