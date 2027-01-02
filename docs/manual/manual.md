@@ -2831,7 +2831,7 @@ that account's address. A gateway is registered with one post office at a time.
    the dials of that band where the bandwidth is allowed, and another bandwidth Aether runs that
    would be allowed on the same dial, such as *7.099 MHz at 2300 Hz: the modem's rules refuse
    it (TX BLOCKED: automatic station using a 2520 Hz emission outside the §97.221(b) segments).
-   On this band it at 2300 Hz goes with the dial from 7.0999 to 7.1021 MHz. At 500 Hz this dial
+   On this band at 2300 Hz the dial may be from 7.0999 to 7.1021 MHz. At 500 Hz this dial
    is allowed: register its channel at 500 Hz to scan it that way.* The channels are saved and
    registered all the same: correct the channel and register again, or Aether refuses the scan
    when the gateway starts. The gateway must be stopped to register, so it opens a short

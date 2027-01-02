@@ -2360,10 +2360,10 @@ fn refusal(
             })
             .collect();
         sentences.push(if ranges.is_empty() {
-            format!("No dial of this band takes it{at}.")
+            format!("No dial of this band is allowed{at}.")
         } else {
             format!(
-                "On this band it{at} goes with the dial from {}.",
+                "On this band{at} the dial may be from {}.",
                 ranges.join(" or from ")
             )
         });

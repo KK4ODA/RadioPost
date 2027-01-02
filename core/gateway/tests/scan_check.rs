@@ -100,7 +100,7 @@ fn a_channel_the_rules_refuse_is_said_with_where_it_would_go() {
     assert_eq!(said.len(), 2, "{said:?}");
     assert!(said[0].starts_with("7.099 MHz at 2300 Hz: the modem's rules refuse it"));
     assert!(
-        said[0].contains("the dial from 7.0999 to 7.1021 MHz"),
+        said[0].contains("the dial may be from 7.0999 to 7.1021 MHz"),
         "{}",
         said[0]
     );
@@ -111,7 +111,7 @@ fn a_channel_the_rules_refuse_is_said_with_where_it_would_go() {
     );
     assert!(said[1].starts_with("3.590 MHz at 2300 Hz"), "{}", said[1]);
     assert!(
-        said[1].contains("No dial of this band takes it"),
+        said[1].contains("No dial of this band is allowed"),
         "{}",
         said[1]
     );
