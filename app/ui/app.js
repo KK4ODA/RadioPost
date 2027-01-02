@@ -523,6 +523,25 @@ function radioFor(channel) {
 }
 const adapterFor = (channel) => radioFor(channel).adapter;
 
+// the air a modem's channels are on, by RP-0 §9.4's name: null for one that runs either
+const AIR_OF = {aether: "hf", "vara-hf": "hf", mercury: "hf", ardop: "hf", data2g: "hf",
+                "aether-fm": "fm", "vara-fm": "fm"};
+
+// Why a channel cannot be worked through the radio it would go to, or "": a channel of the other
+// air with no radio of its own on this computer. On 2027-01-01 a 145.530 MHz Aether FM channel
+// was tuned through the Aether HF radio (the FM radio had not been found), and the FTDX10 refused
+// it twice. Nothing is sent to the radio then; the line under the channel says which it needs.
+function wrongAir(channel) {
+  if (!channel || !channel.modem) return "";
+  const radio = radioFor(channel);
+  const want = AIR_OF[channel.modem];
+  const have = AIR_OF[radio.kind];
+  if (!want || !have || want === have) return "";
+  return `This channel is for ${modemLabel(channel.modem)}, and the radio picked is `
+    + `${modemLabel(radio.kind)}: start the ${modemLabel(channel.modem)} radio, or pick it in `
+    + "the Radio list, before tuning or calling.";
+}
+
 // the adapter for the channel in the call box: a gateway's channel's radio, else the Modem box's
 const callAdapter = () => (kind() === "gateway" ? adapterFor(chosenChannel()) : adapter());
 
@@ -1466,6 +1485,12 @@ async function pickChannel() {
   if (!dial || callsLocal()) return;
   const mine = ++pickSerial;
   const here = {kind: kind(), dial_hz: dial};
+  const wrong = kind() === "gateway" ? wrongAir(chosenChannel()) : "";
+  if (wrong) {
+    picked = {...here, tuned: "error", said: wrong};
+    showTuning();
+    return;
+  }
   picked = {...here, tuned: "asking", said: `Tuning the radio to ${mhzOf(dial)} MHz…`};
   showTuning();
   try {
@@ -1500,6 +1525,12 @@ async function tuneAtStart(first = null) {
   if (first && (first.dial_hz !== dial || first.kind !== k)) return;
   const mine = ++pickSerial;
   const here = {kind: k, dial_hz: dial};
+  const wrong = k === "gateway" ? wrongAir(chosenChannel()) : "";
+  if (wrong) {
+    picked = {...here, tuned: "error", said: wrong};
+    showTuning();
+    return;
+  }
   try {
     const r = await api("tune", {adapter: callAdapter(), dial_hz: dial, at_start: true});
     if (mine !== pickSerial || r.tuned === "busy") return;
@@ -1529,6 +1560,8 @@ function toneOff() {
 
 async function toggleTone() {
   const on = !$("tone").dataset.on;
+  const wrong = on && kind() === "gateway" ? wrongAir(chosenChannel()) : "";
+  if (wrong) { toast(wrong, true); return; }
   try {
     await api("tone", {adapter: callAdapter(), on});
     if (!on) { toneOff(); return; }

@@ -85,6 +85,17 @@ fn answer_scanning(request: &Value) -> Value {
     a
 }
 
+/// As [`answer`], from an Aether HF station whose keying can tune its radio, on 7.101 MHz.
+fn answer_tunable(request: &Value) -> Value {
+    let mut a = answer(request);
+    if request["method"] == "status" {
+        let r = &mut a["result"];
+        r["can_tune"] = json!(true);
+        r["frequency_hz"] = json!(7_101_000);
+    }
+    a
+}
+
 /// The stand-in of [`answering_until_hung`] answers nothing while this is set.
 static HUNG: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -395,6 +406,56 @@ fn a_tune_as_the_page_opens_leaves_a_gateways_scan_alone() {
         |s| matches!(s, Seen::Asked { method, .. } if method == "frequency.set"),
     );
     assert!(set.is_some(), "a pick tunes: {picked} {seen:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// An FM channel's dial never goes to an HF modem (2027-01-01: the client tuned for a
+/// 145.530 MHz Aether FM channel through the Aether HF radio, and its FTDX10 refused it twice).
+/// The page is told why, in words that name the modem the channel needs; Aether is asked for no
+/// `frequency.set`. An HF dial is tuned as before.
+#[test]
+fn an_fm_channel_is_not_tuned_on_an_hf_modem() {
+    let dir = scratch("presence-air");
+    std::fs::create_dir_all(dir.join("facundo")).expect("a home");
+    let aether = Aether::answering(
+        TcpListener::bind("127.0.0.1:0").expect("a port"),
+        answer_tunable,
+    );
+    let at = Panel::new(&dir.join("facundo"), None)
+        .start("127.0.0.1:0")
+        .expect("a port");
+    for at_start in [true, false] {
+        let (status, said) = post(
+            at,
+            "/api/tune",
+            &json!({"adapter": aether.url, "dial_hz": 145_530_000, "at_start": at_start}),
+        );
+        assert_ne!(status, 200, "{said}");
+        let why = said.to_string();
+        assert!(
+            why.contains("145.530 MHz is not an HF dial, and the modem is Aether HF"),
+            "{why}"
+        );
+    }
+    let mut seen = Vec::new();
+    let set = aether.until(
+        Duration::from_millis(500),
+        &mut seen,
+        |s| matches!(s, Seen::Asked { method, .. } if method == "frequency.set"),
+    );
+    assert!(set.is_none(), "the FM dial reached the radio: {seen:?}");
+
+    let (_, picked) = post(
+        at,
+        "/api/tune",
+        &json!({"adapter": aether.url, "dial_hz": 7_083_000}),
+    );
+    let set = aether.until(
+        Duration::from_secs(5),
+        &mut seen,
+        |s| matches!(s, Seen::Asked { method, .. } if method == "frequency.set"),
+    );
+    assert!(set.is_some(), "an HF dial tunes: {picked} {seen:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

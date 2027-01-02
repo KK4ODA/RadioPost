@@ -5,8 +5,8 @@
 | | |
 |---|---|
 | **Status** | Current |
-| **Version** | 1.155.0 |
-| **Updated** | 2027-01-01 |
+| **Version** | 1.156.0 |
+| **Updated** | 2027-01-02 |
 | **Describes** | RadioPost 0.1.0-beta.95 |
 | **Licence** | CC BY 4.0 |
 
@@ -959,7 +959,12 @@ A call to a gateway sends your outbox and fetches what waits for you, in one ses
 
    Picking a channel picks the radio that runs it. With an HF radio and an FM radio added in
    Aether, an HF channel turns **Radio** to the HF radio and an FM channel to the FM radio, so the
-   radio **Radio** shows is the one tuned, keyed and called through.
+   radio **Radio** shows is the one tuned, keyed and called through. When no radio of the
+   channel's air answers on this computer, nothing is sent to the radio: the line under
+   **Channel** says so, such as *This channel is for Aether FM, and the radio picked is Aether
+   HF: start the Aether FM radio, or pick it in the Radio list, before tuning or calling.* A call
+   on such a channel is refused with the same reason: an FM channel (above 54 MHz) never goes
+   to an HF modem, and an HF channel (below 28 MHz) never to an FM one.
 
 ![The Gateways page: each gateway's callsign, distance, post office and place in one block, its channels, and its last call, each HF channel with its chance at 20Z, a favourite starred and a gateway of your own](screens/client-gateways.png)
 
@@ -5066,3 +5071,4 @@ manual in the same commit. The rule is in `CONTRIBUTING.md`.
 | 1.153.0 | 2026-12-31 | [Section 8.1](#81-choose-a-gateway): the window fetches the gateway list by itself when it has none, and every six hours. A call to a gateway the kept list does not hold, or holds on other channels, keeps trying 57 seconds (seven tries, about 103 seconds if nobody answers), in case it scans, and says so; with no bandwidth known it goes at the modem's own and says so. ND1J's calls to a scanning gateway had stopped after Aether's own two tries (43 s), with no list kept. |
 | 1.154.0 | 2027-01-01 | [Section 19](#19-running-the-gateway): the badges **TX disabled** (the radio outside the segments: the gateway only receives, and **Modem** says so in red) and **Scan refused** (Aether's rules check refused a channel of the scan: a red line under **Modem** names it). The **Registration** card's last status names a problem sent with it, such as *Listening (not answering: outside the segments)*. |
 | 1.155.0 | 2027-01-01 | [Section 18](#18-setting-up-the-gateway): a scan runs each channel at the **Bandwidth** listed with it (Aether 0.3.0-beta.47 and RadioPost Gateway 0.1.0-beta.95), the log's line for an older Aether. |
+| 1.156.0 | 2027-01-02 | [Section 8](#8-calling-a-gateway): a channel of the other air is not tuned, keyed or called through the radio picked when no radio of its air answers on this computer; the line under **Channel** says which radio it needs (a 145.530 MHz Aether FM channel had been tuned through the Aether HF radio, whose FTDX10 refused it). |
